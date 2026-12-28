@@ -2429,14 +2429,19 @@ for the evening journal's fleet lane.
     record's first task), and a `none` month's counts are null, never 0. It reads counts
     only, never a title or a key. Exit 75 when the app is closed, its Inbox is off or the
     record refuses the query (a later app that no longer publishes `v_tasks_v1`); the stderr
-    line says which.
+    line says which. A query the app stops at its 250 ms cap on a panel query (`sql_timeout`)
+    is asked again, 0.5 s after each cut, for up to 20 s: what runs past the cap is reading
+    the record's pages after the host evicted them from its cache, and the stopped attempt
+    leaves them cached, so the next one answers. Past 20 s it exits 75 naming how many times the count
+    was cut. The journal line of a read ends `cuts=<n>` (`journalctl -t kit-relay`), which
+    shows how often the app cuts it.
   - `day [<YYYY-MM-DD>]`, Kit's key only: that day (default today, a calendar day in
     Europe/Dublin) as `{"schema":"kit-relay-day.v1","zone","day","cards_answered","changes_merged"}`.
     `cards_answered` counts the cards the owner closed with one of their buttons that day (the
     published view `v_cards_v1` keeps the button's label; a card its author closed or a request that
     ended has none), and `changes_merged` the work tasks closed as merged that day, as `steps` counts
     them. One fixed query over the two views, counts only; exit 64 for a date that is not one, 75
-    as for `steps`.
+    as for `steps`, which shares its read of the record and so asks again after a cut the same way.
 - **Refusals:** anything else exits 64, including the retired `hold` verb and a home word
   on `note` or `receipts` (there is one Inbox). At most 30 new notes per sender per rolling
   hour (exit 75); a replay is never limited. When the app is closed or its Inbox is off, the

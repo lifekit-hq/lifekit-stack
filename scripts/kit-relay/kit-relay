@@ -39,6 +39,10 @@
 # expired has none); a change merged is a step closed as merged, as steps counts
 # it. The day is the owner's calendar day in STEPS_ZONE.
 #
+# steps and day read the record through one count (RECORD_READ below), which
+# asks again while the app cuts the query at its panels' 250 ms cap, for up to
+# RECORD_DEADLINE; the journal line of each read ends cuts=<how many>.
+#
 # infinitary-axi takes a note's words as an argument only, so while a note is in
 # flight (up to AXI_TIMEOUT) they are on the command line, which every local
 # account can read in /proc.
@@ -66,6 +70,7 @@ readonly MAX_BYTES=32768        # refuse, never truncate
 readonly MAX_NOTES_PER_HOUR=30  # every note wakes the first mate
 readonly AXI_TIMEOUT=15         # seconds; under the dashboard client's 20
 readonly RECEIPTS_DEADLINE=12   # seconds for all pages; plus the lock wait, under that 20
+readonly RECORD_DEADLINE=20     # seconds for every attempt of a count; under lens.py's 40
 # The owner's calendar, as Kit's lens.py keeps it: "last month" is the owner's.
 readonly STEPS_ZONE='Europe/Dublin'
 
@@ -103,6 +108,78 @@ refuse() {  # <exit> <reason>
 # The command finds the app's local door under $HOME. Nothing else is inherited:
 # no INFINITARY_* and no LC_* from the client's SendEnv.
 axi_env=(env -i "HOME=$HOME" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8)
+
+# The start of every count a verb reads from the record (steps, day): the
+# verb's program follows it, calls count() once and hands its line to answer().
+# argv: the launcher, the owner's zone, the seconds one attempt may take, the
+# seconds all attempts may take, and the verb's one word ("" for its default).
+#
+# The app answers inf:sql:query on its panels' query process and stops a query
+# still running at 250 ms (SQL_LIMITS.timeMs), answering sql_timeout. What runs
+# past it is a cold page cache, not the query: on a copy of the record with its
+# pages evicted, day read in 0.8 to 2 s and steps in 1 to 1.5 s, and a fresh
+# connection right after read them in 15 to 55 ms. A stopped query's reads stay
+# in the cache, so the same count asked again soon answers, even on the fresh
+# query process each cut leaves. Every other refusal is final.
+readonly RECORD_READ='
+import json, subprocess, sys, time
+axi, zone, limit, deadline, asked = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4]), sys.argv[5]
+PAUSE = 0.5    # seconds between a cut and the next attempt
+ATTEMPT = 2.0  # seconds an attempt gets at least: a cut answers in 250 ms, plus a fresh query process
+# Named apart from the start and end each verb counts between.
+count_until = time.monotonic() + deadline
+cuts = 0
+
+def count(query, params, views):
+    """The one row of a count over the published views the query names."""
+    global cuts
+    ask = json.dumps({"sql": query, "params": params, "views": views})
+    while True:
+        wait = min(limit, max(count_until - time.monotonic(), ATTEMPT))
+        try:
+            run = subprocess.run([axi, "api", "inf:sql:query", ask, "--json"],
+                                 stdout=subprocess.PIPE, text=True, timeout=wait)
+        except subprocess.TimeoutExpired:
+            sys.exit("Infinitary did not answer in %ds" % wait)
+        if run.returncode != 0:
+            errors = [l[7:] for l in run.stdout.splitlines() if l.startswith("error: ")]
+            sys.exit(errors[0] if errors else "exit %d" % run.returncode)
+        try:
+            value = json.loads(run.stdout)["value"]
+            refused = value.get("refused")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            sys.exit("unreadable answer from Infinitary")
+        if refused == "sql_timeout":
+            cuts += 1
+            if count_until - time.monotonic() > PAUSE + ATTEMPT:
+                time.sleep(PAUSE)
+                continue
+            sys.exit("the record cut the count %d times in %d s: %s"
+                     % (cuts, deadline - (count_until - time.monotonic()), value.get("message", refused)))
+        if refused is not None:
+            sys.exit("the record refused the count: %s" % value.get("message", refused))
+        try:
+            (row,) = value["rows"]
+        except (ValueError, KeyError, TypeError):
+            sys.exit("unreadable answer from Infinitary")
+        return row
+
+def answer(line):
+    # The relay prints the first line and keeps the second for its journal line.
+    print(json.dumps(line, separators=(",", ":")))
+    print("cuts=%d" % cuts)
+'
+
+# <verb> <program> <word>: runs RECORD_READ and the verb's program; prints the
+# verb's line and sets cuts for its journal line, or refuses 75 with the reason.
+read_count() {
+  local status=0 out
+  out=$("${axi_env[@]}" python3 -I -c "$RECORD_READ$2" "$AXI_BIN" "$STEPS_ZONE" \
+    "$AXI_TIMEOUT" "$RECORD_DEADLINE" "$3" 2>&1) || status=$?
+  [ "$status" -eq 0 ] || refuse 75 "$1 not read from Infinitary (${out##*$'\n'}); try again later"
+  cuts=${out##*$'\n'}
+  printf '%s\n' "${out%$'\n'*}"
+}
 
 # stdin -> $tmp, $size, $sha: refused, never truncated, when it is empty, over
 # MAX_BYTES, holds a NUL or is not UTF-8.
@@ -276,10 +353,8 @@ json.dump({
       [[ $month =~ ^2[0-9]{3}-(0[1-9]|1[0-2])$ ]] || refuse 64 "month must be YYYY-MM"
     fi
     [ -x "$AXI_BIN" ] || refuse 75 "$AXI_BIN is missing"
-    status=0
-    out=$("${axi_env[@]}" python3 -I -c '
-import datetime as dt, json, subprocess, sys, zoneinfo
-axi, zone, limit, asked = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
+    read_count steps '
+import datetime as dt, zoneinfo
 tz = zoneinfo.ZoneInfo(zone)
 if asked:
     first = dt.date.fromisoformat(asked + "-01")
@@ -301,20 +376,8 @@ query = """SELECT (SELECT min(created_at) FROM v_tasks_v1) AS record_from,
 FROM v_tasks_v1
 WHERE kind = ? AND status = ? AND closed_reason IS NOT ? AND closed_at >= ? AND closed_at < ?"""
 params = [mid, mid, "merged", mid, mid, "merged", "work", "done", "superseded", start, end]
-ask = {"sql": query, "params": params, "views": ["v_tasks_v1"]}
+row = count(query, params, ["v_tasks_v1"])
 try:
-    run = subprocess.run([axi, "api", "inf:sql:query", json.dumps(ask), "--json"],
-                         stdout=subprocess.PIPE, text=True, timeout=limit)
-except subprocess.TimeoutExpired:
-    sys.exit("Infinitary did not answer in %ds" % limit)
-if run.returncode != 0:
-    errors = [l[7:] for l in run.stdout.splitlines() if l.startswith("error: ")]
-    sys.exit(errors[0] if errors else "exit %d" % run.returncode)
-try:
-    value = json.loads(run.stdout)["value"]
-    if "refused" in value:
-        sys.exit("the record refused the count: %s" % value.get("message", value["refused"]))
-    (row,) = value["rows"]
     counts = {k: int(row[k]) for k in ("closed", "merged", "before_closed", "before_merged")}
     record_from = None if row["record_from"] is None else int(row["record_from"])
 except (ValueError, KeyError, TypeError):
@@ -324,18 +387,16 @@ def month(day, lo, hi, closed, merged):
         return {"month": day.strftime("%Y-%m"), "closed": None, "merged": None, "covered": "none"}
     return {"month": day.strftime("%Y-%m"), "closed": closed, "merged": merged,
             "covered": "part" if record_from > lo else "whole"}
-json.dump({
+answer({
     "schema": "kit-relay-steps.v1",
     "zone": zone,
     "record_from": None if record_from is None
     else dt.datetime.fromtimestamp(record_from / 1000, tz).date().isoformat(),
     "months": [month(first, mid, end, counts["closed"], counts["merged"]),
                month(before, start, mid, counts["before_closed"], counts["before_merged"])],
-}, sys.stdout, separators=(",", ":"))
-' "$AXI_BIN" "$STEPS_ZONE" "$AXI_TIMEOUT" "$month" 2>&1) || status=$?
-    [ "$status" -eq 0 ] || refuse 75 "steps not read from Infinitary (${out##*$'\n'}); try again later"
-    printf '%s\n' "$out"
-    say_log "steps month=${month:-last} exit=0"
+})
+' "$month"
+    say_log "steps month=${month:-last} exit=0 $cuts"
     ;;
   day)
     [ "$SENDER" = kit ] || refuse 64 "day is Kit's read; this key has note and receipts"
@@ -348,10 +409,8 @@ json.dump({
       fi
     fi
     [ -x "$AXI_BIN" ] || refuse 75 "$AXI_BIN is missing"
-    status=0
-    out=$("${axi_env[@]}" python3 -I -c '
-import datetime as dt, json, subprocess, sys, zoneinfo
-axi, zone, limit, asked = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
+    read_count day '
+import datetime as dt, zoneinfo
 tz = zoneinfo.ZoneInfo(zone)
 day = dt.date.fromisoformat(asked) if asked else dt.datetime.now(tz).date()
 def ms(d):
@@ -366,30 +425,15 @@ query = """SELECT
  (SELECT count(*) FROM v_tasks_v1
    WHERE kind = ? AND status = ? AND closed_reason = ? AND closed_at >= ? AND closed_at < ?) AS merged"""
 params = [start, end, "work", "done", "merged", start, end]
-ask = {"sql": query, "params": params, "views": ["v_cards_v1", "v_tasks_v1"]}
+row = count(query, params, ["v_cards_v1", "v_tasks_v1"])
 try:
-    run = subprocess.run([axi, "api", "inf:sql:query", json.dumps(ask), "--json"],
-                         stdout=subprocess.PIPE, text=True, timeout=limit)
-except subprocess.TimeoutExpired:
-    sys.exit("Infinitary did not answer in %ds" % limit)
-if run.returncode != 0:
-    errors = [l[7:] for l in run.stdout.splitlines() if l.startswith("error: ")]
-    sys.exit(errors[0] if errors else "exit %d" % run.returncode)
-try:
-    value = json.loads(run.stdout)["value"]
-    if "refused" in value:
-        sys.exit("the record refused the count: %s" % value.get("message", value["refused"]))
-    (row,) = value["rows"]
     answered, merged = int(row["answered"]), int(row["merged"])
 except (ValueError, KeyError, TypeError):
     sys.exit("unreadable answer from Infinitary")
-json.dump({"schema": "kit-relay-day.v1", "zone": zone, "day": day.isoformat(),
-           "cards_answered": answered, "changes_merged": merged},
-          sys.stdout, separators=(",", ":"))
-' "$AXI_BIN" "$STEPS_ZONE" "$AXI_TIMEOUT" "$day" 2>&1) || status=$?
-    [ "$status" -eq 0 ] || refuse 75 "day not read from Infinitary (${out##*$'\n'}); try again later"
-    printf '%s\n' "$out"
-    say_log "day day=${day:-today} exit=0"
+answer({"schema": "kit-relay-day.v1", "zone": zone, "day": day.isoformat(),
+        "cards_answered": answered, "changes_merged": merged})
+' "$day"
+    say_log "day day=${day:-today} exit=0 $cuts"
     ;;
   hold)
     refuse 64 "hold is folded into note: send the held item as note kit-held-<id>"
