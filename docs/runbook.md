@@ -5105,7 +5105,13 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   carries a failure alert, names a supported channel (`telegram`); `last` or no channel is drift (issue 896:
   the gateway answers `Unsupported channel: last`), and on a disabled row a `note`. `cron_model_agents`:
   every model-turn row on Kit runs on exactly the cron model (`scripts/lib/cron-model.sh`); a row pinned to an
-  account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts").
+  account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts"). A row
+  the manifest does not declare that Kit made itself with its `automations` tool in a conversation (its `owner`
+  has a `sessionKey`, which `openclaw cron add` never records) is a `note` instead, and `apply` never edits it:
+  the tool saves such a row with no model, so it runs on the model Kit's chat picks, and OpenClaw 2026.12.14
+  drops the requester that conversation granted the row on any operator edit of its model, so the row's next
+  run could start without the owner's authority. Such a row is usually a one-shot (`deleteAfterRun`) that
+  removes itself after it runs.
   `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
   `workout-claw`, `gym.js`) is drift, enabled or not. `message_target`: a model-turn row whose prompt asks the
   message tool for a send or an edit that names no target, or says to leave it out (`no to`), is drift, enabled
@@ -5150,9 +5156,10 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   runs the check right after it.
 - `reconcile.py apply` converges: it installs the gate files the manifest names into the gateway state dir,
   adds a missing row (`create` rows only), edits only the drifted fields, removes and re-adds a row whose
-  payload kind changed, re-enables, sets the cron model on Kit rows, and then runs the check again. It never
-  removes a row the manifest does not name, never creates a hand-made one, never writes a row's scratch, and
-  leaves a channel or retired-name finding on an undeclared row to the operator.
+  payload kind changed, re-enables, sets the cron model on Kit rows (not on one Kit made in a conversation),
+  and then runs the check again. It never removes a row the manifest does not name, never creates a hand-made
+  one, never writes a row's scratch, and leaves a channel or retired-name finding on an undeclared row to the
+  operator.
 
 `scripts/check-cron-declarations.sh` runs the check; the deploy runs it on every deploy, path gate or not,
 and fails the deploy at the end on any non-zero exit. It never changes a row itself: a red deploy here

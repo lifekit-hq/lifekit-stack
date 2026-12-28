@@ -64,7 +64,9 @@
 #                      check (issue 896); a disabled row gets a note
 #   cron_model_agents  every model-turn row of these agents runs on exactly the
 #                      cron model ({{cron_model}}, no @<account> suffix);
-#                      a row naming no agent counts as the first one
+#                      a row naming no agent counts as the first one; an
+#                      undeclared row the agent made in a conversation (its
+#                      owner has a session key) is a note apply never edits
 #   retired_names      no row's message or argv names one of these retired
 #                      scripts or CLIs, on a disabled row too
 #   message_target     every message tool send or edit a model-turn prompt asks
