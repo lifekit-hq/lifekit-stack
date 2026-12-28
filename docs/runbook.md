@@ -4099,8 +4099,9 @@ turn. A proof now delivers to no chat, and nobody needs to watch one.
   job (`--due` passes: that run is the schedule's; so does the one re-run of "MCP-start failures" below,
   when the job's latest run failed that way and so sent nothing); `agent` outside a proof session or with
   `--deliver`, `--to`, `--channel` or `--reply-*`, and `agent exec`; every `message` action but `read`,
-  `search`, `pins`, `reactions` and `permissions`; `system event` outside a proof session. Every other
-  command runs unchanged, and the gateway itself starts as `node dist/index.js`, so it never meets the door.
+  `search`, `pins`, `reactions` and `permissions`, unless it carries `--dry-run` (which prints the payload
+  and sends nothing); `system event` outside a proof session. Every other command runs unchanged, and the
+  gateway itself starts as `node dist/index.js`, so it never meets the door.
 - **The proof tool:** `scripts/openclaw-proof.sh` on the VPS host, as `lifekit`:
   - `openclaw-proof.sh row <job-id|name>` adds a copy of the row (`proof-<name>-<time>`, same agent,
     payload, model, tools and session kind) with delivery `none` and no failure alert, runs it, prints the

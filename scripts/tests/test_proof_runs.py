@@ -308,6 +308,8 @@ def door(tmp_path):
 
 LIVE = LIVE_ROW["id"]
 REFUSED = [
+    # "--dry-run" as the text of the message sends it.
+    ["message", "send", "--target", "123456789", "--message", "--dry-run"],
     # What the proofs that reached the owner's chat ran.
     ["cron", "run", LIVE, "--wait", "--expect-final", "--json"],
     ["automations", "run", LIVE],
@@ -412,6 +414,18 @@ def test_a_rerun_after_any_other_failure_is_refused(door):
 
 
 PASSED = [
+    # OpenClaw 2026.12.14: "--dry-run  Print payload and skip sending".
+    [
+        "message",
+        "send",
+        "--channel",
+        "telegram",
+        "--target",
+        "123456789",
+        "--message",
+        "test",
+        "--dry-run",
+    ],
     ["cron", "run", PROOF_COPY["id"], "--wait", "--wait-timeout", "15m", "--json"],
     ["cron", "run", LIVE, "--due", "--json"],
     ["cron", "list", "--all", "--json"],

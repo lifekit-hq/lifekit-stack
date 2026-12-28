@@ -19,7 +19,7 @@
 #                               it asks for no delivery (--deliver, --to,
 #                               --channel, --reply-*); `agent exec` always
 #   message <action>            every action but read, search, pins, reactions
-#                               and permissions
+#                               and permissions, unless --dry-run
 #   system event                unless --session-key names a proof session
 #
 # OPENCLAW_LIVE_RUN=owner-asked lets a command through, for a live run the owner
@@ -173,13 +173,19 @@ check_agent() {
 }
 
 check_message() {
-  while [ $# -gt 0 ]; do
-    case $1 in
-      -*) shift ;;
-      read | search | pins | reactions | permissions) return 0 ;;
-      *) refuse "message $1" "A proof sends no message: prove what an agent would send with scripts/openclaw-proof.sh turn." ;;
-    esac
+  prev='' action=''
+  for a in "$@"; do
+    # --dry-run prints the payload and sends nothing. Right after an option it may be that
+    # option's value (--message --dry-run sends the words "--dry-run"), so it counts only after a
+    # word or an --option=value.
+    case $prev in -*=* | [!-]* | '') [ "$a" != --dry-run ] || return 0 ;; esac
+    case $a in -*) ;; *) [ -n "$action" ] || action=$a ;; esac
+    prev=$a
   done
+  case $action in
+    '' | read | search | pins | reactions | permissions) return 0 ;;
+  esac
+  refuse "message $action" "A proof sends no message: prove what an agent would send with scripts/openclaw-proof.sh turn, or add --dry-run."
 }
 
 check_system_event() {
