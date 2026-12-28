@@ -41,7 +41,7 @@ wger (the workout manager on the box) holds the routine and every log, whether K
 - Exit 2: the token is not wired. Exit 3: wger rejected it (revoked or wrong). Exit 4: wger is unreachable. For each, show the error line and stop; the fix is the operator's (docs/runbook.md, "Kit and wger").
 
 ## Today's gym plan
-`gym.py` sits next to `wger.py`. `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py plan` prints today's lifts from the health page's split, each progressed from its last wger session; `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py week` prints the days of the last 7 that have a workout log. Answer "what am I doing today" from `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py plan`. Never ask the user to log because a session is missing.
+`gym.py` sits next to `wger.py`. `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py plan` prints today's lifts from the health page's split, each progressed from its last wger session; `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py week` prints the days of the last 7 that have a workout log, and `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py month` the same for a month; both print nothing when none were logged, so leave such a count out and say nothing. Answer "what am I doing today" from `python3 /home/node/.openclaw/agents/kit/workspace/skills/workout-log/gym.py plan`. Never ask the user to log because a session is missing.
 
 ## Food
 wger's nutrition diary is the one food record. When to ask, what to show and what to reply is Kit's `AGENTS.md`, "Logging food"; these are the commands.

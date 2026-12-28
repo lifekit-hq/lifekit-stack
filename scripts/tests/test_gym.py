@@ -147,3 +147,25 @@ def test_a_page_without_a_split_says_so(gym, tmp_path):
     r = gym("plan", "--date", MONDAY)
     assert r.returncode == 1
     assert "no '### Split' bullet" in r.stderr
+
+
+def test_an_unlogged_week_prints_no_count_at_all(gym):
+    # Intent (LIS-496 tracking, Dec 26): the Sunday review said "Gym: 0/3 sessions logged"
+    # when nothing was logged; an unlogged week shows no zero count.
+    session(HACK, "2026-12-14", "80.00", 8)  # the week before the window
+    r = gym("week", "--to", "2026-12-27")
+    assert (r.returncode, r.stdout) == (0, "")
+
+
+def test_the_month_counts_logged_days_and_is_silent_when_there_were_none(gym):
+    session(HACK, "2026-11-30", "80.00", 8)
+    session(HACK, "2026-12-02", "80.00", 8)
+    session(BENCH, "2026-12-02", "60.00", 8)  # one day, two exercises
+    session(HACK, "2026-12-04", "80.00", 8)
+    session(HACK, "2027-01-01", "80.00", 8)
+    assert (
+        gym("month", "--of", "2026-12").stdout
+        == "Gym: 2 sessions logged in wger in December\n"
+    )
+    r = gym("month", "--of", "2026-10")
+    assert (r.returncode, r.stdout) == (0, "")
