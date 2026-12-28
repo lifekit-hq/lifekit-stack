@@ -43,7 +43,17 @@ STEPS_AXI = (
     channel, ask = args[0], json.loads(args[1])
     # The app's engine reads only the views a request names, and refuses others.
     named = set(re.findall(r"\bv_[a-z_]+_v[0-9]+\b", ask["sql"]))
-    if mode == "sql-refused" or not named <= set(ask["views"]):
+    # How many more queries the app stops at its panels' 250 ms cap, or "every".
+    cut = state / "cut"
+    left = cut.read_text() if cut.exists() else "0"
+    if left != "0":
+        if left != "every":
+            cut.write_text(str(int(left) - 1))
+        # The app's answer, word for word (sqlService.ts timedOut, SQL_LIMITS.timeMs).
+        value = {"refused": "sql_timeout",
+                 "message": "the query ran past 250 ms and was stopped;"
+                            " narrow it with a WHERE or a LIMIT"}
+    elif mode == "sql-refused" or not named <= set(ask["views"]):
         value = {"refused": "sql_view_not_declared",
                  "message": 'the query reads "v_tasks_v1"; a query reads only these'
                             " views, each by its plain name: v_tasks_v2, v_version_v1"}
@@ -63,6 +73,10 @@ class StepsRelay(Relay):
     def __init__(self, tmp):
         super().__init__(tmp)
         write_exec(self.axi, STEPS_AXI)
+
+    def cut(self, queries: int | str) -> None:
+        """The app stops this many of the next queries at its 250 ms cap ("every": all)."""
+        (self.state / "cut").write_text(str(queries))
 
     def record(self, rows: list[dict]) -> None:
         """The app's task record as its published view v_tasks_v1 shows it."""
