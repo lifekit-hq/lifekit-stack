@@ -2,8 +2,8 @@ name: Dependabot auto-merge
 
 # Caller of the shared rule in lifekit-hq/.github (REPO-STANDARD G4). The shared job acts
 # only on Dependabot pull requests: a major or a 0.x minor gets the label `major` and waits
-# for a person. A patch or minor waits for a person too until the auto-merge drill has run
-# here (AGENTS.md Gotchas); then the Hold job's AUTO_MERGE becomes "true".
+# for a person. A patch or minor merges itself once its required checks pass: the auto-merge
+# drill has run here (AGENTS.md Gotchas), so the Hold job's AUTO_MERGE is "true".
 #
 # The Hold job runs first, because the shared rule has no per-image hold: an update of an
 # image in .github/dependabot-hold.txt never gets auto-merge, whatever its update type, and
@@ -45,7 +45,7 @@ jobs:
       - id: decide
         env:
           UPDATES_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
-          AUTO_MERGE: "false"
+          AUTO_MERGE: "true"
         run: scripts/dependabot-hold.sh >> "$GITHUB_OUTPUT"
       - name: Label a held update
         if: steps.decide.outputs.held != ''

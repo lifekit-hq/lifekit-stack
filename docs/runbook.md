@@ -5857,9 +5857,8 @@ alone), gets the label `major` and waits for a person. A Postgres major (Logto's
 wger's databases, 17 to 18) is a data migration, not a tag bump: a new major's server
 does not open the old major's data directory, so merging its PR alone stops that
 database, and with Logto's, sign-in. Take one only with a `pg_upgrade` or a dump and
-restore into a new volume. The routine PRs wait for a
-person too until the auto-merge drill (AGENTS.md Gotchas), then merge themselves
-once green. Images are not built per PR: CI's Tests job runs the otel-collector,
+restore into a new volume. The routine PRs merge
+themselves once green (the auto-merge drill has run; AGENTS.md Gotchas). Images are not built per PR: CI's Tests job runs the otel-collector,
 Prometheus and Grafana images at the tags the PR pins, and the deploy builds the
 rest after merge. Roll a bad update back by reverting its PR ("Rolling back the
 stack").
