@@ -779,8 +779,7 @@ fi
 
 if [[ "${STATE_PLUGINS_INSTALLED}" -eq 1 && "${GATEWAY_RECREATED}" -ne 1 ]]; then
   say "official state-dir plugins: recreating openclaw-gateway so it offers the new plugins' tools"
-  openclaw_compose \
-    up -d --no-deps --force-recreate openclaw-gateway
+  openclaw_compose up -d --no-deps --force-recreate openclaw-gateway
 fi
 "${REPO_DIR}/scripts/ensure-mail-gate.sh" --check || fail_later "mail gate is not running in the gateway; Gmail sends are not held (output above; runbook \"Mail gate\")"
 "${REPO_DIR}/scripts/ensure-exec-single.sh" --check || fail_later "exec single-command rule is not running in the gateway; scheduled runs are not told to send one command per call (output above; runbook \"Exec single-command rule\")"
