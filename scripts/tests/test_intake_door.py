@@ -89,6 +89,7 @@ else if (req.op === "plugin") {
   // A run's exec results, as the gateway's MCP handler hands them to
   // after_tool_call: a thrown denial is `error` (its message) with `result`
   // the Error; a command that ran is `result` with its output as text.
+  // `config` is the gateway's live config, which the plugin reads per message.
   const plugin = (await import(process.env.INDEX)).default;
   const hooks = {};
   plugin.register({
@@ -97,6 +98,7 @@ else if (req.op === "plugin") {
     registerService() {},
     on: (name, fn) => { hooks[name] = fn; },
     logger: { info() {}, warn() {} },
+    runtime: { config: { current: () => req.config } },
   });
   const ctx = { agentId: req.agent, sessionKey: req.session, toolName: "exec" };
   for (const c of req.calls) {
@@ -108,7 +110,8 @@ else if (req.op === "plugin") {
   }
   out = { sent: [] };
   for (const m of req.messages || []) {
-    const res = hooks.message_sending({ content: m.content, to: "123456789" }, { channelId: "telegram", sessionKey: m.session });
+    const ctx = { channelId: m.channel || "telegram", accountId: m.account, sessionKey: m.session };
+    const res = hooks.message_sending({ content: m.content, to: "123456789" }, ctx);
     out.sent.push(res === undefined ? null : res);
   }
   if (req.wait_ms) await new Promise((r) => setTimeout(r, req.wait_ms));

@@ -12,12 +12,14 @@
 //
 // The door also files, for the agent, an exec call OpenClaw denies in a cron
 // run, and keeps OpenClaw's fix list out of that run's message (exec-denial.js;
-// docs/runbook.md, "Exec denials in scheduled runs"), and drops the working-note
+// docs/runbook.md, "Exec denials in scheduled runs"), drops the working-note
 // lines a cron run's message opens with (working-notes.js; "Working notes in
-// scheduled runs"). Its hooks only observe a tool result and rewrite one run's
-// message; a fault in them leaves the message as the agent wrote it, never stops
-// a call or a delivery.
+// scheduled runs"), and folds what Kit sends on Telegram past its 10-line cap
+// into one closed section (card-shape.js; "Kit's line cap at the gateway"). Its
+// hooks only observe a tool result and rewrite a message; a fault in them
+// leaves the message as the agent wrote it, never stops a call or a delivery.
 
+import { foldPastCap, rendersDetails } from "./card-shape.js";
 import { count, file, retry } from "./door.js";
 import { cleanMessage, denialOf, intakeItem, isScheduledSession, label } from "./exec-denial.js";
 import { dropWorkingNotes } from "./working-notes.js";
@@ -31,6 +33,8 @@ const RETRY_MS = 10 * 60_000;
 const QUIET_MS = Number.parseInt(process.env.INTAKE_DOOR_DENIAL_QUIET_MS || "", 10) || 20_000;
 // A run is forgotten this long after its last denial; no cron run lasts longer.
 const KEEP_MS = 3 * 60 * 60_000;
+// The agent whose messages keep the card shape (docs/message-format.md, "Agent cards").
+const SHAPED_AGENT = "kit";
 
 const PARAMETERS = {
   type: "object",
@@ -90,7 +94,7 @@ function register(api) {
     { name: TOOL },
   );
 
-  if (typeof api.on === "function") registerExecDenials(api);
+  if (typeof api.on === "function") registerHooks(api);
 
   if (api.registrationMode && api.registrationMode !== "full") return;
   if (typeof api.registerService !== "function") return;
@@ -122,7 +126,11 @@ function register(api) {
   });
 }
 
-function registerExecDenials(api) {
+function agentOf(sessionKey, ctx) {
+  return /^agent:([^:]+):/.exec(String(sessionKey ?? ""))?.[1] ?? ctx?.agentId ?? "";
+}
+
+function registerHooks(api) {
   const log = (msg) => api.logger?.info?.(`intake-door: ${msg}`);
   const warn = (msg) => api.logger?.warn?.(`intake-door: ${msg}`);
   // Session key -> {sessionKey, agentId, denials, filed, timer, last}. Kept in
@@ -169,35 +177,57 @@ function registerExecDenials(api) {
     }
   });
 
-  // A cron announce goes out under the run's session key (agent:<id>:cron:<job>:run:<id>),
-  // the key after_tool_call saw.
+  const scheduled = (content, sessionKey) => {
+    const run = runs.get(sessionKey);
+    if (run) {
+      fileRun(run);
+      const cleaned = cleanMessage(content);
+      if (cleaned !== null) {
+        log(
+          cleaned
+            ? `kept OpenClaw's exec policy out of the message of ${sessionKey}`
+            : `held back the message of ${sessionKey}: every line carried OpenClaw's exec policy`,
+        );
+        if (!cleaned) return cleaned;
+        content = cleaned;
+      }
+    }
+    const answer = dropWorkingNotes(content);
+    if (answer !== null) {
+      log(`kept the run's working notes out of the message of ${sessionKey}`);
+      return answer;
+    }
+    return content;
+  };
+
+  const capped = (content, sessionKey, event, ctx) => {
+    if (agentOf(sessionKey, ctx) !== SHAPED_AGENT) return content;
+    if ((ctx?.channelId ?? event?.metadata?.channel) !== "telegram") return content;
+    const config = api.runtime?.config?.current?.() ?? api.config;
+    if (!rendersDetails(config, ctx?.accountId ?? event?.metadata?.accountId)) return content;
+    const folded = foldPastCap(content);
+    if (folded === null) return content;
+    log(`folded the message of ${sessionKey} past ${SHAPED_AGENT}'s 10-line cap`);
+    return folded;
+  };
+
+  // A cron announce and the message tool's sends go out under the run's session
+  // key (agent:<id>:cron:<job>:run:<id>), the key after_tool_call saw; a chat
+  // reply under its chat's key.
   api.on("message_sending", (event, ctx) => {
     try {
       const sessionKey = ctx?.sessionKey;
-      if (!isScheduledSession(sessionKey) || typeof event?.content !== "string") return undefined;
+      if (typeof event?.content !== "string") return undefined;
       let content = event.content;
-      const run = runs.get(sessionKey);
-      if (run) {
-        fileRun(run);
-        const cleaned = cleanMessage(content);
-        if (cleaned !== null) {
-          log(
-            cleaned
-              ? `kept OpenClaw's exec policy out of the message of ${sessionKey}`
-              : `held back the message of ${sessionKey}: every line carried OpenClaw's exec policy`,
-          );
-          if (!cleaned) return { content: cleaned };
-          content = cleaned;
-        }
+      if (isScheduledSession(sessionKey)) {
+        content = scheduled(content, sessionKey);
+        if (!content) return { content };
       }
-      const answer = dropWorkingNotes(content);
-      if (answer !== null) {
-        log(`kept the run's working notes out of the message of ${sessionKey}`);
-        content = answer;
-      }
+      // The cap counts what the scheduled-run rules left of the message.
+      content = capped(content, sessionKey, event, ctx);
       return content === event.content ? undefined : { content };
     } catch (err) {
-      warn(`could not check a scheduled run's message: ${String(err)}`);
+      warn(`could not check a message of ${ctx?.sessionKey}: ${String(err)}`);
       return undefined;
     }
   });
@@ -207,6 +237,6 @@ export default {
   id: "intake-door",
   name: "Intake door",
   description:
-    "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list and the run's working notes out of that run's message",
+    "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list and the run's working notes out of that run's message; folds Kit's Telegram messages past their 10-line cap",
   register,
 };

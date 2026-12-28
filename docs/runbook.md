@@ -4005,6 +4005,35 @@ check`, which cannot see a line written after the check. December's transcripts 
   <session key>` for each message it changed.
 - **Turn it off:** revert the change and redeploy; the deploy reloads the plugin.
 
+### Kit's line cap at the gateway
+
+Every Kit message keeps the card shape: at most 10 visible lines, the answer first (`docs/message-format.md`,
+"Agent cards"). A run checks its own draft with `card.py check`, which is an exec call, so the check never ran
+when a run's exec was denied: on 27 Dec the Sunday review sent the owner an 11-line fault report. Between 21
+and 27 Dec, 22 of the messages Kit delivered on Telegram ran past the cap, from 11 to 34 lines.
+
+- **Seam:** the same `message_sending` hook of the `intake-door` plugin (`card-shape.js` decides). For every
+  message whose session is Kit's (`agent:kit:`), on Telegram, through an account with rich messages on
+  (`richMessages`, read from the live config per message), it counts visible lines as
+  `skills/kit-cards/cardshape.py` does: a `<details>` section counts as its `<summary>` line. Past 10 lines, it
+  keeps the message up to its ninth visible line as written and folds the rest into one closed
+  `<details><summary>More</summary>` section. It never cuts inside a section; a code block it cuts is closed
+  and opened again inside the fold; a section in the folded part opens in place, its summary as a plain line.
+  Nothing is lost and nothing is filed. It runs after the scheduled-run rules above, so it counts what they
+  left: the 27 Dec run itself, with its exec policy lines gone, kept 8 lines.
+- **Covers:** cron announces, the message tool's sends and chat replies alike. Other agents and other
+  channels go out as written.
+- **Limit:** with rich messages off for Kit's account, a `<details>` tag would reach the owner as text, so a
+  message past the cap goes out as written and the unrouted check files it.
+- **The unrouted check:** the owner's chat keeps the folded copy, which keeps the cap, so a folded message is
+  not filed.
+- **Tests:** `scripts/tests/test_kit_message_cap.py` replays the 27 Dec Sunday review
+  (`scripts/tests/fixtures/kit-sunday-review-2026-12-27.json`, `message`) and counts the result with
+  `cardshape.py`; it also checks that the plugin counts lines as `cardshape.py` does.
+- **Verify live:** the gateway log has `intake-door: folded the message of <session key> past kit's 10-line
+  cap` for each message it folded.
+- **Turn it off:** revert the change and redeploy; the deploy reloads the plugin.
+
 ### Envelope and receipt
 
 Every door that takes work carries one envelope and returns one receipt at once. The text
@@ -4068,8 +4097,12 @@ and never messages the owner.
   included) that run past 10 lines or open with working notes, by the rules of
   `skills/kit-cards/cardshape.py` (`docs/message-format.md`, "Agent cards" and "Kit chat replies"). It
   counts what reached the owner (`scripts/unrouted/shape.py`, `delivered`): each turn's final text once,
-  nothing of a failed turn, and one copy of an answer two sessions hold. A Kit session with any is one
-  item for the day, filed through the door like an unrouted ask, with no chat words in it.
+  nothing of a failed turn, and one copy of an answer two sessions hold. A scheduled turn counts only by
+  the copy the owner's chat keeps of what the gateway sent, never by its own texts: its cron session's, or
+  those after its cron prompt in the main session where the needs-you digest runs. Between 21 and 27 Dec
+  every Kit cron run the gateway marked delivered left such a copy, and none of the others did. A Kit
+  session with any is one item for the day, filed through the door like an unrouted ask, with no chat
+  words in it.
 - **Extracting.** `claude -p` with no tools, no MCP and no settings lists the asks and
   promises of each conversation (`--model`, default `haiku`; see "Model choice" below).
 - **Receipts.** Each item of a turn needs its own: the id the model cited for it, counted
