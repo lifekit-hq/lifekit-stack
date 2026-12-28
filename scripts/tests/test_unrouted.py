@@ -12,7 +12,7 @@ a cited id that does not exist does not; a receipt attaches to its own item
 the door once, with a thread that never carries the session key; the state
 keeps the last seven days; a run checks every day after `last_day` (a missed
 day, several, a day that failed, a gap past the bound) and `--check` is the
-26-hour dead-man; and the replay
+26-hour dead-man, which a run that exits 1 does not reset; and the replay
 test catches the three asks the issue names. Every chat here is synthetic; the
 real replay runs only on the host, against the private corpus at
 UNROUTED_REPLAY (docs/runbook.md "Daily unrouted check").
@@ -1141,6 +1141,43 @@ def test_a_failed_extraction_holds_the_day_back(env, monkeypatch):
     monkeypatch.setenv("UNROUTED_MODEL_CMD", f"{sys.executable} {FAKE_MODEL}")
     assert env.run(DAY_24 + 3600) == 0
     assert last_day(env) == "2026-11-24"
+
+
+def test_a_run_that_exits_1_ages_the_dead_man_like_a_run_that_never_happened(
+    env, monkeypatch, capsys
+):
+    # Intent (a failed host check pages): a check timer whose run fails pages
+    # like one that never ran. The run of 2026-12-28 on the box exited 1 on
+    # "extraction failed (model exit 1)" and moved ran_at, so the 26-hour
+    # dead-man stayed quiet.
+    assert env.run(DAY_24) == 0
+    monkeypatch.setenv("UNROUTED_MODEL_CMD", "false")
+    assert env.run(DAY_25) == 1
+    doc = env.doc()
+    assert doc["ran_at"] == DAY_25 and doc["ok_at"] == DAY_24
+    capsys.readouterr()
+    at = DAY_24 + 26 * 3600 + 300  # 26h05m after the clean run
+    late = ["--check", "--state", str(env.state), "--now", str(at)]
+    assert unrouted.main(late) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["stale"] is True and out["ok_at"] == DAY_24
+    assert out["missed_day"] == "2026-11-25"
+    monkeypatch.setenv("UNROUTED_MODEL_CMD", f"{sys.executable} {FAKE_MODEL}")
+    assert env.run(DAY_25 + 3600) == 0
+    assert env.doc()["ok_at"] == DAY_25 + 3600
+    capsys.readouterr()
+    assert unrouted.main(late) == 0
+
+
+def test_a_first_run_that_exits_1_records_no_clean_run(env, monkeypatch, capsys):
+    monkeypatch.setenv("UNROUTED_MODEL_CMD", "false")
+    assert env.run(DAY_24) == 1
+    assert env.doc()["ran_at"] == DAY_24 and "ok_at" not in env.doc()
+    capsys.readouterr()
+    check = ["--check", "--state", str(env.state), "--now", str(DAY_24)]
+    assert unrouted.main(check) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["stale"] is True and out["missed_day"] == "2026-11-24"
 
 
 def test_unreadable_chats_leave_the_missed_days_for_the_next_run(env, monkeypatch):

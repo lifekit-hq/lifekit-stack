@@ -106,12 +106,12 @@ def test_allowlist_and_runners_reported_others_ignored(host):
     unit("actions.runnerless.service")  # no runner glob match
     got = run()
     assert got == {
-        'host_unit_active{unit="tailscaled"}': 1,
-        'host_unit_failed{unit="tailscaled"}': 0,
-        'host_unit_active{unit="docker"}': 0,
-        'host_unit_failed{unit="docker"}': 1,
-        'host_unit_active{unit="actions.runner.o-r.host"}': 1,
-        'host_unit_failed{unit="actions.runner.o-r.host"}': 0,
+        'host_unit_active{unit="tailscaled",kind="service"}': 1,
+        'host_unit_failed{unit="tailscaled",kind="service"}': 0,
+        'host_unit_active{unit="docker",kind="service"}': 0,
+        'host_unit_failed{unit="docker",kind="service"}': 1,
+        'host_unit_active{unit="actions.runner.o-r.host",kind="service"}': 1,
+        'host_unit_failed{unit="actions.runner.o-r.host",kind="service"}': 0,
     }
 
 
@@ -130,11 +130,11 @@ def test_lifekit_timer_uses_timer_activity_and_service_result(host):
     unit("lifekit-c.service", active="inactive")
     unit("lifekit-d.timer", listed=True)  # service unit missing
     got = run()
-    assert got['host_unit_active{unit="lifekit-a"}'] == 1
-    assert got['host_unit_failed{unit="lifekit-a"}'] == 0
-    assert got['host_unit_failed{unit="lifekit-b"}'] == 1
-    assert got['host_unit_active{unit="lifekit-c"}'] == 0
-    assert got['host_unit_failed{unit="lifekit-d"}'] == 1
+    assert got['host_unit_active{unit="lifekit-a",kind="timer"}'] == 1
+    assert got['host_unit_failed{unit="lifekit-a",kind="timer"}'] == 0
+    assert got['host_unit_failed{unit="lifekit-b",kind="timer"}'] == 1
+    assert got['host_unit_active{unit="lifekit-c",kind="timer"}'] == 0
+    assert got['host_unit_failed{unit="lifekit-d",kind="timer"}'] == 1
 
 
 def test_fixed_timers_reported_without_the_lifekit_prefix(host):
@@ -144,15 +144,36 @@ def test_fixed_timers_reported_without_the_lifekit_prefix(host):
     unit("other-sync.timer", listed=True)  # neither fixed nor lifekit-*
     unit("other-sync.service", active="failed", result="exit-code")
     assert run() == {
-        'host_unit_active{unit="memory-sync"}': 1,
-        'host_unit_failed{unit="memory-sync"}': 1,
+        'host_unit_active{unit="memory-sync",kind="timer"}': 1,
+        'host_unit_failed{unit="memory-sync",kind="timer"}': 1,
     }
+
+
+def test_every_timer_the_repo_installs_reports_a_failed_run(host):
+    # Intent (a failed host check pages: a check timer whose run fails pages
+    # like one that never ran): every scheduled job this repo installs is
+    # watched, so host-timer-failed sees its failed run, whatever its name.
+    unit, run, *_ = host
+    services = sorted(
+        p.name.removesuffix(".timer") for p in REPO.glob("scripts/**/*.timer")
+    )
+    assert services
+    for name in services:
+        unit(f"{name}.timer", listed=True)
+        unit(f"{name}.service", active="failed", result="exit-code")
+    got = run()
+    unwatched = [
+        name
+        for name in services
+        if got.get(f'host_unit_failed{{unit="{name}",kind="timer"}}') != 1
+    ]
+    assert not unwatched, f"timers the gauge does not watch: {unwatched}"
 
 
 def test_result_other_than_success_counts_as_failed_even_when_active(host):
     unit, run, *_ = host
     unit("cron.service", result="signal")
-    assert run()['host_unit_failed{unit="cron"}'] == 1
+    assert run()['host_unit_failed{unit="cron",kind="service"}'] == 1
 
 
 def test_disabled_inactive_unit_is_skipped_but_failed_or_running_one_is_reported(host):
@@ -162,12 +183,12 @@ def test_disabled_inactive_unit_is_skipped_but_failed_or_running_one_is_reported
     unit("containerd.service", active="active", enabled="disabled")
     unit("tailscaled.service", active="inactive", enabled="enabled")
     assert run() == {
-        'host_unit_active{unit="docker"}': 0,
-        'host_unit_failed{unit="docker"}': 1,
-        'host_unit_active{unit="containerd"}': 1,
-        'host_unit_failed{unit="containerd"}': 0,
-        'host_unit_active{unit="tailscaled"}': 0,
-        'host_unit_failed{unit="tailscaled"}': 0,
+        'host_unit_active{unit="docker",kind="service"}': 0,
+        'host_unit_failed{unit="docker",kind="service"}': 1,
+        'host_unit_active{unit="containerd",kind="service"}': 1,
+        'host_unit_failed{unit="containerd",kind="service"}': 0,
+        'host_unit_active{unit="tailscaled",kind="service"}': 0,
+        'host_unit_failed{unit="tailscaled",kind="service"}': 0,
     }
 
 

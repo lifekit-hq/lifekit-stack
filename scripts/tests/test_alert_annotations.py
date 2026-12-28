@@ -616,3 +616,23 @@ def test_many_failing_containers_page_one_message_per_rule_naming_each_within_te
                         if not any(mentioned(a["labels"][label], text) for label in own)
                     ]
                     assert not missing, f"{name}: {missing} not named in\n{text}"
+
+
+def test_each_host_timer_recovery_names_the_timer_that_recovered(grafana):
+    # Intent (a failed host check pages): host-timer-failed fires once
+    # per timer and the policy groups by alertname, so each recovery names its
+    # timer, or two recoveries in one message read the same.
+    base, _ = grafana["empty-prometheus"]
+    (rule,) = [rule for _, rule in RULES if rule["uid"] == "host-timer-failed"]
+    units = ("lifekit-unrouted", "lifekit-offbox-backup")
+    alerts = [
+        {
+            "labels": {"alertname": rule["title"], **rule["labels"],
+                       "unit": unit, "kind": "timer"},
+            "annotations": {"summary": f"host timer {unit} has failed or stopped for 2 hours"},
+            "startsAt": "2026-12-28T06:36:46Z",
+        }
+        for unit in units
+    ]  # fmt: skip
+    text = sendable(telegram_message(base, [resolved(a) for a in alerts]))
+    assert all(mentioned(unit, text) for unit in units), text

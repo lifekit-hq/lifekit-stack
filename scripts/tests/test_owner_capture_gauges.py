@@ -93,12 +93,12 @@ def series(path: Path) -> list[str]:
     return [ln for ln in path.read_text().splitlines() if ln and not ln.startswith("#")]
 
 
-def check_ran(state: Path, now: int) -> None:
+def check_ran(state: Path, now: int, last_day: str = "2026-12-19") -> None:
     """The check's own run on a day it has already processed: it reads no chat and
-    records the run's time as ran_at."""
+    records the run's time as ran_at and, as it exits 0, ok_at."""
     state.mkdir()
     (state / "unrouted.json").write_text(
-        '{"schema": "lifekit-unrouted.v1", "last_day": "2026-12-19"}\n'
+        f'{{"schema": "lifekit-unrouted.v1", "last_day": "{last_day}"}}\n'
     )
     proc = subprocess.run(
         [sys.executable, str(UNROUTED), "--state", str(state), "--now", str(now)],
@@ -115,6 +115,32 @@ def test_the_unrouted_gauge_is_the_last_run_the_check_recorded(gauge):
     run("unrouted")
     assert series(out / "lifekit_unrouted.prom") == [
         "lifekit_unrouted_last_run_timestamp_seconds 1797737623"
+    ]
+
+
+def test_a_run_that_exits_1_leaves_the_gauge_at_the_last_clean_run(gauge):
+    # Intent (a failed host check pages): a check timer whose run fails pages
+    # like one that never ran, so a failed run must not move the time
+    # unrouted-check-stale ages.
+    # The failing run is the box's of 2026-12-28: "extraction failed (model
+    # exit 1)" on a day with the owner's conversations.
+    run, out, tmp = gauge
+    clean = 1795568400  # 2026-11-25T01:00:00Z: 2026-11-24 is already checked
+    check_ran(tmp / "unrouted", clean, last_day="2026-11-24")
+    failed = subprocess.run(
+        [
+            sys.executable, str(UNROUTED), "--state", str(tmp / "unrouted"),
+            "--chats", str(REPO / "scripts/tests/fixtures/unrouted/chats.jsonl"),
+            "--now", str(clean + 86400),
+        ],
+        env={**os.environ, "UNROUTED_MODEL_CMD": "false", "UNROUTED_AXI": "false",
+             "UNROUTED_DOOR_CMD": "false"},
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert failed.returncode == 1 and "extraction failed" in failed.stderr
+    run("unrouted")
+    assert series(out / "lifekit_unrouted.prom") == [
+        "lifekit_unrouted_last_run_timestamp_seconds 1795568400"
     ]
 
 

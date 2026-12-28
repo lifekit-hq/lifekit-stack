@@ -52,9 +52,11 @@ in `gaps`, which the state file keeps (docs/runbook.md "A missed day"). The
 first run, with no `last_day`, checks yesterday only.
 
 The state dir holds `unrouted.json` (schema lifekit-unrouted.v1: the last run's
-time, day, `last_day`, model, the unrouted items of the last WINDOW_DAYS days,
-the cut gaps of those days and the run's errors) and `filed.json` (fingerprint
--> the door's receipt, so an item is filed once).
+time `ran_at`, `ok_at` the time of the last run that exited 0, day, `last_day`,
+model, the unrouted items of the last WINDOW_DAYS days, the cut gaps of those
+days and the run's errors) and `filed.json` (fingerprint -> the door's receipt,
+so an item is filed once). A run that exits 1 moves `ran_at` and keeps the
+earlier `ok_at`, so the dead-man counts it as a run that did not happen.
 
 Usage:
   unrouted.py [--day YYYY-MM-DD] [--state DIR] [--model M]
@@ -64,8 +66,9 @@ Usage:
 --chats reads a JSONL file of chats.mjs lines instead of the gateway (the
 replay test). --no-file lists and writes nothing to the door or the state dir
 and prints the run's items as JSON (a dry run). --check is the dead-man: it
-prints the last run's age and exits 1 when no run is recorded or the last one
-is older than --hours (26), naming the first day not yet processed.
+prints the age of the last run that exited 0 (`ok_at`) and exits 1 when none is
+recorded or it is older than --hours (26), naming the first day not yet
+processed.
 
 Environment: UNROUTED_MODEL_CMD (argv that takes the prompt on stdin and prints
 the model's answer; default `claude -p ...` with UNROUTED_CLAUDE, default
@@ -864,9 +867,10 @@ def run(args: argparse.Namespace) -> int:
         )
     if not days:
         if not args.no_file:
-            write_json(state / "unrouted.json", {**prev, "ran_at": now})
+            write_json(state / "unrouted.json", {**prev, "ran_at": now, "ok_at": now})
         print(f"unrouted: nothing to check after {marker}")
         return 0
+    ok_at = prev.get("ok_at")
     # `last_day` moves over a day only when the day right after it was
     # processed cleanly; the cut days of a gap count as passed, and a first run
     # that fails starts from the day before its own.
@@ -915,6 +919,7 @@ def run(args: argparse.Namespace) -> int:
         prev = {
             "schema": SCHEMA,
             "ran_at": now,
+            **({"ok_at": ok_at} if ok_at else {}),
             "day": day,
             "last_day": last,
             "model": args.model,
@@ -952,7 +957,11 @@ def run(args: argparse.Namespace) -> int:
         )
     for e in errors:
         log(e)
-    return 1 if errors or not reached else 0
+    if errors or not reached:
+        return 1
+    if not args.no_file:
+        write_json(state / "unrouted.json", {**prev, "ok_at": now})
+    return 0
 
 
 def next_day(day: Any) -> str | None:
@@ -968,16 +977,29 @@ def check(args: argparse.Namespace) -> int:
         doc = read_json(Path(args.state) / "unrouted.json", None)
     except (OSError, ValueError):
         doc = None
-    ran = doc.get("ran_at") if isinstance(doc, dict) else None
-    if not isinstance(ran, int) or isinstance(ran, bool):
-        print(json.dumps({"ran_at": None, "stale": True, "reason": "no run recorded"}))
+    if not isinstance(doc, dict):
+        doc = {}
+    ok = doc.get("ok_at")
+    if not isinstance(ok, int) or isinstance(ok, bool):
+        print(
+            json.dumps(
+                {
+                    "ran_at": doc.get("ran_at"),
+                    "ok_at": None,
+                    "missed_day": next_day(doc.get("last_day")),
+                    "stale": True,
+                    "reason": "no run that exited 0 is recorded",
+                }
+            )
+        )
         return 1
-    age = (now - ran) / 3600
+    age = (now - ok) / 3600
     stale = age > args.hours
     print(
         json.dumps(
             {
-                "ran_at": ran,
+                "ran_at": doc.get("ran_at"),
+                "ok_at": ok,
                 "day": doc.get("day"),
                 "last_day": doc.get("last_day"),
                 "missed_day": next_day(doc.get("last_day")) if stale else None,

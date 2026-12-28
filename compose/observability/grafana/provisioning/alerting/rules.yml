@@ -848,7 +848,9 @@ groups:
               # both gauges through the textfile collector every 5 minutes.
               # For a watched timer the unit is its service: active tracks the
               # .timer and failed is the service's last Result, so a failed
-              # run stays reported until the next successful run.
+              # run stays reported until the next successful run. This rule is
+              # a muted warning; a timer that stays failed or stopped pages
+              # through host-timer-failed.
               expr: host_unit_failed + (1 - host_unit_active)
               instant: true
               intervalMs: 1000
@@ -891,6 +893,73 @@ groups:
             clears the state. For memory-sync, `cat /srv/memory/.sync-failed` names the failed step and
             docs/runbook.md "Memory-vault sync" has the response (a rebase conflict is resolved by hand).
             {{- else }}Without a series there is no host unit to name.
+            The Grafana alerting UI shows the rule's state and any query error.{{ end }}
+
+      - uid: host-timer-failed
+        title: a host timer has failed or stopped for 2 hours
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # 1 or more for each watched host timer (kind="timer", scripts/host-gauge)
+              # whose service's last run failed or whose .timer is not active, for
+              # each of the last 2 hours. A scheduled job reports a failed run only
+              # through its unit, so this is the page for every one of them.
+              # The inner 15-minute max bridges a rerun: a oneshot reads Result
+              # success while it runs, and a gauge read then would restart the
+              # count. 2 hours outlasts the gap to an hourly job's next run, so
+              # one failed run that the next run repairs does not page; a daily
+              # job's failed run pages 2 hours after it. The window sits in the
+              # query, so a deploy's Grafana reload never restarts the clock, and
+              # the offset clause needs the series 2 hours old.
+              expr: >-
+                min_over_time((max_over_time(host_unit_failed{kind="timer"}[15m])
+                + 1 - min_over_time(host_unit_active{kind="timer"}[15m]))[2h:1m])
+                and host_unit_failed{kind="timer"} offset 2h
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        # No series: the gauge is not installed, or it predates the kind label.
+        # A stale or missing gauge file is textfile-collector-stale's job.
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            {{ if $labels.unit -}}
+            host timer {{ $labels.unit }} has failed or stopped for 2 hours
+            {{- else }}the host timer query failed or returned no series{{ end }}
+          description: >-
+            {{ if $labels.unit -}}
+            For 2 hours the last run of {{ $labels.unit }}.service has failed, or
+            {{ $labels.unit }}.timer has not been active, so the job it runs on a schedule
+            has stopped doing its work. `systemctl status {{ $labels.unit }}.timer
+            {{ $labels.unit }}.service` and `journalctl -u {{ $labels.unit }}.service -n 50`
+            on the box show why. Once the cause is fixed, `sudo systemctl start
+            {{ $labels.unit }}.service` runs it once, and a clean run resolves this within
+            15 minutes. Runbook: docs/runbook.md "Host unit gauge", line "host-timer-failed".
+            {{- else }}Without a series there is no host timer to name.
             The Grafana alerting UI shows the rule's state and any query error.{{ end }}
 
       # The shared Claude account is a box-level resource like disk: one Max
@@ -2857,7 +2926,7 @@ groups:
     interval: 1m
     rules:
       - uid: unrouted-check-stale
-        title: the daily unrouted check has not run for 26 hours
+        title: the daily unrouted check has not succeeded for 26 hours
         condition: C
         data:
           - refId: A
@@ -2865,11 +2934,12 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              # Seconds since the daily unrouted check last reached a day (ran_at in
-              # its state file), or, before its first run, since its state directory
-              # was made. 26 hours is a daily job that missed a day. A gauge file that
-              # stops being rewritten keeps its last ran_at, which keeps ageing, so a
-              # dead gauge cannot hide a dead check.
+              # Seconds since the daily unrouted check last ran cleanly (ok_at in its
+              # state file: a run that exits 1 keeps the earlier one), or, before its
+              # first run, since its state directory was made. 26 hours is a daily
+              # job that missed a day or failed it. A gauge file that stops being
+              # rewritten keeps its last time, which keeps ageing, so a dead gauge
+              # cannot hide a dead check.
               expr: >-
                 time() - (lifekit_unrouted_last_run_timestamp_seconds
                 or lifekit_unrouted_installed_timestamp_seconds)
@@ -2900,13 +2970,14 @@ groups:
           severity: critical
         annotations:
           summary: >-
-            the daily unrouted check has not run for
+            the daily unrouted check has not succeeded for
             {{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }}
           description: >-
-            The daily unrouted check last reached a day
+            The daily unrouted check last ran cleanly
             {{ if $values.B }}{{ humanizeDuration $values.B.Value }}{{ else }}(no value){{ end }} ago
-            (a check that never ran counts from its install), so the owner's asks and the agents'
-            promises since then have not been checked for a receipt. On the box,
+            (a run that failed does not count, and a check that never ran counts from its install),
+            so the owner's asks and the agents' promises since then have not been checked for a
+            receipt. On the box,
             `python3 /srv/lifekit-stack/scripts/unrouted/unrouted.py --check` names the first
             missed day, and `systemctl status lifekit-unrouted.timer lifekit-unrouted.service`
             and `journalctl -u lifekit-unrouted.service -n 50` show why. Once the cause is
