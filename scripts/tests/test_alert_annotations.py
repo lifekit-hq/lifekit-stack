@@ -547,9 +547,12 @@ def failing(state: dict, restarts: int) -> list[tuple[str, dict, float]]:
                 "RestartCount": restarts,
                 "State": state,
                 "Config": {
+                    # The labels `docker compose up` sets on a service's
+                    # container; the paging container rules select on all three.
                     "Labels": {
                         "com.docker.compose.project": project,
                         "com.docker.compose.service": service,
+                        "com.docker.compose.oneoff": "False",
                     }
                 },
             }

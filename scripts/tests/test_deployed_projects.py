@@ -1,8 +1,9 @@
 """scripts/lib/deployed-projects.json, the one list of deployed projects.
 
 Three readers hold their own copy of the project names and must not drift from
-it: the stopped-container alert's regex, the runbook's production test and the
-memory recording rule (whose own freshness test_resource_budget.py owns).
+it: the paging container alerts' declared-service matchers, the runbook's
+production test and the memory recording rule (whose own freshness
+test_resource_budget.py owns).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts/lib"))
 import deployed_projects  # noqa: E402
 
-ALERTS = REPO / "compose/observability/grafana/provisioning/alerting/rules.yml"
+ALERTING = REPO / "compose/observability/grafana/provisioning/alerting"
 RUNBOOK = REPO / "docs/runbook.md"
 # Named in the task that filed the list: these were missing from the stopped
 # alert, and xui is gone from the box.
@@ -35,17 +36,6 @@ MISSED_BEFORE = {
     "learn-mcp",
     "reminder-bot",
 }
-
-
-def stopped_alert_expr() -> str:
-    doc = yaml.safe_load(ALERTS.read_text())
-    (rule,) = [
-        r
-        for g in doc["groups"]
-        for r in g["rules"]
-        if r["uid"] == "container-stopped-or-vanished"
-    ]
-    return rule["data"][0]["model"]["expr"]
 
 
 def test_the_list_holds_every_project_the_stopped_alert_missed_and_not_xui():
@@ -62,9 +52,52 @@ def test_a_project_is_listed_once(tmp_path):
         deployed_projects.load(duplicated)
 
 
-def test_every_project_filter_of_the_stopped_alert_is_the_list():
-    regexes = set(re.findall(r'project=~"([^"]+)"', stopped_alert_expr()))
-    assert regexes == {deployed_projects.project_regex()}
+def paging_container_selectors() -> dict[str, list[str]]:
+    """Rule uid -> the label selector after each docker_container_* name in its
+    queries, for every rule the Telegram policy pages (severity critical)."""
+    out = {}
+    for path in sorted(ALERTING.glob("rules*.yml")):
+        for group in yaml.safe_load(path.read_text())["groups"]:
+            for rule in group["rules"]:
+                if rule["labels"].get("severity") != "critical":
+                    continue
+                exprs = [d["model"].get("expr", "") for d in rule["data"]]
+                found = [
+                    m[1]
+                    for e in exprs
+                    for m in re.finditer(r"\bdocker_container_\w+(\{[^}]*\})?", e)
+                ]
+                if found:
+                    out[rule["uid"]] = found
+    return out
+
+
+def test_every_paging_container_rule_selects_declared_services_only():
+    # Intent (SCR-589 audit): 68 of 71 critical container pages in a week came
+    # from crew scratch and test containers; every paging rule reading
+    # docker_container_* uses the one declared-service filter.
+    selectors = paging_container_selectors()
+    assert {
+        "container-exited-abnormally",
+        "container-stopped-or-vanished",
+        "container-restarting",
+        "container-restarting-slow",
+        "container-unhealthy",
+        "container-oom-killed",
+    } <= set(selectors)
+    want = "{" + deployed_projects.declared_service_selector() + "}"
+    for uid, found in selectors.items():
+        assert found == [want] * len(found), uid
+
+
+def test_the_declared_service_selector_is_listed_compose_services_not_on_demand():
+    projects = [
+        {"project": "wger"},
+        {"project": "openclaw", "on_demand_services": ["openclaw-cli"]},
+    ]
+    assert deployed_projects.declared_service_selector(projects) == (
+        'project=~"wger|openclaw", oneoff="false", service!~"openclaw-cli"'
+    )
 
 
 def test_the_runbook_production_test_names_every_listed_project():

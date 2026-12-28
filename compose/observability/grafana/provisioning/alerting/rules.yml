@@ -5,7 +5,16 @@
 # One group, `box`: the ONE pipeline for every service on the box, read
 # from compose/container-exporter (the daemon's own facts) and from `up`:
 # a service does not have to export anything to be covered - it only has to
-# be a container.
+# be a container compose created as a service of a deployed project.
+#
+# Every paging rule that reads docker_container_* selects with the same
+# declared-service matchers, scripts/lib/deployed_projects.py
+# declared_service_selector (test_deployed_projects.py fails a paging rule
+# without them): a listed project, oneoff "false" and not an on-demand service.
+# Crew containers - a `docker run` of a service's image, which inherits its
+# project and service labels, a `compose run` one-off, a scratch compose
+# project - never page; the nightly prune (scripts/docker-prune-policy.sh)
+# removes them once they have exited.
 #
 # Multi-series queries make one alert instance per label set, so every rule
 # names the container in its summary. noDataState is chosen per rule: a
@@ -137,11 +146,16 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              # 1 for a container that is not running, not between restarts,
-              # and whose last exit code is non-zero: a crash the restart
-              # policy gave up on (on-failure:5 spent), or a one-shot that
-              # failed. Exit 0 is a stop, not an incident.
-              expr: (1 - docker_container_running) * (1 - docker_container_restarting) * (docker_container_exit_code != bool 0)
+              # 1 for a declared service container that is not running, not
+              # between restarts, and whose last exit code is non-zero: a crash
+              # the restart policy gave up on (on-failure:5 spent), or a
+              # one-shot that failed. Exit 0 is a stop, not an incident.
+              # yamllint disable rule:line-length
+              expr: >-
+                (1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"})
+                * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"})
+                * (docker_container_exit_code{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"} != bool 0)
+              # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -193,15 +207,15 @@ groups:
               # `docker stop` (exit 0) is invisible to it, and a removed
               # container has no series at all (noDataState OK). Two legs
               # close both holes for long-running projects, whatever the exit
-              # code: (1) 1 for a container that exists but is not running and
-              # not between restarts; (2) a (project, service) that had a running
-              # series 30 minutes ago and has none now - label_replace gives
-              # it a `name` (the service) so the alert and its recovery line
-              # carry a subject. The projects are the deployed-project list,
-              # scripts/lib/deployed-projects.json (test_deployed_projects.py
-              # holds this regex to it), so a project joins the alert by
-              # joining the list. Not covered: openclaw-cli (an on-demand
-              # profile service) and one-shot projects outside the list.
+              # code: (1) 1 for a declared service container that exists but is
+              # not running and not between restarts; (2) a (project, service)
+              # that had a running series 30 minutes ago and has none now -
+              # label_replace gives it a `name` (the service) so the alert and
+              # its recovery line carry a subject. Both legs use the shared
+              # declared-service matchers (top of this file), so a project
+              # joins the alert by joining scripts/lib/deployed-projects.json.
+              # Not covered: on-demand services (openclaw-cli), crew containers
+              # and one-shot projects outside the list.
               # A deliberate service retirement fires once, for about 30
               # minutes: the vanished leg ends when the 30m offset window
               # passes the removal. A removal is not worth a second page.
@@ -210,15 +224,15 @@ groups:
               # once, and that is target-down's alarm, not twenty of these.
               # yamllint disable rule:line-length
               expr: >-
-                ((1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", service!="openclaw-cli"})
-                  * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", service!="openclaw-cli"}))
+                ((1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"})
+                  * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}))
                 or
                 label_replace(
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", service!="openclaw-cli"} offset 30m)
+                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"} offset 30m)
                   unless
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", service!="openclaw-cli"}),
+                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}),
                   "name", "$1", "service", "(.*)")
                 and on() (max(up{job="containers"}) == 1)
               # yamllint enable rule:line-length
@@ -278,7 +292,10 @@ groups:
               # container-exited-abnormally - the daemon keeps trying - so
               # this is the rule that would have caught finance-sentry-mcp
               # (4211 restarts over three days, 2026-09-10..13, unreported).
-              expr: increase(docker_container_restart_count[15m])
+              # yamllint disable rule:line-length
+              expr: >-
+                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}[15m])
+              # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -329,7 +346,10 @@ groups:
               # slower than container-restarting's 15 minutes never trips that
               # rule: the openclaw gateway's heap crash loop restarted about
               # every 24 minutes (lifekit-stack#775).
-              expr: increase(docker_container_restart_count[3h])
+              # yamllint disable rule:line-length
+              expr: >-
+                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}[3h])
+              # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -378,10 +398,14 @@ groups:
               refId: A
               # Only containers that declare a healthcheck have this series;
               # 0 covers both unhealthy and stuck in starting. The bump
-              # rehearsal's one-shot `openclaw doctor` containers
-              # (lifekit-openclaw:rehearse) never serve a gateway, so they
-              # cannot become healthy by design and must not page.
-              expr: docker_container_healthy{image!="lifekit-openclaw:rehearse"}
+              # rehearsal's one-shot `openclaw doctor` containers never serve
+              # a gateway, so they cannot become healthy by design; like every
+              # crew container they are `docker run`s, which the shared
+              # declared-service matchers leave out.
+              # yamllint disable rule:line-length
+              expr: >-
+                docker_container_healthy{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}
+              # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -480,7 +504,10 @@ groups:
               # Fires with or without a memory cap; it replaced a usage/limit
               # ratio rule that could not fire for uncapped containers, whose
               # limit reads as the whole box (ls-177 audit §4.3).
-              expr: docker_container_oom_killed
+              # yamllint disable rule:line-length
+              expr: >-
+                docker_container_oom_killed{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}
+              # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200

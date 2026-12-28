@@ -6151,6 +6151,7 @@ box's one Docker prune timer, which runs nightly (03:30 with up to 30 minutes
 of random delay; `Persistent=true` catches up a missed run) as root:
 
 ```bash
+# first: exited crew containers (below) are removed with docker rm
 docker image prune -af --filter "until=336h" --filter "label!=lifekit.keep=rollback"
 docker builder prune -af --filter "until=336h"
 docker builder prune -f --max-used-space 25000000000
@@ -6158,6 +6159,23 @@ docker volume prune -f
 # plus: crew test volumes matched by CREW_VOLUME_RE that are dangling and have
 # no com.docker.compose.project label are removed with docker volume rm
 ```
+
+**Exited crew containers.** Before the image prune, so an image or anonymous
+volume only they held goes the same night, the script removes each exited
+container that is not production by the [production test for
+containers](#alert-remedies): its compose project is not in
+`scripts/lib/deployed-projects.json`, or its `com.docker.compose.oneoff` label
+is not `False`. That is a scratch stack, a `docker compose run` one-off, or a
+`docker run`, even of a service's image. It waits until the container finished
+24 hours ago (`DOCKER_PRUNE_CONTAINER_AGE_H`), so a task can still read a
+container it just ran, and it keeps any container labelled `lifekit.keep`
+(`docker run --label lifekit.keep=<why>`). A production container is never
+removed, however long it has been stopped. The script reads the project list
+each night from the checkout (`/srv/lifekit-stack/scripts/lib`,
+`PRUNE_LIB_DIR`); when it cannot read it, it removes no container and the unit
+fails. The same test keeps these containers from paging, so a crew container
+that exits or fails its healthcheck pages nobody and is gone within two
+nights.
 
 The two builder passes are separate on purpose: in one command the age filter
 and the size cap are ANDed, so a single pass deletes nothing while private
@@ -6175,7 +6193,9 @@ frontend and internal records, about 80 MB on lifekit-vps.
 
 Each prune prints its own `Total reclaimed space` line, tagged `[image]`,
 `[builder]` or `[volume]`; the crew test volume removal logs one `[crew-volume]`
-line per volume it removes, with no total. Read them with `journalctl -u
+line per volume it removes, and the crew container removal one `docker rm
+<name> (<id>)` line and one `[crew-container]` line per container, with no
+total. Read them with `journalctl -u
 lifekit-docker-prune.service`. The unit fails if any prune fails or is
 refused, after attempting the rest. It never touches networks or named
 volumes (`volume prune` without `--all` removes anonymous volumes only), other
@@ -11082,14 +11102,24 @@ logs/inspect/stats`, `journalctl`, `systemctl status` — at no cost.
 
 **Production test for containers.** A container is production only if its
 compose project label is one of `compose openclaw identity edge reminder-bot finance-sentry
-dashboard backstage basket wger learn-mcp memory-mcp devclaw` **and** its name starts with that project:
+dashboard backstage basket wger learn-mcp memory-mcp` (the projects in
+`scripts/lib/deployed-projects.json`) **and** its `com.docker.compose.oneoff`
+label is `False`, which `docker compose up` sets on the service containers it
+creates:
 
 ```bash
-docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{.Name}}' <container>
+docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.oneoff"}} {{.Name}}' <container>
 ```
 
-Everything else is scratch (a throwaway stack from a worker; two scratch
-replicas carry `project=openclaw`, so only the name test catches them).
+Everything else is scratch: a throwaway stack from a worker, a `docker compose
+run` one-off (`True`), or a `docker run` of a service's image (`<no value>`).
+Compose stamps the project and service labels on every image it builds, so a
+`docker run` of the gateway image carries `project=openclaw` and only the
+oneoff label tells it apart. The paging container rules select by the same
+test (`declared_service_selector` in `scripts/lib/deployed_projects.py`), so
+they page for production containers only, and the nightly prune removes a
+scratch container a day after it exits ("Scheduled Docker image and
+build-cache prune").
 
 **The tiers.** *Unattended* is the remedy the agent applies itself, then runs
 the verification named after it. *Routed instruction* is a remedy that waits
@@ -11108,13 +11138,13 @@ the rule, labels, what was done and the verification result:
 | Rule (severity) | Unattended (verify after) | Routed instruction | Report up |
 | --- | --- | --- | --- |
 | `target-down` (critical) | If a CI deploy run is in progress (`gh-axi run list -R lifekit-hq/lifekit-stack --status in_progress --limit 3`) wait for it to end; else `docker ps -a --filter name=<job>`, map the job to its container, read its logs. Verify `up{job}` = 1 | Any start, restart or recreate | Still down 15 min with no deploy running: R4 |
-| `container-exited-abnormally` (critical) | Scratch: remove it (`docker rm -f <c>`, never `-v`) or have its owner remove it. Production: `docker logs --tail 100 <c>` into the report | Production: `docker start <c>` | Production: R3 at once. Scratch: R2 |
+| `container-exited-abnormally` (critical) | `docker logs --tail 100 <c>` into the report. Fires for production containers only (the test above) | `docker start <c>` | R3 at once |
 | `container-stopped-or-vanished` (critical) | Compare `git log --since=24h` of the owning repo: a container retired or renamed by a merge is log-only (the rule clears itself in about 30 min) | Bringing a production service back | Not explained by a merge: R3 |
-| `container-restarting` (critical) | Scratch: `docker stop <c>`. Production: `docker logs --tail 50 <c>` | Any intervention on a production container | Production looping 15 min: R4 |
-| `container-restarting-slow` (critical) | As `container-restarting` | As `container-restarting` | Production: R3 |
-| `container-unhealthy` (critical) | Scratch: `docker stop <c>`. Production: `docker inspect --format '{{json .State.Health}}' <c>` | Production restart | Production unhealthy 15 min: R3, and R4 if it is down |
+| `container-restarting` (critical) | `docker logs --tail 50 <c>`. Fires for production containers only | Any intervention on a production container | Looping 15 min: R4 |
+| `container-restarting-slow` (critical) | As `container-restarting` | As `container-restarting` | R3 |
+| `container-unhealthy` (critical) | `docker inspect --format '{{json .State.Health}}' <c>`. Fires for production containers only | Production restart | Unhealthy 15 min: R3, and R4 if it is down |
 | `docker-exporter-scrape-errors` (critical) | `docker logs compose-container-exporter-1 --tail 50`; treat the container rules above and `container-oom-killed` / `container-near-memory-cap` as blind until it clears | Recreating the exporter outside a deploy | R1 |
-| `container-oom-killed` (critical) | Scratch: find the owner, have it cap memory (`--memory 2g`, single-node builds) and remove the dead container. Production: `docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' <c>` and `docker logs --tail 100 <c>`, then ISSUE raising `mem_limit` (the deploy recreates it) | Live `docker update --memory` | Production: R3 at once. Scratch: R2 |
+| `container-oom-killed` (critical) | `docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' <c>` and `docker logs --tail 100 <c>`, then ISSUE raising `mem_limit` (the deploy recreates it). Fires for production containers only; a crew container's OOM kill shows in the host memory rules | Live `docker update --memory` | R3 at once |
 | `root-filesystem-low-space` (warning) | `df -h /`, `docker system df`; delete backed-up leftovers (the prune policy and "Rollback images" above); have workers clear their worktree build output. Verify free space is back above 10% | Any prune outside the installed timers | Free space under 10%, or no improvement in 24 h |
 | `tmp-filesystem-nearly-full` (warning) | As `root-filesystem-low-space`; verify `df -h /tmp` ("Moving /tmp off RAM") | Root-owned leftovers | As `root-filesystem-low-space` |
 | `host-ram-nearly-exhausted` (critical) | `ps -eo pid,ppid,rss,etime,cmd --sort=-rss \| head -20`; `kill -TERM` a runaway host `ng test` and its headless-chrome children; pause new worker launches; have .NET workers use `-m:1`. Verify available RAM is above 10% within 15 min | Stopping anything else (a compose container, a daemon, a session) | R1 at 15 min: R4 (the box is at risk) |

@@ -17,6 +17,8 @@
 # unchanged, so each caller still fails the way it did.
 #
 # Sourced by the shell callers:   json="$(docker_inspect_listed $ids)" || ...
+# Flags before the ids pass to docker inspect: with --format it prints one
+# formatted line per container still there instead of the array.
 # Executed by the Python callers: bash scripts/lib/docker-inspect-listed.sh <id>...
 # Uses $DOCKER (default docker). scripts/tests/test_docker_inspect_listed.py.
 

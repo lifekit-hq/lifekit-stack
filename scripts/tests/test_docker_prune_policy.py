@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/docker-prune-policy.sh"
 DEPLOY_COMMON = REPO / "scripts/lib/deploy-common.sh"
+LIB = REPO / "scripts/lib"
 
 
 @pytest.fixture
@@ -28,6 +31,7 @@ def host(tmp_path):
     (bin_dir / "docker").write_text(
         f'#!/bin/sh\necho "docker $*" >> {log}\n'
         '[ "$2" != ls ] || exit 0\n'
+        '[ "$1" != ps ] || exit 0\n'
         '[ "$1" != "$DOCKER_FAIL" ] || { echo boom >&2; exit 1; }\n'
         'echo "Total reclaimed space: 1GB"\n'
     )
@@ -42,6 +46,7 @@ def host(tmp_path):
         "PRUNE_UNIT_DIR": str(tmp_path / "units"),
         "PRUNE_BIN": str(tmp_path / "usr" / "lifekit-docker-prune.sh"),
         "PRUNE_REPO_COPY": str(SCRIPT),
+        "PRUNE_LIB_DIR": str(LIB),
     }
 
     def run(*args, **extra):
@@ -139,6 +144,35 @@ elif args[:3] == ["ps", "-aq", "--filter"] and args[3].startswith("ancestor="):
     for i in images:
         if i["id"] == args[3].removeprefix("ancestor=") and i["used"]:
             print("c0ffee")
+elif args == ["ps", "-aq", "--filter", "status=exited"]:
+    for c in json.load(open(state + "/containers.json")):
+        if c["status"] == "exited":
+            print(c["id"][:12])
+elif args[:4] == ["inspect", "--type", "container", "--format"]:
+    # Renders the template constructs the script uses, as dockerd does; a
+    # listed container removed since is an error line and exit 1, as in 29.8.
+    import re
+    by_id = {c["id"][:12]: c for c in json.load(open(state + "/containers.json"))}
+    gone = []
+    for cid in args[5:]:
+        c = by_id.get(cid)
+        if c is None or c.get("removed_since_listed"):
+            gone.append(cid)
+            continue
+        line = args[4]
+        line = line.replace("{{.Id}}", c["id"]).replace("{{.Name}}", "/" + c["name"])
+        line = line.replace("{{.State.FinishedAt}}", c["finished"])
+        line = re.sub(r'\{\{with index \.Config\.Labels "([^"]+)"\}\}\{\{\.\}\}\{\{end\}\}',
+                      lambda m: c["labels"].get(m[1], ""), line)
+        assert "{{" not in line, line
+        print(line)
+    for cid in gone:
+        print("Error response from daemon: No such container: " + cid, file=sys.stderr)
+    sys.exit(1 if gone else 0)
+elif args[0] == "rm":
+    cs = json.load(open(state + "/containers.json"))
+    json.dump([c for c in cs if c["id"] != args[1]], open(state + "/containers.json", "w"))
+    print(args[1])
 elif args[0] == "rmi":
     target = [i for i in images if i["id"] == args[1]]
     if not target or target[0]["used"] or target[0]["tags"]:
@@ -227,8 +261,9 @@ def images(tmp_path):
     (bin_dir / "docker").write_text(FAKE_DOCKER)
     (bin_dir / "docker").chmod(0o755)
 
-    def go(stock, volumes=(), list_fails=False, prev_from=None):
+    def go(stock, volumes=(), list_fails=False, prev_from=None, containers=(), lib=LIB):
         (tmp_path / "volumes.json").write_text(json.dumps(list(volumes)))
+        (tmp_path / "containers.json").write_text(json.dumps(list(containers)))
         if list_fails:
             (tmp_path / "volume-ls-fails").write_text("")
         (tmp_path / "images.json").write_text(json.dumps(stock))
@@ -237,6 +272,7 @@ def images(tmp_path):
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "STATE": str(tmp_path),
+            "PRUNE_LIB_DIR": str(lib),
         }
         if prev_from:
             # The deploy's own step that makes :prev on a version bump.
@@ -265,6 +301,9 @@ def images(tmp_path):
         calls = (tmp_path / "calls").read_text().splitlines()
         return result, left, calls
 
+    go.containers_left = lambda: [
+        c["name"] for c in json.loads((tmp_path / "containers.json").read_text())
+    ]
     return go
 
 
@@ -374,6 +413,103 @@ def test_crew_volume_listing_failure_fails_the_prune(images, tmp_path):
 
     assert result.returncode == 1
     assert not any(c.startswith("volume rm") for c in calls)
+
+
+def container(name, labels, *, hours_ago, status="exited", **extra):
+    finished = datetime.now(timezone.utc) - timedelta(hours=hours_ago)
+    return {
+        "id": hashlib.sha256(name.encode()).hexdigest(),
+        "name": name,
+        "status": status,
+        # dockerd's own form: nanoseconds and a Z
+        "finished": finished.strftime("%Y-%m-%dT%H:%M:%S.%f") + "123Z",
+        "labels": labels,
+        **extra,
+    }
+
+
+def compose_service(project, service):
+    """The labels of a container `docker compose up` created as a service."""
+    return {
+        "com.docker.compose.project": project,
+        "com.docker.compose.service": service,
+        "com.docker.compose.oneoff": "False",
+    }
+
+
+# Intent (SCR-598): exited crew containers outside the declared projects are
+# removed by the nightly prune; a declared service's container never is. The
+# names are leftovers SCR-589's audit found on lifekit-vps.
+def test_exited_crew_containers_go_while_service_recent_and_kept_ones_stay(images):
+    containers = [
+        # a docker run of the compose-built gateway image inherits its labels
+        container(
+            "scratch-gw-91a3a528-tap1-1798369246",
+            {
+                "com.docker.compose.project": "openclaw",
+                "com.docker.compose.service": "openclaw-gateway",
+                "com.docker.compose.version": "5.4.0",
+            },
+            hours_ago=30,
+        ),
+        container("rehearse-cron-112355-gw", {}, hours_ago=30),
+        container(
+            "openclaw-openclaw-cli-run-0867ab12",
+            {
+                **compose_service("openclaw", "openclaw-cli"),
+                "com.docker.compose.oneoff": "True",
+            },
+            hours_ago=30,
+        ),
+        container(
+            "lockrepro-openclaw-gateway-1",
+            compose_service("lockrepro", "openclaw-gateway"),
+            hours_ago=30,
+        ),
+        # a declared service stopped for a month stays
+        container("wger-web-1", compose_service("wger", "web"), hours_ago=720),
+        # finished 2 hours ago: its task may still read it
+        container("busy_dirac", {}, hours_ago=2),
+        container("scr266-oc-test", {"lifekit.keep": "debugging"}, hours_ago=30),
+        container("mail-probe-dev", {}, hours_ago=30, status="running"),
+        # listed, then removed by its owner before the inspect
+        container("tmp-lis252-mock", {}, hours_ago=30, removed_since_listed=True),
+    ]
+    result, _, calls = images(
+        [image("lifekit-openclaw:prev", days=1, keep=True)], containers=containers
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert images.containers_left() == [
+        "wger-web-1",
+        "busy_dirac",
+        "scr266-oc-test",
+        "mail-probe-dev",
+        "tmp-lis252-mock",
+    ]
+    # Before the image prune, so an image only a crew container held goes tonight.
+    removals = [i for i, c in enumerate(calls) if c.startswith("rm ")]
+    assert max(removals) < calls.index(
+        "image prune -af --filter until=336h --filter label!=lifekit.keep=rollback"
+    )
+
+
+def test_crew_container_removal_refuses_without_the_project_list(images, tmp_path):
+    no_list = tmp_path / "lib-without-the-list"
+    no_list.mkdir()
+    (no_list / "docker-inspect-listed.sh").write_text(
+        (LIB / "docker-inspect-listed.sh").read_text()
+    )
+    result, _, calls = images(
+        [image("lifekit-openclaw:prev", days=1, keep=True)],
+        containers=[container("rehearse-cron-112355-gw", {}, hours_ago=30)],
+        lib=no_list,
+    )
+
+    assert result.returncode == 1
+    assert "refusing crew container removal" in result.stderr
+    assert images.containers_left() == ["rehearse-cron-112355-gw"]
+    assert "volume prune -f" in calls
 
 
 def test_apply_installs_units_then_check_passes(host):
