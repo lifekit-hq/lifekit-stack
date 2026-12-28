@@ -1,0 +1,13 @@
+{
+  "id": "cron-model-pin",
+  "name": "Cron model pin",
+  "description": "Saves an automations add by Kit whose agent-turn payload names no model on the cron model, agents.defaults.model.primary",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

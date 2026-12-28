@@ -597,7 +597,7 @@ openclaw_phase_configure() {
 # each reloads only when its files changed (runbook "Video drop door", "Mail gate").
 say "video drop door plugin -> ${OPENCLAW_CONFIG_DIR}/extensions"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-drop-door.sh" || fail_later "video drop door plugin install failed (output above)"
-for plugin in mail-gate exec-single lobster-gate; do OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-${plugin}.sh" || fail_later "${plugin} plugin install failed (output above)"; done
+for plugin in mail-gate exec-single lobster-gate cron-model-pin; do OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-${plugin}.sh" || fail_later "${plugin} plugin install failed (output above)"; done
 
 # ─── intake door plugin files ────────────────────────────────────────────────
 #
@@ -785,6 +785,7 @@ fi
 "${REPO_DIR}/scripts/ensure-mail-gate.sh" --check || fail_later "mail gate is not running in the gateway; Gmail sends are not held (output above; runbook \"Mail gate\")"
 "${REPO_DIR}/scripts/ensure-exec-single.sh" --check || fail_later "exec single-command rule is not running in the gateway; scheduled runs are not told to send one command per call (output above; runbook \"Exec single-command rule\")"
 "${REPO_DIR}/scripts/ensure-lobster-gate.sh" --check || fail_later "Lobster gate is not running in the gateway; add lobster to tools.allow only after this passes (output above; runbook \"Lobster gate\")"
+"${REPO_DIR}/scripts/ensure-cron-model-pin.sh" --check || fail_later "cron model pin is not running in the gateway; rows Kit makes in a chat are saved with no model (output above; runbook \"Cron model pin\")"
 
 # ─── Reload and audit the gateway's SOPS-backed secrets ─────────────────────
 #

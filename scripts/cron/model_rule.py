@@ -32,5 +32,8 @@ def model_finding(
     # owner's authority: apply never edits it.
     detail += f"; {agent} made it in a conversation, so apply leaves it"
     if not payload.get("model"):
-        detail += f" on the model {agent}'s chat picks"
+        detail += (
+            " with no model (it runs on its session's /model override, else"
+            " the subagent model)"
+        )
     return "note", detail

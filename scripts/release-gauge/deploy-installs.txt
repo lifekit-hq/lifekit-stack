@@ -29,6 +29,7 @@ video-drop-door
 mail-gate
 exec-single
 lobster-gate
+cron-model-pin
 intake-door
 agents
 skills

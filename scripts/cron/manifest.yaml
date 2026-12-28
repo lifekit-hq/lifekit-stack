@@ -66,7 +66,9 @@
 #                      cron model ({{cron_model}}, no @<account> suffix);
 #                      a row naming no agent counts as the first one; an
 #                      undeclared row the agent made in a conversation (its
-#                      owner has a session key) is a note apply never edits
+#                      owner has a session key) is a note apply never edits;
+#                      the cron-model-pin gateway plugin keeps its own list
+#                      of these agents, whose adds it saves on the cron model
 #   retired_names      no row's message or argv names one of these retired
 #                      scripts or CLIs, on a disabled row too
 #   message_target     every message tool send or edit a model-turn prompt asks

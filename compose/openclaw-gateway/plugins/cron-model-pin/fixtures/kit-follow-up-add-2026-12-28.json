@@ -1,0 +1,19 @@
+{
+  "about": "The automations add Kit sent in the owner's Telegram chat on 28 Dec 2026 (OpenClaw 2026.12.14, claude-cli), the one that saved the one-shot follow-up row with no model: its tool name and every key and kind as its transcript holds them. The texts, the time and the chat id are stand-ins.",
+  "toolName": "mcp__openclaw__automations",
+  "params": {
+    "action": "add",
+    "position": 1,
+    "job": {
+      "name": "Follow-up reopen",
+      "description": "Reopen the paused follow-up on the first working day after the holidays.",
+      "schedule": { "kind": "at", "at": "2027-01-05T09:30:00", "tz": "Europe/Dublin" },
+      "sessionTarget": "session:agent:kit:telegram:direct:123456789",
+      "deleteAfterRun": true,
+      "payload": {
+        "kind": "agentTurn",
+        "message": "Remind the owner to reopen the follow-up they paused on 28 Dec, and ask whether it is still wanted."
+      }
+    }
+  }
+}
