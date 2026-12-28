@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -139,7 +140,15 @@ def test_quota_axi_finds_claude_code_under_the_units_path(env):
         'command -v claude > "$FAKE_DIR/claude-found.txt"\ncat "$FAKE_DIR/quota.json"\n',
     )
     claude = fake(home / ".local/bin", "claude", "exit 0\n")
-    result = run_gauge(e, bindir, out, payload(), PATH=SYSTEMD_PATH)
+    # The script reads the resolver's reply with jq, which the host has in
+    # /usr/bin. Where jq lives elsewhere, a directory holding only jq after the
+    # unit's PATH lets the read go on without adding anything else to PATH.
+    jq = shutil.which("jq")
+    assert jq, "the quota section needs jq"
+    tools = Path(e["FAKE_DIR"]) / "jq-only"
+    tools.mkdir()
+    (tools / "jq").symlink_to(jq)
+    result = run_gauge(e, bindir, out, payload(), PATH=f"{SYSTEMD_PATH}:{tools}")
     assert result.returncode == 0, result.stderr
     found = (Path(e["FAKE_DIR"]) / "claude-found.txt").read_text().strip()
     assert found == str(claude)

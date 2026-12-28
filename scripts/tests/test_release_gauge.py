@@ -110,7 +110,8 @@ def stack(tmp_path):
 @pytest.fixture
 def gauge(tmp_path, stack):
     state, out, bin_dir = tmp_path / "state", tmp_path / "out", tmp_path / "bin"
-    for d in (state, out, bin_dir):
+    home = tmp_path / "home"
+    for d in (state, out, bin_dir, home):
         d.mkdir()
     fake = bin_dir / "gh"
     fake.write_text(FAKE)
@@ -136,6 +137,9 @@ def gauge(tmp_path, stack):
     def run(repos=SLUG, expect=0):
         env = {k: v for k, v in os.environ.items() if k != "RELEASE_REPOS"}
         env |= {"PATH": f"{bin_dir}:{env['PATH']}", "STATE_DIR": str(state)}
+        # The script puts $HOME/.local/bin ahead of PATH, so a gh installed there
+        # in the real home would answer instead of the fake one.
+        env["HOME"] = str(home)
         env |= stack.env()
         if repos is not None:
             env["RELEASE_REPOS"] = repos
