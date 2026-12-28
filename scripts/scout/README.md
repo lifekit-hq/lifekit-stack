@@ -42,7 +42,9 @@ passed to it untouched. The script refuses (skips and reports) a block that:
 A page whose frontmatter is not closed, or whose feed2exec run exits non-zero,
 is skipped the same way. A skipped lens is reported **once** to the Inbox, on the
 transition (`state/broken/<lens>` is the marker; it is removed when the lens
-runs clean, so a later breakage is reported again). Other lenses still run.
+runs clean, so a later breakage is reported again). Other lenses still run. Each
+later run that still skips the lens rewrites the marker without a new alert: its
+first line is that run's reason, its last `reported <day>, last tried <day>`.
 
 ## State
 
@@ -63,7 +65,8 @@ runs clean, so a later breakage is reported again). Other lenses still run.
   the url those days count for (`Quiet feeds` below);
 - `launches-sent.txt` - the link of every launch already sent (or, on the first run
   after the deploy, already in the files then), one per line;
-- `broken/<lens>` - the reason a lens is currently skipped (and reported);
+- `broken/<lens>` - the reason a lens is currently skipped (and reported), as of
+  the last run, then `reported <day>, last tried <day>`;
 - `copy-failed` - present while the last copy to the shared directory failed
   (and was reported).
 
@@ -147,10 +150,14 @@ before that has its feeds taken as seen at the url they have on the first run,
 without a catch-up. The catch-up fetches each new feed itself and hands
 feed2exec a local copy only when the answer is an HTTP 2xx that parses as a
 feed; such a feed is recorded as seen even when it was empty, so its first
-item is offered, not caught up. An error page (404, 429, 5xx), an HTML page or a network error is
-not a feed: that source is left out of the normal fetch, the lens is reported
-broken naming it, and the next run tries its catch-up again. `--catchup`
-records every feed of every lens as seen by hand.
+item is offered, not caught up. A 429, 500, 502, 503 or 504 answer, a server
+asking to be tried later, is asked again in the same run after 10 and then 60
+seconds (`SCOUT_SEED_RETRY_WAITS`); no other failure is, a timeout least of all,
+since each try may take 60 of the run's 600 seconds. An error page (404, or 429
+or 5xx on every try), an HTML page or a network error is not a feed: that
+source is left out of the normal fetch, the lens is reported broken naming it,
+and the next run tries its catch-up again. `--catchup` records every feed of
+every lens as seen by hand.
 
 To offer cut or overflow lines again (operator, once), append them to that
 day's `candidates/<date>.txt`, at most 60 per lens; the next run copies it.

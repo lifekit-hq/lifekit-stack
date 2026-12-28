@@ -51,11 +51,13 @@ three tables live in the lens database, so deleting it resets them all.
 feed2exec parses whatever body a server answers, error pages included, so
 `seed` checks the answer itself: only a 2xx body that feedparser reads as a feed
 (an empty one counts) is caught up and then recorded; anything else stays unseen
-and is tried again on the next run. `seed` and `config` print nothing when no
-section qualifies. `order` shares the
-budget fairly: a feed with fewer items than its share keeps them all and the
-rest is split among the larger feeds, so one big feed can never crowd out a
-small one. What does not fit is appended to the overflow file (feed2exec has
+and is tried again on the next run. A 429, 500, 502, 503 or 504 answer is a
+server asking to be tried later, so `seed` asks again after each wait in
+SCOUT_SEED_RETRY_WAITS (seconds, default 10 and 60) before it gives the section
+up for the run. `seed` and `config` print nothing when no section qualifies.
+`order` shares the budget fairly: a feed with fewer items than its share keeps
+them all and the rest is split among the larger feeds, so one big feed can never
+crowd out a small one. What does not fit is appended to the overflow file (feed2exec has
 already marked it seen; nothing is dropped silently).
 """
 
@@ -64,8 +66,11 @@ from __future__ import annotations
 import configparser
 import http.client
 import io
+import os
 import sqlite3
 import sys
+import time
+import urllib.error
 import urllib.request
 from datetime import date
 from pathlib import Path
@@ -74,6 +79,9 @@ ECHO = "feed2exec.plugins.echo"
 PLUGIN = "scout_echo"
 SEEDED = "scout_seeded"
 URLS = "scout_urls"
+# The answers that say "try later". A timeout is not among them: each try may
+# take the full 60 s, and the unit gives the whole run 600 s.
+RETRY = {429, 500, 502, 503, 504}
 
 
 def read_ini(path: str) -> configparser.RawConfigParser:
@@ -183,11 +191,27 @@ def dump(parser: configparser.RawConfigParser) -> str:
     return out.getvalue()
 
 
-def download(url: str) -> bytes:
+def fetch(req: urllib.request.Request) -> bytes:
     # urlopen returns only a 2xx answer (redirects followed); any other is an error
-    req = urllib.request.Request(url, headers={"User-Agent": "feed2exec"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         return resp.read()
+
+
+def download(url: str, waits: list[float]) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "feed2exec"})
+    for wait in waits:
+        try:
+            return fetch(req)
+        except urllib.error.HTTPError as e:
+            if e.code not in RETRY:
+                raise
+            e.close()
+        time.sleep(wait)
+    return fetch(req)
+
+
+def retry_waits() -> list[float]:
+    return [float(w) for w in os.environ.get("SCOUT_SEED_RETRY_WAITS", "10 60").split()]
 
 
 def seed(ini: str, db: str, workdir: str) -> str:
@@ -197,12 +221,16 @@ def seed(ini: str, db: str, workdir: str) -> str:
     parser = select(ini, db, seen_ones=False)
     work = Path(workdir)
     work.mkdir(parents=True, exist_ok=True)
+    waits = retry_waits()
     failed: list[str] = []
     for n, section in enumerate(parser.sections()):
         try:
-            body = download(parser.get(section, "url", fallback="").strip())
+            body = download(parser.get(section, "url", fallback="").strip(), waits)
         except (OSError, ValueError, http.client.HTTPException) as e:
-            failed.append(f"{section} ({e})")
+            retried = isinstance(e, urllib.error.HTTPError) and e.code in RETRY
+            failed.append(
+                f"{section} ({e}{f', {len(waits) + 1} tries' if retried else ''})"
+            )
             parser.remove_section(section)
             continue
         if not feedparser.parse(body).get("version"):
