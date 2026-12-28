@@ -1010,21 +1010,30 @@ def stored(fleet, key):
     return None
 
 
+# basket accepts only basket:catalog-add from the fleet since its Lidl-first
+# change (basket docs/decisions.md, 2026-12-27), which removed
+# basket:price-ingest and basket:catalog-read.
+FLEET_SH_SCOPES = {"fleet:read", "fleet:recategorise", "basket:catalog-add"}
+
+
+def role_scope_names(fake, role_name):
+    role = next(r for r in fake.roles if r["name"] == role_name)
+    return {
+        s["name"]
+        for scopes in fake.resource_scopes.values()
+        for s in scopes
+        if s["id"] in fake.role_scopes[role["id"]]
+    }
+
+
 def test_fleet_issue_creates_everything_and_stores_the_secret_only_there(fleet):
     proc = fleet("issue")
     assert proc.returncode == 0, proc.stderr
     fake = fleet.logto.fake
     app = next(a for a in fake.apps if a["name"] == "fleet-agent")
     assert app["type"] == "MachineToMachine"
-    assert {s["name"] for s in fake.resource_scopes["res1"]} == {
-        "fleet:read",
-        "fleet:recategorise",
-        "basket:price-ingest",
-        "basket:catalog-read",
-        "basket:catalog-add",
-    }
-    role = next(r for r in fake.roles if r["name"] == "fleet-agent")
-    assert len(fake.role_scopes[role["id"]]) == 5
+    assert {s["name"] for s in fake.resource_scopes["res1"]} == FLEET_SH_SCOPES
+    assert role_scope_names(fake, "fleet-agent") == FLEET_SH_SCOPES
     assert oct(fleet.store.stat().st_mode & 0o777) == "0o600"
     assert stored(fleet, "FLEET_AGENT_CLIENT_ID") == app["id"]
     assert stored(fleet, "FLEET_AGENT_CLIENT_SECRET") == GATE_SECRET
@@ -1034,6 +1043,21 @@ def test_fleet_issue_creates_everything_and_stores_the_secret_only_there(fleet):
     assert "age1captainkey" in text and "age1firstmatekey" in text
     assert GATE_SECRET not in proc.stdout + proc.stderr
     assert list(fleet.store.parent.iterdir()) == [fleet.store]
+
+
+def test_fleet_issue_takes_the_removed_basket_scopes_off_an_existing_role(fleet):
+    before_lidl_first = (
+        "fleet:read",
+        "fleet:recategorise",
+        "basket:price-ingest",
+        "basket:catalog-read",
+        "basket:catalog-add",
+    )
+    assert ensure_fleet_resource(fleet.logto, *before_lidl_first).returncode == 0
+    assert ensure_fleet_app(fleet.logto, *before_lidl_first).returncode == 0
+    proc = fleet("issue")
+    assert proc.returncode == 0, proc.stderr
+    assert role_scope_names(fleet.logto.fake, "fleet-agent") == FLEET_SH_SCOPES
 
 
 def test_fleet_issue_twice_changes_nothing(fleet):

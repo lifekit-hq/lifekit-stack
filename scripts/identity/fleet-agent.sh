@@ -66,8 +66,6 @@ fi
 SCOPES=(
   "fleet:read=Read fleet and health data on the owner's apps"
   "fleet:recategorise=Reversible recategorisation of transactions"
-  "basket:price-ingest=Ingest prices into basket"
-  "basket:catalog-read=Read basket's product catalog"
   "basket:catalog-add=Add products to basket's catalog"
 )
 

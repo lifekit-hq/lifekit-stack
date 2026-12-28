@@ -8078,9 +8078,13 @@ nothing restarts Logto or any container.
 | --- | --- | --- |
 | `fleet:read` | reads of fleet and health data | lifekit-dashboard edge, finance-sentry |
 | `fleet:recategorise` | reversible recategorisation | finance-sentry |
-| `basket:price-ingest` | price ingest | basket machine endpoints |
-| `basket:catalog-read` | product catalog read | basket machine endpoints |
 | `basket:catalog-add` | product catalog add | basket machine endpoints |
+
+Basket removed `basket:price-ingest` and `basket:catalog-read` with its price
+ingest in its Lidl-first change (2026-12-27); its catalog reads take a
+signed-in person only. The next `issue` takes both off the role. The resource
+keeps their definitions, because `ensure-resource` never removes a scope, and
+no app accepts them.
 
 Writes that change money, accounts or ownership have no scope here, so no
 token can carry them. An app accepts a token by checking issuer (Logto's
@@ -8549,7 +8553,7 @@ is harmless alone, because an app with no issuer refuses every bearer):
    container before it is merged or deployed (a general merge word does not
    cover it). The Funnel that makes basket public is untouched: the machine
    endpoints are reachable as before, and a fleet token is only accepted on
-   the three it names.
+   the `basket:catalog-add` routes it names.
 4. **finance-sentry.** The same issuer setting when its change lands (its
    own repo; not part of this activation until then).
 
@@ -8572,10 +8576,16 @@ for p in /api/fleet /api/fleet/metrics /api/fleet/quota; do
   curl -s -o /dev/null -w "$p %{http_code}\n" -H "Authorization: Bearer $T" http://127.0.0.1:18890$p   # 200
   curl -s -o /dev/null -w "$p no token %{http_code}\n" http://127.0.0.1:18890$p                       # sign-in redirect, not 200
 done
-P=$(tok basket:catalog-read)
-curl -s -o /dev/null -w "catalog read %{http_code}\n" -H "Authorization: Bearer $P" http://127.0.0.1:3310/api/products       # 200
-curl -s -o /dev/null -w "catalog, wrong scope %{http_code}\n" -H "Authorization: Bearer $T" http://127.0.0.1:3310/api/products   # 403
+P=$(tok basket:catalog-add)
+J='Content-Type: application/json'
+curl -s -o /dev/null -w "catalog add %{http_code}\n" -H "Authorization: Bearer $P" -H "$J" -d '{"name":" "}' http://127.0.0.1:3310/api/products               # 400
+curl -s -o /dev/null -w "catalog add, wrong scope %{http_code}\n" -H "Authorization: Bearer $T" -H "$J" -d '{"name":" "}' http://127.0.0.1:3310/api/products   # 403
+curl -s -o /dev/null -w "catalog read, fleet token %{http_code}\n" -H "Authorization: Bearer $P" http://127.0.0.1:3310/api/products                       # 401
 ```
+
+The catalog add sends a blank name, so it writes nothing: `400` means basket
+accepted the token and refused the name. The catalog read is members-only, so
+a fleet token is `401` there.
 
 A token with the wrong scope is `403`, a missing, malformed, expired or
 wrong-issuer token is `401`. Sign-in is checked by opening the dashboard in a
