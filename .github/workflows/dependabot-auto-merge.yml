@@ -63,7 +63,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: lifekit-hq/.github/.github/workflows/dependabot-auto-merge.yml@v9.3.1
+    uses: lifekit-hq/.github/.github/workflows/dependabot-auto-merge.yml@v9.6.1
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
       auto-merge: ${{ needs.hold.outputs.auto-merge == 'true' }}

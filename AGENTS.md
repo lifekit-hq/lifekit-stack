@@ -19,6 +19,11 @@ python3 -m venv .venv && .venv/bin/pip install --quiet -r requirements.txt
 bash scripts/check-doc-drift.sh            # README <-> compose service-count parity
 ```
 
+The full suite (the pytest, notify-relay and guard jobs above) runs on GitHub-hosted CI, in
+`ci.yml`'s `ubuntu-latest` jobs, not on the VPS. A heavy local run (the full pytest suite, a
+container build) takes one of the two heavy slots of `scripts/nm-heavy-slot.sh <command>`
+(`/srv/lifekit-stack/scripts/nm-heavy-slot.sh` on lifekit-vps); at most 2 run at once on the box.
+
 Deploy is not a laptop command. Every merge to `main` deploys through CI workflows on the VPS
 deploy runner. `deploy.yml` runs `deploy.sh` (`git reset --hard` to the commit CI passed on)
 for the platform, identity and edge, as the `lifekit` account. OpenClaw deploys in its own workflow,

@@ -168,3 +168,52 @@ that ships that piece. SKIP is never set per product.
 
   3. Before the gate merges, check the result with
      `python3 scripts/platform-contract.py --project openclaw`.
+
+## Queue rules
+
+The queue rules of the lifekit stack. This section is the one text of each rule: each door and
+queue cites it, and none restates it. Each door's repo enforces the rule where its item is made
+or claimed. The rules come from the vault's build standards (queue rules, decisions 0016 and 0019).
+
+### Envelope and receipt at every door
+
+Every door accepts one minimal envelope inside its native item: `origin`, `owner`, `class`
+(dev, ops, finance, life, unclear), `fingerprint`, `acceptance` (the done-when), `thread`.
+State names are the A2A protocol's (submitted, working, input-required, auth-required,
+completed, failed, canceled, rejected) and nothing else of A2A is adopted. A door may refuse
+an item missing a field.
+
+Every door returns a receipt at once, `{id, url, state}`, and the filer never asks again. A
+door that cannot give a receipt is not a door.
+
+Fingerprint per door: development repo plus failure fingerprint, ops alert name plus
+identifying labels, intake source URL or title, relay and A2A the `thread` id, unclear class
+the origin's own id. A repeat adds a count and the latest occurrence to the open item; a
+closed item with the same fingerprint opens a new one referencing it.
+
+The queues stay in their substrates (GitHub issues, the shared job queue, the captain inbox,
+OpenClaw `sessions_send`); the item is what is uniform.
+
+### Pull rule at every queue
+
+For every queue: consumers pull; a consumer claims by one atomic mark in the owning store; a
+publisher never reaches into a consumer; an offline consumer finds its items when it returns;
+nothing in the middle holds them.
+
+- Every routine queue migrates fully onto this rule and the rest of the model, ahead of other
+  queued work.
+- A flow's repo enforces the rule where its claim is made. The jobq egress pre-check, the clip
+  queue returning an egress-only failure to pending without a strike, and the rest of the
+  queues below cite this section; none restates it.
+- Per queue, as surveyed by the fleet-pipelines scout (2026-11-24). Queues of retired machinery
+  are dropped from the table:
+
+| Queue | Publishers (may write) | Consumers (may read or claim) | Claim mark | Offline consumer |
+| --- | --- | --- | --- | --- |
+| Intake index | `video.py` only (via `video-eval.sh`) | Kit, shaping | row `state` | n/a (file) |
+| jobq | doors (plugin, `video-eval.sh`) | Kit drain cron; PC relay | file move plus attempts | egress pre-check; waits for the PC (works today) |
+| GitHub issue (dev) | `file_intake`, humans, shaping gate | devclaw tick | assignee or goal ref | pulled by the next tick (works today) |
+| Clip per channel | seed commands, scout | `run-queue` (VPS) | `pending` to `running` rename | egress-only failure returns to pending, no strike (works today) |
+| Scout candidates | `scout-fetch.sh` | scout judge | `.sent` marker | not enforced (gap G4) |
+| Needs-you ledger | digest cron | the captain (Kit app) | `closed.jsonl` | the card waits in the app |
+| Finance events | detectors | Ledger pulse; the captain (SPA) | disposition plus verdict | `Attempts` plus digest |

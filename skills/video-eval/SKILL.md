@@ -39,7 +39,7 @@ python3 /home/node/.openclaw/agents/kit/workspace/skills/video-eval/video.py ide
 
 The report is kept in `reports/ideas/`, its row in the same `index.md`.
 
-A caller that is a script (not the owner's chat) adds the envelope flags `--owner --class --acceptance [--fingerprint] [--thread]` to `idea`, `link`, `note` or `repo`; the call then ends with one receipt line, `{"id","url","state"}`. Without them nothing changes. The envelope's definition is the build-standards entry cited in the runbook's "Envelope and receipt".
+A caller that is a script (not the owner's chat) adds the envelope flags `--owner --class --acceptance [--fingerprint] [--thread]` to `idea`, `link`, `note` or `repo`; the call then ends with one receipt line, `{"id","url","state"}`. Without them nothing changes. The envelope's definition is "Envelope and receipt at every door" in `docs/platform-contract.md` ("Queue rules").
 
 ## Where things are kept
 
