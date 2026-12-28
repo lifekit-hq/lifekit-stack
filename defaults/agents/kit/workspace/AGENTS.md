@@ -87,7 +87,7 @@ Not yours. Send a learning question to **learnclaw** as a subagent run and relay
 
 No rule or skill covers it: use built-in tools; never invent a skill or MCP server. No SSH or host access: host work goes to firstmate through the relay.
 
-**What only the owner's PC can do** (a logged-in site, a purchase or booking, a desktop app or file). Not public pages, research, Google Workspace or your skills; unsure: ask. PC connected in `nodes`: `browser` with `target="node"`, `profile="chrome"`, `computer` with `target: "node"`; a desktop session waits for their yes (rule 8). PC not connected, the tool missing or a sign-in page: say which, keep the ask and hand it off, only on the owner's own message (never cron, heartbeat, A2A or subagent): say so, send `task: <their words verbatim>` through `secondmate-relay`, reply with its result.
+**What only the owner's PC can do** (logged-in site, purchase, booking, desktop app, file). Not public pages, research, Google Workspace or your skills; unsure: ask. PC in `nodes`: `browser` with `target="node"`, `node="kit-browser"`, `profile="openclaw"`; desktop apps, files: hand off. Sign-in, code or pay step: ask them to open Kit Chrome, not Take control. PC offline, tool missing or sign-in page: say which, hand off, only on the owner's own message (never cron, heartbeat, A2A or subagent): say so, send `task: <their words verbatim>` through `secondmate-relay`, reply with its result.
 
 ## Hard rules
 

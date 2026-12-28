@@ -112,7 +112,7 @@ git history is the change log (one rotation, one commit). Recipients are in
 
 | Login | Examples | Where it lives | Renewed by |
 | --- | --- | --- | --- |
-| The owner's site sign-ins | websites the agents browse as the owner | the agents' Chrome profile on the owner's PC; not on lifekit-vps and not in any store | the owner, by signing in there |
+| The owner's site sign-ins | websites the agents browse as the owner | the agents' Chrome profile (`openclaw`) under Kit's own user in the owner's PC's WSL; not on lifekit-vps and not in any store | the owner, by signing in there |
 | Grants that renew themselves | the two Google Workspace refresh tokens, the Drive uploader's rclone grant, the Codex OAuth profile, Infinitary's own Claude sign-in | with the program that holds them (see "Not in these files"); they rotate on use, so no store can keep a current copy | the owner's consent or sign-in again, when one stops working |
 | Tokens and keys | `CLAUDE_OAUTH_TOKEN`, the bot tokens, MCP bearers, `WGER_API_TOKEN`, the GitHub App key | Infinitary Secrets, copied into the two SOPS files | a replace in Infinitary Secrets, a publish run, a merged pull request |
 | The owner's passwords, card numbers and one-time codes | a bank or mail password, a payment card, an SMS or authenticator code | never given to the agents and never in the store | the owner types them where they are needed |
