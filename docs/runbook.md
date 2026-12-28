@@ -1807,6 +1807,14 @@ in its workspace and a durable fact or decision to `file_intake` with project `v
 on Ledger's persona is fixed in finance-sentry's `agent/ledger/` and lands here as a `PIN` bump;
 `--ledger-source <agent/ledger folder>` checks a draft before it merges there.
 
+**Vault paths.** `scripts/lint/vault-paths.py` (a step of the same CI job; locally
+`python3 scripts/lint/vault-paths.py`, which clones the vault's main, or `--vault <checkout>`) fails
+when a file under `defaults/` names a `~/memory/` path the vault does not have, such as the pointer
+that named the removed `bin/subjects.txt`. Paths with a placeholder (`<id>`, `$name`, `*`, `YYYY`)
+are skipped. It takes `--map` like the other gates, so the vault's pull request job
+(`lifekit-stack-gates` in its `ci.yml`) runs it by adding `vault-paths` to its gate list; until then
+a vault change that deletes a named page fails here on the next pull request, not on the vault's own.
+
 Enforcement is by mechanism, strongest first: the mount mode (the vault is read-only in the
 gateway and CLI; `domains/learning/` is read-write over it for learnclaw's `record.py`, and
 `agents/kit/memory` for Kit's session notes), then file ownership and the units' systemd sandbox

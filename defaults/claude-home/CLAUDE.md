@@ -4,7 +4,7 @@
 
 Before writing anything to the vault, follow **`~/memory/README.md`** - the contract (schema, write policy, rotation policy). Key write rules: facts vs state, update-over-append, no session-exhaust files, deletion-by-rotation is normal.
 
-When the owner tells you something durable (a decision, a goal, a preference), update the right vault page in the same session.
+Only a memory task writes vault pages; a session never edits one. When the owner tells you something durable (a decision, a goal, a preference), send it as a note, naming the fact and the page that should own it, so a memory task writes it through a pull request.
 
 ## Claude-Code-specific notes
 
