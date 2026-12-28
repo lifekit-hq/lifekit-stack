@@ -21,6 +21,10 @@ REPO = Path(__file__).resolve().parents[2]
 RECONCILE = REPO / "scripts/cron/reconcile.py"
 CHECK = REPO / "scripts/check-cron-declarations.sh"
 FAKE = Path(__file__).resolve().parent / "fake_cron_gateway.py"
+# The live gateway's channel bindings, which the repo manifest's own_account rule reads.
+BINDINGS = (
+    Path(__file__).resolve().parent / "fixtures/openclaw-bindings-2026-12-28.json"
+)
 OWNER = "987654321"
 WRITES = {"add", "edit", "enable", "disable", "rm"}
 
@@ -68,6 +72,7 @@ class Box:
         self.calls = tmp_path / "calls.jsonl"
         self.state = tmp_path / "state"
         self.state.mkdir()
+        (self.state / "openclaw.json").write_text(BINDINGS.read_text())
         (tmp_path / "stack.env").write_text(f"LIFEKIT_TELEGRAM_CHAT={OWNER}\n")
         self.env = {
             **os.environ,
@@ -166,7 +171,7 @@ def test_missing_rows_are_drift_and_check_writes_nothing(tmp_path):
     assert t["nightly"][0] == "drift" and "not live" in t["nightly"][1]
     assert t["quiet"][0] == "drift"
     assert box.writes() == []
-    assert list(box.state.iterdir()) == []
+    assert [p.name for p in box.state.iterdir()] == ["openclaw.json"]
 
 
 def test_apply_converges_and_the_check_then_agrees(tmp_path):

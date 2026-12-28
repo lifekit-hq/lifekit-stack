@@ -1110,8 +1110,8 @@ by hand on any day (this waits for finance-sentry, with no 6 s budget):
 gate files to `/srv/openclaw/config/gates/ledger-pulse/` and sets the row's `--trigger-script`, only when
 the stored script differs; the same script converges the row's failure alert (`--failure-alert
 --failure-alert-after 1 --failure-alert-mode announce --failure-alert-channel telegram
---failure-alert-account-id default --failure-alert-to <chat>`, the chat from `FINANCE_PULSE_ALERT_CHAT` or
-`LIFEKIT_TELEGRAM_CHAT` in the host env file), so a gate fault always reaches Telegram; after merge run it on the host as `lifekit`, then check one
+--failure-alert-account-id finance --failure-alert-to <chat>`, the chat from `FINANCE_PULSE_ALERT_CHAT` or
+`LIFEKIT_TELEGRAM_CHAT` in the host env file), so a gate fault always reaches Telegram, from Ledger's own bot; after merge run it on the host as `lifekit`, then check one
 gated run: `openclaw cron run <id> --expect-final --json` (afternoon runs with nothing pending report no run). **Undo:**
 `openclaw cron edit <id> --clear-trigger`, and keep the script from re-adding it (revert this change).
 
@@ -1616,8 +1616,8 @@ tokens: enabled accounts only" above. Its
 `social-weekly` sibling went with the `social` agent the same day. The rows
 are host state in the gateway's store. To recreate the row on a rebuilt host,
 use this shape, checked against 2026.9.5. `cron add` has no failure-alert flags, so the alert is a follow-up
-`cron edit`. It goes through the kit `default` bot, so a broken domain bot
-still reports its own failures. `OWNER_CHAT` is `LIFEKIT_TELEGRAM_CHAT` from
+`cron edit`. It goes through career's own `career` bot, like the announce
+(rule `own_account`, "Cron declarations check"). `OWNER_CHAT` is `LIFEKIT_TELEGRAM_CHAT` from
 the host env file. Never write the value into git.
 
 ```bash
@@ -1629,7 +1629,7 @@ docker exec "$GW" openclaw cron add --name career-weekly \
   --timeout-seconds 600 --announce --channel telegram --account career --to "$OWNER_CHAT" --json
 # take "id" from the output, then:
 docker exec "$GW" openclaw cron edit <id> --failure-alert --failure-alert-after 1 \
-  --failure-alert-channel telegram --failure-alert-account-id default \
+  --failure-alert-channel telegram --failure-alert-account-id career \
   --failure-alert-to "$OWNER_CHAT" --failure-alert-mode announce --no-best-effort-deliver
 ```
 
@@ -4741,14 +4741,14 @@ Kit's Sunday 18:00 `goal-weekly-checkin` reads that count from learnclaw instead
   (default today, Dublin).
 - **The cron.** `scripts/ensure-leetcode-daily.sh` declares `leetcode-daily`: agent `learnclaw`, `30 17 * * 1,3,5,6`
   Europe/Dublin, isolated, announce to Telegram account `reading` at the owner chat, failure alert through
-  Kit's `default` account. It is a **command payload**: the row runs
+  the same `reading` account (rule `own_account`). It is a **command payload**: the row runs
   `python3 .../daily.py next --record --push` directly, with no model turn, and announces its stdout. The script
   refuses a schedule that can fire on Tuesday, Thursday or Sunday, replaces a row that is still the old agent
   turn (`cron rm`, then add as a command), and after converging re-reads the live row and exits 1 unless the
   agent, command argv, schedule and delivery (Telegram `reading`, owner chat) are the declared ones.
   **The guarantee:** a `daily.py` error (vault page missing, lint refusing or not running, unreadable problem
   list, any traceback) exits non-zero with nothing on stdout, so the scheduler records the run as failed, the
-  failure alert fires through Kit's account after the first one, and no text reaches learnclaw's chat; only
+  failure alert fires in learnclaw's chat after the first one, and no problem text reaches it; only
   a success prints the two message lines (name, link) and a skip day prints exactly `NO_REPLY`, which the
   scheduler suppresses. It is no longer best-effort, and a silent day is no longer how an error shows. Tests:
   `scripts/tests/test_leetcode_daily.py` (the error-run tests drive the cron's own argv).
@@ -4824,7 +4824,7 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
 - **The row.** `scripts/ensure-learnclaw-morning.sh` declares `learnclaw-morning`: agent `learnclaw`,
   `15 7 * * 1,2,3,4,5,6` Europe/Dublin, isolated, agent-turn payload on the repo's cron model
   (`scripts/lib/cron-model.sh`), `--light-context`, announce to Telegram `reading` at the owner chat, failure
-  alert after one failure through Kit's `default` account. The owner chat id comes from `LIFEKIT_TELEGRAM_CHAT`
+  alert after one failure through the same `reading` account (rule `own_account`). The owner chat id comes from `LIFEKIT_TELEGRAM_CHAT`
   in the host env file and is never written to git. It creates or edits the row, enables it, then re-reads the
   live row and exits 1 (naming the field) unless the agent, schedule and its timezone, message, tool list, model, isolated
   session and delivery (announce, Telegram, `reading`, owner chat) are the declared ones.
@@ -5161,6 +5161,19 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   The finding names the line, the executable and the script, never an argument. The fix is a
   grant in a pull request (for a command the agent should run unasked) or a prompt that no longer runs it; a
   prompt that names a script only to forbid it reads as running it, so word that without the path.
+  `own_account`: a row whose agent has a Telegram bot of its own (a binding in the gateway's `openclaw.json`
+  that names its account, such as `finance` for Ledger or `reading` for learnclaw) announces and alerts from
+  that bot; an enabled row that does not is drift, a disabled one a `note`. From another agent's bot the message
+  lands in that agent's chat and the gateway keeps no transcript of it (log line "Conversation context skipped:
+  the destination belongs to a different agent"): every failure alert the repo declared went out on Kit's
+  `default`, so ledger-pulse's trigger timeout alerts (five between 2026-12-22 and 2026-12-28) reached the
+  owner from Kit's bot. A delivery or failure alert that names no account goes out on the agent's own bot
+  (OpenClaw 2026.12.14 picks its bound account), so only an account that names another agent's bot is drift
+  (`scripts/cron/route_rules.py`). An agent with no binding of its own (the reader) has no bot and is not held.
+  The rule gives up what Kit's bot gave a failure alert: a broken domain bot cannot report its own failures.
+  The Grafana rule "openclaw scheduled or background run failed" still sees a failed agent turn, not a failed
+  command row.
+  The check reads `$OPENCLAW_CONFIG_DIR/openclaw.json` for the bindings and exits 3 when it cannot.
 - A declared trigger script calls only tools its row's `toolsAllow` grants, since OpenClaw gives the script no
   other ("What gating the mail reader takes"). The reconciler reads the script's calls as OpenClaw's save check
   does, in every branch (a bare `name(...)` the script does not declare and JavaScript does not define, and

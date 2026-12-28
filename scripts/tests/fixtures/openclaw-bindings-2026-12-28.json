@@ -1,0 +1,41 @@
+{
+  "bindings": [
+    {
+      "agentId": "finance",
+      "match": {
+        "channel": "telegram",
+        "accountId": "finance"
+      }
+    },
+    {
+      "agentId": "kit",
+      "match": {
+        "channel": "telegram",
+        "accountId": "default"
+      }
+    },
+    {
+      "agentId": "kit",
+      "match": {
+        "channel": "telegram",
+        "accountId": "*"
+      }
+    },
+    {
+      "type": "route",
+      "agentId": "career",
+      "match": {
+        "channel": "telegram",
+        "accountId": "career"
+      }
+    },
+    {
+      "type": "route",
+      "agentId": "learnclaw",
+      "match": {
+        "channel": "telegram",
+        "accountId": "reading"
+      }
+    }
+  ]
+}

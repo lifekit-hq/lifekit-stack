@@ -37,8 +37,10 @@
 # delivery is announce to Telegram account `reading` at the owner chat.
 #
 # Failure: a run that fails outright is counted by the scheduler and the failure
-# alert goes through kit's `default` Telegram account to the owner chat. The
-# owner chat id is read from the host env file and never written to git.
+# alert goes through learnclaw's own account `reading` to the owner chat: from
+# Kit's `default` it would reach the owner in Kit's chat and the gateway keeps no
+# transcript of it (scripts/cron/route_rules.py, rule own_account). The owner
+# chat id is read from the host env file and never written to git.
 #
 # Run on the VPS host as lifekit, from the repo checkout, after the `reading`
 # account is enabled and bound to learnclaw (docs/runbook.md, "Learnclaw
@@ -179,7 +181,7 @@ if [ "$CRON_CHECK" = 0 ]; then
     --channel telegram --account "$ACCOUNT" --to "$CHAT" \
     --failure-alert --failure-alert-after 1 \
     --failure-alert-mode announce --failure-alert-channel telegram \
-    --failure-alert-account-id default --failure-alert-to "$CHAT" \
+    --failure-alert-account-id "$ACCOUNT" --failure-alert-to "$CHAT" \
     >/dev/null
   # A row an operator paused is declared enabled again (a no-op when it already is).
   docker exec "$GATEWAY" openclaw cron enable "$job_id" >/dev/null
@@ -231,7 +233,7 @@ if bad:
 ' "$job_id" "$AGENT" "$ACCOUNT" "$CHAT" "$CRON_EXPR" "$CRON_TZ" "$JOB_TOOLS" "$MODEL" "$MESSAGE" >&2
 cron_check_agrees "$JOB_NAME" "$job_id"
 
-echo "cron '$JOB_NAME' ($job_id) converged: $CRON_EXPR @ $CRON_TZ, agent:$AGENT isolated, model $MODEL, tools $JOB_TOOLS only, announce -> telegram:$ACCOUNT (verified), failure alert after 1 via telegram:default"
+echo "cron '$JOB_NAME' ($job_id) converged: $CRON_EXPR @ $CRON_TZ, agent:$AGENT isolated, model $MODEL, tools $JOB_TOOLS only, announce -> telegram:$ACCOUNT (verified), failure alert after 1 via telegram:$ACCOUNT"
 echo "verify: docker exec $GATEWAY openclaw cron show $job_id"
 echo "test:   docker exec $GATEWAY openclaw cron run $job_id --expect-final --json   # one message in learnclaw's chat"
 
