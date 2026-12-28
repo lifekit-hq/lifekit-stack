@@ -563,6 +563,12 @@ def test_the_manifest_declares_the_tool():
     assert pkg["openclaw"]["extensions"] == ["./index.js"]
     # Every module the plugin folder holds ships, or its import fails at load.
     assert set(pkg["files"]) == {p.name for p in PLUGIN.iterdir()} - {"package.json"}
+    (installs,) = [
+        line.split('"')[1].split()
+        for line in ENSURE.read_text().splitlines()
+        if line.startswith("FILES=")
+    ]
+    assert set(installs) == set(pkg["files"]) | {"package.json"}
 
 
 LIVE = {

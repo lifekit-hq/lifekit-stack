@@ -14,14 +14,17 @@
 // run, and keeps OpenClaw's fix list out of that run's message (exec-denial.js;
 // docs/runbook.md, "Exec denials in scheduled runs"), drops the working-note
 // lines a cron run's message opens with (working-notes.js; "Working notes in
-// scheduled runs"), and folds what Kit sends on Telegram past its 10-line cap
-// into one closed section (card-shape.js; "Kit's line cap at the gateway"). Its
-// hooks only observe a tool result and rewrite a message; a fault in them
-// leaves the message as the agent wrote it, never stops a call or a delivery.
+// scheduled runs"), folds what Kit sends on Telegram past its 10-line cap into
+// one closed section (card-shape.js; "Kit's line cap at the gateway"), and ends
+// a list before a line written after it in every rich Telegram message
+// (list-ends.js; "List ends in rich messages"). Its hooks only observe a tool
+// result and rewrite a message; a fault in them leaves the message as the agent
+// wrote it, never stops a call or a delivery.
 
 import { foldPastCap, rendersDetails } from "./card-shape.js";
 import { count, file, retry } from "./door.js";
 import { cleanMessage, denialOf, intakeItem, isScheduledSession, label } from "./exec-denial.js";
+import { endLists } from "./list-ends.js";
 import { dropWorkingNotes } from "./working-notes.js";
 
 export const TOOL = "file_intake";
@@ -200,15 +203,27 @@ function registerHooks(api) {
     return content;
   };
 
-  const capped = (content, sessionKey, event, ctx) => {
-    if (agentOf(sessionKey, ctx) !== SHAPED_AGENT) return content;
-    if ((ctx?.channelId ?? event?.metadata?.channel) !== "telegram") return content;
+  // Whether the message goes out as a Telegram rich message, which draws
+  // <details> sections and reads list ends by CommonMark's rules.
+  const rich = (event, ctx) => {
+    if ((ctx?.channelId ?? event?.metadata?.channel) !== "telegram") return false;
     const config = api.runtime?.config?.current?.() ?? api.config;
-    if (!rendersDetails(config, ctx?.accountId ?? event?.metadata?.accountId)) return content;
+    return rendersDetails(config, ctx?.accountId ?? event?.metadata?.accountId);
+  };
+
+  const capped = (content, sessionKey, ctx) => {
+    if (agentOf(sessionKey, ctx) !== SHAPED_AGENT) return content;
     const folded = foldPastCap(content);
     if (folded === null) return content;
     log(`folded the message of ${sessionKey} past ${SHAPED_AGENT}'s 10-line cap`);
     return folded;
+  };
+
+  const listsEnded = (content, sessionKey) => {
+    const ended = endLists(content);
+    if (ended === null) return content;
+    log(`ended a list before the line after it in the message of ${sessionKey || "a send outside a session"}`);
+    return ended;
   };
 
   // A cron announce and the message tool's sends go out under the run's session
@@ -223,8 +238,12 @@ function registerHooks(api) {
         content = scheduled(content, sessionKey);
         if (!content) return { content };
       }
-      // The cap counts what the scheduled-run rules left of the message.
-      content = capped(content, sessionKey, event, ctx);
+      if (rich(event, ctx)) {
+        // The cap counts what the scheduled-run rules left of the message, and
+        // the list ends cover the fold's own section too.
+        content = capped(content, sessionKey, ctx);
+        content = listsEnded(content, sessionKey);
+      }
       return content === event.content ? undefined : { content };
     } catch (err) {
       warn(`could not check a message of ${ctx?.sessionKey}: ${String(err)}`);
@@ -237,6 +256,6 @@ export default {
   id: "intake-door",
   name: "Intake door",
   description:
-    "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list and the run's working notes out of that run's message; folds Kit's Telegram messages past their 10-line cap",
+    "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list and the run's working notes out of that run's message; folds Kit's Telegram messages past their 10-line cap; ends a list before the line after it in rich Telegram messages",
   register,
 };
