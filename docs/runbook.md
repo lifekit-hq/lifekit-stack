@@ -3431,7 +3431,6 @@ skill prints the same reply. Reports and rows from videos judged earlier are kep
   skips). The skill check then reports, read-only, whether kit's allowlist names the skill and
   whether the gateway finds it eligible. A change to `skills/video-eval/` or to the skill
   manifest triggers the OpenClaw phases; a failed install turns the deploy red.
-  `scripts/video-eval.sh` is the host side and runs from the checkout.
 
 Operator steps, once per host, after the skill is first deployed. Run as lifekit on the VPS:
 
@@ -3455,43 +3454,11 @@ rm /tmp/kit-skills.patch.json
 4. The old transcripts: `rm -r /var/lib/lifekit/reel-claim-check` on the host. Nothing prunes
    them any more.
 
-From the host (firstmate, or the operator; any account in the `docker` group). Origin is
-`firstmate` unless `VIDEO_EVAL_ORIGIN` says otherwise (`idea` ignores it: always `scout`):
-
-- **Read:** `scripts/video-eval.sh index` prints the index; each row names its report file.
-- **File a judged idea** (the ideas scout; always filed as origin `scout`):
-  `scripts/video-eval.sh idea <report file>` (or the report on stdin) checks the report against
-  the rubric, with the idea's `Claim:` and primary `Source:` lines, and files it at once: no
-  fetch. A `Source:` link over 160 characters is rejected, not cut. It prints the three
-  lines, or the earlier verdict when that source or title was judged before; exit 3 lists what
-  does not follow the rubric. The report is kept in
-  `/var/lib/lifekit/intake/reports/ideas/`.
-- **File a judged link or article** (a web page that is not a video, read and judged by its
-  producer): `scripts/video-eval.sh link <report file> [--check]` (or the report on stdin)
-  files it the same way as an idea, under `VIDEO_EVAL_ORIGIN`, with the item's own link as its
-  `Source:` line. It is stamped `standard`, or `claim-check` with `--check`; a YouTube or
-  Instagram video link is rejected. The report is kept in
-  `/var/lib/lifekit/intake/reports/links/`.
-- **File a judged text note** (the owner's own note, read and judged by its producer):
-  `scripts/video-eval.sh note <report file> [--check]` (or the report on stdin) files it the
-  same way as a link, under `VIDEO_EVAL_ORIGIN`, with the note's text as its `Note:` line; it is
-  recorded and matched under that text's digest (`note:<digest>`), so the same note sent again
-  answers with its earlier verdict. A `Note:` over 4096 characters is rejected. A voice note
-  is filed the same way, from its transcript. The report is kept in
-  `/var/lib/lifekit/intake/reports/notes/`.
-- **File a judged repo or tool** (a code repository or a tool's own page, read and judged by its
-  producer): `scripts/video-eval.sh repo <report file> [--check]` (or the report on stdin)
-  files it the same way as a link, under `VIDEO_EVAL_ORIGIN`, with the repo's link (else the
-  tool's homepage) as its `Source:` line, so a repo sent once as a link answers with that
-  verdict. It is stamped `standard`, or `claim-check` with `--check`; a YouTube or Instagram
-  video link is rejected. The report is kept in `/var/lib/lifekit/intake/reports/repos/`.
-
 Then:
 
 - **Verify:**
   - Send Kit a public YouTube link: it answers that video intake is retired, and
     nothing is filed.
-  - `scripts/video-eval.sh index` prints the index.
 - **Delete an item's private files early:** `rm` its report under
   `/var/lib/lifekit/intake/reports/` on the host (and, for a video judged earlier, its file
   under `transcripts/`). The index row stays (append-only), and so do
@@ -4044,7 +4011,6 @@ restated here. This section is only where this repo enforces it.
 
 | Door | Where | Envelope in | Receipt out | Fingerprint |
 | --- | --- | --- | --- | --- |
-| Video intake, direct | `video-eval.sh idea\|link\|note\|repo` | the same flags; an idea's origin is always `scout` | the usual three lines, then the receipt line; state `completed`, `url` the report | the item's recorded source; the envelope is kept in `<report>.envelope.json` with a count and the latest occurrence |
 | Intake door | the `file_intake` agent tool (`intake-door` plugin, "Intake door") | tool arguments `project title body fingerprint blocked_on envelope{origin owner class acceptance thread}`; nothing missing is refused | `{"id":"ev-…","url":"","state"}` with the Inbox event id, or `{"id":"spool:<key>","state","spooled":true}` when held for retry | the given fingerprint (the title when it is absent); a repeat filed the same UTC day, also one that waited in the spool, is the same Inbox event |
 | Kit to firstmate | `skills/secondmate-relay/relay.sh note` | flags after the body file: `--origin --owner --class --acceptance [--thread]`; the note body starts with the envelope as a `---` block | the host's two JSON lines, then the receipt line; `url` is `relay.sh receipts` | the `thread`; the request id derives from it, so a note on the same thread is a replay of the first (receipt `working`, no second note) |
 | Kit's held item | `skills/secondmate-relay/relay.sh hold` | all six flags required: `--origin --owner --class --fingerprint --acceptance --thread`; sent as a `---` block ahead of the item, in a note with source `kit-held` | the same three lines as a note | none: the same text the same UTC day is a replay ("Held items") |

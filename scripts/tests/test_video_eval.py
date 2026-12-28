@@ -1,5 +1,4 @@
-"""The video-eval skill, its install and its host wrapper
-(docs/runbook.md, "Video evaluation").
+"""The video-eval skill and its install (docs/runbook.md, "Video evaluation").
 
 Video intake is retired: a video link or file gets the retired reply and
 nothing is queued. What is left files judged ideas, links, notes and repos
@@ -26,7 +25,6 @@ yaml = pytest.importorskip("yaml")
 
 REPO = Path(__file__).resolve().parents[2]
 SKILL = REPO / "skills/video-eval"
-WRAPPER = REPO / "scripts/video-eval.sh"
 
 _SPEC = importlib.util.spec_from_file_location("video", SKILL / "video.py")
 video = importlib.util.module_from_spec(_SPEC)
@@ -38,12 +36,6 @@ REEL = f"https://www.instagram.com/reel/{CODE}/"
 VID = "bQPU6UJ4iCw"
 YT = f"https://www.youtube.com/watch?v={VID}"
 TOMORROW = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
-
-
-def _stub(path: Path, body: str) -> Path:
-    path.write_text(body)
-    path.chmod(0o755)
-    return path
 
 
 def report_text(
@@ -1178,160 +1170,6 @@ def test_a_missing_tool_is_drift_for_the_check(tmp_path):
     assert "not eligible (missing bins whisper)" in r.stdout
 
 
-# --- the host wrapper ----------------------------------------------------------------------
-
-
-WRAPPER_DOCKER = r"""#!/bin/sh
-echo "docker $*" >> "$DOCKER_LOG"
-case "$1" in
-  ps) echo gw1 ;;
-  exec)
-    case "$*" in
-      *" idea"*) n=$(wc -c); echo "got $n bytes" >> "$DOCKER_LOG"; echo "report: /home/node/.life-state/intake/reports/ideas/idea-x.v2.md" ;;
-      *" link "*) n=$(wc -c); echo "got $n bytes" >> "$DOCKER_LOG"; echo "report: /home/node/.life-state/intake/reports/links/link-x.v5.md" ;;
-      *" note "*) n=$(wc -c); echo "got $n bytes" >> "$DOCKER_LOG"; echo "report: /home/node/.life-state/intake/reports/notes/note-x.v5.md" ;;
-      *" repo "*) n=$(wc -c); echo "got $n bytes" >> "$DOCKER_LOG"; echo "report: /home/node/.life-state/intake/reports/repos/repo-x.v5.md" ;;
-      *) echo "ran" ;;
-    esac ;;
-esac
-"""
-
-
-def _wrapper(tmp_path, *args, stdin=None, **extra):
-    log = tmp_path / "docker.log"
-    log.write_text("")
-    docker = _stub(tmp_path / "docker", WRAPPER_DOCKER)
-    r = subprocess.run(
-        ["bash", str(WRAPPER), *args],
-        env={**os.environ, "DOCKER": str(docker), "DOCKER_LOG": str(log), **extra},
-        input=stdin,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return r, log.read_text().splitlines()
-
-
-SCRIPT = "/home/node/.openclaw/agents/kit/workspace/skills/video-eval/video.py"
-
-
-def test_the_wrapper_files_an_idea_from_a_file_or_stdin(tmp_path):
-    report = tmp_path / "idea.txt"
-    report.write_text("12345")
-    for args, stdin in ((["idea", str(report)], None), (["idea"], "123")):
-        r, calls = _wrapper(tmp_path, *args, stdin=stdin, VIDEO_EVAL_ORIGIN="kit")
-        assert r.returncode == 0, r.stderr
-        assert f"docker exec -i gw1 python3 {SCRIPT} idea" in calls
-        assert f"got {len(stdin or '12345')} bytes" in calls
-        assert r.stdout.strip() == (
-            "report: /var/lib/lifekit/intake/reports/ideas/idea-x.v2.md"
-        )
-
-
-def test_the_wrapper_files_a_link_as_its_origin_from_a_file_or_stdin(tmp_path):
-    report = tmp_path / "link.txt"
-    report.write_text("12345")
-    for args, stdin in (
-        (["link", str(report)], None),
-        (["link", "--check"], "123"),
-        (["link", "--check", str(report)], None),
-    ):
-        r, calls = _wrapper(tmp_path, *args, stdin=stdin)
-        assert r.returncode == 0, r.stderr
-        check = " --check" if "--check" in args else ""
-        assert (
-            f"docker exec -i gw1 python3 {SCRIPT} link --origin firstmate{check}"
-            in calls
-        )
-        assert f"got {len(stdin or '12345')} bytes" in calls
-        assert r.stdout.strip() == (
-            "report: /var/lib/lifekit/intake/reports/links/link-x.v5.md"
-        )
-    r, calls = _wrapper(tmp_path, "link", str(report), VIDEO_EVAL_ORIGIN="kit")
-    assert f"docker exec -i gw1 python3 {SCRIPT} link --origin kit" in calls
-
-
-def test_the_wrapper_refuses_a_missing_link_report(tmp_path):
-    r, _ = _wrapper(tmp_path, "link", str(tmp_path / "nope.txt"))
-    assert r.returncode == 1 and "no such file" in r.stderr
-
-
-def test_the_wrapper_files_a_text_note_as_its_origin_from_a_file_or_stdin(tmp_path):
-    report = tmp_path / "note.txt"
-    report.write_text("12345")
-    for args, stdin in (
-        (["note", str(report)], None),
-        (["note", "--check"], "123"),
-    ):
-        r, calls = _wrapper(tmp_path, *args, stdin=stdin)
-        assert r.returncode == 0, r.stderr
-        check = " --check" if "--check" in args else ""
-        assert (
-            f"docker exec -i gw1 python3 {SCRIPT} note --origin firstmate{check}"
-            in calls
-        )
-        assert f"got {len(stdin or '12345')} bytes" in calls
-        assert r.stdout.strip() == (
-            "report: /var/lib/lifekit/intake/reports/notes/note-x.v5.md"
-        )
-    r, _ = _wrapper(tmp_path, "note", str(tmp_path / "nope.txt"))
-    assert r.returncode == 1 and "no such file" in r.stderr
-
-
-def test_the_wrapper_files_a_repo_as_its_origin_from_a_file_or_stdin(tmp_path):
-    report = tmp_path / "repo.txt"
-    report.write_text("12345")
-    for args, stdin in (
-        (["repo", str(report)], None),
-        (["repo", "--check"], "123"),
-    ):
-        r, calls = _wrapper(tmp_path, *args, stdin=stdin)
-        assert r.returncode == 0, r.stderr
-        check = " --check" if "--check" in args else ""
-        assert (
-            f"docker exec -i gw1 python3 {SCRIPT} repo --origin firstmate{check}"
-            in calls
-        )
-        assert f"got {len(stdin or '12345')} bytes" in calls
-        assert r.stdout.strip() == (
-            "report: /var/lib/lifekit/intake/reports/repos/repo-x.v5.md"
-        )
-    r, calls = _wrapper(tmp_path, "repo", str(report), VIDEO_EVAL_ORIGIN="kit")
-    assert f"docker exec -i gw1 python3 {SCRIPT} repo --origin kit" in calls
-    r, _ = _wrapper(tmp_path, "repo", str(tmp_path / "nope.txt"))
-    assert r.returncode == 1 and "no such file" in r.stderr
-
-
-def test_the_wrapper_prints_host_paths(tmp_path):
-    report = tmp_path / "idea.txt"
-    report.write_text("12345")
-    r, _ = _wrapper(tmp_path, "idea", str(report))
-    assert r.stdout.strip() == (
-        "report: /var/lib/lifekit/intake/reports/ideas/idea-x.v2.md"
-    )
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        [],
-        ["bogus"],
-        ["enqueue", YT],
-        ["backfill", "clip.mp4"],
-        ["report", "video-x"],
-        ["status", "video-x"],
-        ["voice", "memo.ogg"],
-        ["idea", "a", "b"],
-        ["link", "a", "b"],
-        ["repo", "a", "b"],
-    ],
-)
-def test_the_wrapper_usage(tmp_path, args):
-    r, calls = _wrapper(tmp_path, *args)
-    assert r.returncode == 2
-    assert not [c for c in calls if c.startswith("docker exec")]
-
-
 # --- the envelope and the receipt ----------------------------------------------------
 
 ENV_FLAGS = (
@@ -1404,29 +1242,3 @@ def test_a_directly_filed_item_takes_the_envelope_and_returns_a_receipt(box, cmd
     receipt = _receipt(r)
     assert receipt["state"] == "completed" and receipt["id"].startswith(f"{cmd}-")
     assert Path(receipt["url"]).is_file()
-
-
-def test_the_wrapper_passes_the_envelope_to_idea(tmp_path):
-    report = tmp_path / "idea.txt"
-    report.write_text("12345")
-    for args in (["idea", *ENV_FLAGS, str(report)], ["idea", str(report), *ENV_FLAGS]):
-        r, calls = _wrapper(tmp_path, *args)
-        assert r.returncode == 0, r.stderr
-        assert (
-            f"docker exec -i gw1 python3 {SCRIPT} idea {' '.join(ENV_FLAGS)}" in calls
-        )
-        assert "got 5 bytes" in calls
-
-
-def test_the_wrapper_passes_the_envelope_to_link_after_the_origin(tmp_path):
-    r, calls = _wrapper(tmp_path, "link", "--check", *ENV_FLAGS, stdin="123")
-    assert r.returncode == 0, r.stderr
-    assert (
-        f"docker exec -i gw1 python3 {SCRIPT} link --origin firstmate --check "
-        f"{' '.join(ENV_FLAGS)}" in calls
-    )
-
-
-def test_the_wrapper_refuses_an_envelope_flag_with_no_value(tmp_path):
-    r, _ = _wrapper(tmp_path, "idea", "--owner")
-    assert r.returncode == 2
