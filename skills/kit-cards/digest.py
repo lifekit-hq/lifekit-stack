@@ -2,13 +2,20 @@
 
 card.py owns the commands; this module owns the digest's layout. The ledger
 (needs-you/open.json, written only by needs-you/needs_you.py) is read here, so no
-model copies a decision's words: one line per open decision, oldest first, and one
-button `Decide (N)` with the callback value `ny:decide`. The tap starts Kit's chat
-turn, which asks each decision with ask_user (skills/needs-you/SKILL.md); nothing
-here redraws a message or answers a tap.
+model copies a decision's words: one line per open decision due an ask, oldest
+first, and one button `Decide (N)` with the callback value `ny:decide`. The tap
+starts Kit's chat turn, which asks each decision with ask_user
+(skills/needs-you/SKILL.md); nothing here redraws a message or answers a tap.
 
-State (state/ny-card.json): the mail lines the sent message showed, recorded by
-`card.py sent --card digest` so the next message leaves them out.
+A decision is listed in at most one digest a day and on at most ASK_DAYS days.
+The next digest after that leaves it out and prints a file_intake filing for
+firstmate's Monday card; the run files it, and from then on the digest and the
+Decide turn leave it to that card. The ledger keeps the days each entry was
+listed (`asked`) and the day it moved (`moved`).
+
+State (state/ny-card.json): the mail lines the sent message showed and the
+decisions it listed and filed, recorded by `card.py sent --card digest` so the
+next message leaves the mail lines out and counts the asks.
 """
 
 from __future__ import annotations
@@ -21,6 +28,7 @@ import cardshape
 
 MAX_DECISIONS = 6
 MAX_CHECKS = 2
+ASK_DAYS = 3
 DECIDE_VALUE = "ny:decide"
 REPLY_RE = re.compile(
     r"^Reply to (?P<who>.+?) <(?P<addr>[^<>\s]+@[^<>\s]+)> — (?P<subject>.*?)\? Proposed reply: (?P<body>.*)$",
@@ -55,6 +63,87 @@ def title(entry: dict, core) -> str:
     return core.short(ask, 70)
 
 
+def askable(core) -> list[dict]:
+    """The open decisions a Decide tap asks and a Decide button counts: every one
+    the digest has not moved to the Monday card."""
+    return [e for e in ledger(core) if not e.get("moved")]
+
+
+def sort_out(core, today: str) -> dict[str, list[dict]]:
+    """The askable decisions by what today's digest does with each: `due` are
+    listed, `held` were listed in an earlier digest today, `move` were listed on
+    ASK_DAYS days and go to the Monday card now. Each list is oldest first."""
+    days_of = core.needs_you().asked_days
+    out: dict[str, list[dict]] = {"due": [], "held": [], "move": []}
+    for entry in askable(core):
+        days = days_of(entry)
+        if today in days:
+            out["held"].append(entry)
+        elif len(days) >= ASK_DAYS:
+            out["move"].append(entry)
+        else:
+            out["due"].append(entry)
+    return out
+
+
+def option_labels(entry: dict) -> list[str]:
+    raw = entry.get("options") or []
+    words = [o.get("label") if isinstance(o, dict) else o for o in raw]
+    return [" ".join(str(w).split()) for w in words if w and str(w).strip()]
+
+
+NY_SCRIPT = "/home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py"
+GATEWAY = "openclaw-openclaw-gateway-1"
+
+
+def filing(core, entry: dict) -> dict:
+    """The file_intake arguments that put one decision on firstmate's Monday card.
+    The words are the digest's own line for it, so a reply's address and proposed
+    text stay in the ledger."""
+    eid = str(entry["id"])
+    days = core.needs_you().asked_days(entry)
+    origin = str(entry.get("origin") or "")
+    if eid.startswith(("reply-", "appt-")):
+        kind = "life"
+    elif origin == "a2a:finance":
+        kind = "finance"
+    else:
+        kind = "unclear"
+    run = f"docker exec {GATEWAY} python3 {NY_SCRIPT}"
+    body = [
+        f"Kit's needs-you digest listed this decision on {len(days)} days "
+        f"({', '.join(days)}) with no answer. It no longer lists it, the Decide "
+        "turn no longer asks it, and it stays open in Kit's ledger.",
+        f"Decision: {title(entry, core)}",
+        f"Options: {' / '.join(option_labels(entry))}",
+        f"Opened: {entry.get('opened') or 'unknown'}"
+        + (f", from {origin}" if origin else ""),
+        f"Ledger entry: {eid}",
+        f"To ask it again: `{run} ask-again --id {eid}` lists it in the next "
+        "digest, and the owner answers it with Decide. A Send or an Add goes "
+        "only this way, through the mail gate's second prompt.",
+        f"To close it when no step follows (the owner drops it or picks Skip): "
+        f'`{run} close --id {eid} --answer "<the owner\'s words>"`.',
+    ]
+    return {
+        "project": "fleet",
+        "title": core.short(
+            f"Kit decision for the Monday card: {title(entry, core)}", 120
+        ),
+        "body": "\n".join(body),
+        "fingerprint": f"kit-needs-you-monday-{eid}",
+        "envelope": {
+            "origin": "kit needs-you digest",
+            "owner": "firstmate",
+            "class": kind,
+            "acceptance": (
+                f"The owner answers or drops it on the Monday card, and Kit's "
+                f"ledger entry {eid} is asked again or closed with that answer."
+            ),
+        },
+    }
+
+
 def has_news(core, facts: dict) -> bool:
     """False when the digest would only say that nothing needs the owner."""
     needs = any(
@@ -69,14 +158,17 @@ def has_news(core, facts: dict) -> bool:
     )
 
 
-def message(core, facts: dict) -> dict:
-    """The digest's text and its one Decide button. Room for the extras is what
-    the ten lines leave after the decisions; the mail line, last in line, is the
-    first to go."""
-    entries = ledger(core)
+def message(core, facts: dict, today: str) -> tuple[dict, dict]:
+    """The digest's text and its one Decide button, and what to record once it
+    is sent: the decisions it listed, the ones it moves to the Monday card and
+    their filings. Room for the extras is what the ten lines leave after the
+    decisions; the mail line, last in line, is the first to go."""
+    split = sort_out(core, today)
+    due, held = split["due"], split["held"]
+    waiting = len(due) + len(held)
     date = facts.get("date") or ""
-    if entries:
-        top = f"Needs you ({len(entries)})"
+    if waiting:
+        top = f"Needs you ({waiting})"
     elif facts.get("checks"):
         top = "Check yourself"
     elif any(int(n) > 0 for m in facts.get("mail") or [] for n in NEED_YOU.findall(m)):
@@ -84,10 +176,15 @@ def message(core, facts: dict) -> dict:
     else:
         top = "Nothing needs you today."
     lines = [f"{date} · {top}".strip(" ·")]
-    shown = entries[:MAX_DECISIONS]
+    shown = due[:MAX_DECISIONS]
     lines += [f"{n}. {title(e, core)}" for n, e in enumerate(shown, 1)]
-    if len(entries) > len(shown):
-        lines.append(f"+ {len(entries) - len(shown)} more")
+    rest = []
+    if len(due) > len(shown):
+        rest.append(f"{len(due) - len(shown)} more")
+    if held:
+        rest.append(f"{len(held)} asked earlier today")
+    if rest:
+        lines.append(("+ " if shown else "") + ", ".join(rest))
     extras = [facts.get("fyi")] + list(facts.get("checks") or [])[:MAX_CHECKS]
     extras += ["Watch: " + w for w in list(facts.get("watch") or [])[:1]]
     extras += list(facts.get("mail") or [])[:3]
@@ -96,8 +193,14 @@ def message(core, facts: dict) -> dict:
     for x in [x for x in extras if x and not cardshape.FAULT.search(x)]:
         if len(lines) < cardshape.MAX_LINES:
             lines.append(core.short(x, 90))
-    rows = [[core.button(f"Decide ({len(entries)})", DECIDE_VALUE)]] if entries else []
-    return core.finish("\n".join(lines), rows, ledger_words=True)
+    rows = [[core.button(f"Decide ({waiting})", DECIDE_VALUE)]] if waiting else []
+    card = core.finish("\n".join(lines), rows, ledger_words=True)
+    record = {
+        "asked": [str(e["id"]) for e in shown],
+        "moved": [str(e["id"]) for e in split["move"]],
+        "file": [filing(core, e) for e in split["move"]],
+    }
+    return card, record
 
 
 MAIL_HEAD = re.compile(r"^(Mail:|No new mail)")
@@ -149,8 +252,14 @@ def mark_urgent_sent(core, rows: list[dict], today: str) -> None:
 
 
 def mark_seen(core, ny: dict) -> None:
-    """Record a sent digest: the mail lines it showed. The decisions are not
-    recorded; every digest lists all of them."""
+    """Record a sent digest: the decisions it listed and moved, in the ledger,
+    and the mail lines it showed, in the record."""
+    core.needs_you().record_digest(
+        ny["date"],
+        asked=list(ny.get("asked") or []),
+        moved=list(ny.get("moved") or []),
+        directory=ny_dir(core),
+    )
     mail = ny.get("fresh_mail") or {"shown": [], "present": None}
     if mail["present"] is None:
         return
