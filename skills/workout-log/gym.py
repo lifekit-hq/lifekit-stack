@@ -2,7 +2,9 @@
 """gym.py - the gym-day plan line and the week's session count, from the health page and wger.
 
   gym.py plan [--date YYYY-MM-DD]    that day's split, each lift progressed from its last wger session
-  gym.py week [--to YYYY-MM-DD]      days with a wger workout log in the 7 ending there (default yesterday)
+  gym.py week [--to YYYY-MM-DD]      days with a wger workout log in the 7 ending there (default yesterday);
+                                     prints nothing when there were none
+  gym.py month [--of YYYY-MM]        the same count for a month (default last month)
   gym.py routine [--name N] [--out FILE]
                                      the split as the routine definition `wger.py routine` reads
 
@@ -215,16 +217,33 @@ def cmd_plan(args: argparse.Namespace, split: dict) -> int:
     return 0
 
 
+def logged_days(first: dt.date, last: dt.date) -> list[dt.date]:
+    rows = logs(wger.client(), first.isoformat(), last.isoformat())
+    return sorted({dt.date.fromisoformat(str(r["date"])[:10]) for r in rows})
+
+
 def cmd_week(args: argparse.Namespace, split: dict) -> int:
     end = dt.date.fromisoformat(args.to) if args.to else today() - dt.timedelta(days=1)
-    start = end - dt.timedelta(days=6)
-    rows = logs(wger.client(), start.isoformat(), end.isoformat())
-    done = sorted({dt.date.fromisoformat(str(r["date"])[:10]) for r in rows})
-    days = ", ".join(f"{DAYS[d.weekday()]} {d.day} {d:%b}" for d in done)
-    print(
-        f"Gym: {len(done)}/{len(split)} sessions logged in wger"
-        + (f" ({days})" if days else "")
+    done = logged_days(end - dt.timedelta(days=6), end)
+    # An unlogged week prints nothing: "0/3 sessions" reads as a failure when the owner
+    # simply did not log, and the reviews leave a missing count out.
+    if done:
+        days = ", ".join(f"{DAYS[d.weekday()]} {d.day} {d:%b}" for d in done)
+        print(f"Gym: {len(done)}/{len(split)} sessions logged in wger ({days})")
+    return 0
+
+
+def cmd_month(args: argparse.Namespace, split: dict) -> int:
+    if args.of:
+        first = dt.date.fromisoformat(args.of + "-01")
+    else:
+        first = (today().replace(day=1) - dt.timedelta(days=1)).replace(day=1)
+    last = (first.replace(day=28) + dt.timedelta(days=4)).replace(day=1) - dt.timedelta(
+        days=1
     )
+    done = logged_days(first, last)
+    if done:
+        print(f"Gym: {len(done)} sessions logged in wger in {first:%B}")
     return 0
 
 
@@ -266,6 +285,9 @@ def main(argv: list[str] | None = None) -> int:
     week = sub.add_parser("week")
     week.add_argument("--to")
     week.set_defaults(fn=cmd_week)
+    month = sub.add_parser("month")
+    month.add_argument("--of", help="YYYY-MM")
+    month.set_defaults(fn=cmd_month)
     routine = sub.add_parser("routine")
     routine.add_argument("--name", default="Gym full body")
     routine.add_argument("--out")

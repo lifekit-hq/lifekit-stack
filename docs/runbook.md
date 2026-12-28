@@ -9614,7 +9614,7 @@ service: the same skill, installed by the deploy (`scripts/ensure-skills.sh`).
   `today-brief` gym step) prints that day's lifts, each progressed from its last wger session
   (3 sets of 8-12: all sets at 12 adds weight; three sessions without more work, or four
   weeks off, take 10% off); a lift with no session is named without a weight. `gym.py week`
-  (the `sunday-review` gym line) counts the days with a workout log out of the split's days.
+  (the `sunday-review` gym line) counts the days with a workout log out of the split's days, and `gym.py month` (the monthly review) counts them for the month; both print nothing for a week or month with none, so the reviews leave the count out, and the Sunday food line likewise when no day was logged.
   `gym.py routine` prints the split as a definition for `wger.py routine`: `days` of
   `{day, name, exercises}`, each exercise `{name, sets, reps, weight}` with `reps` a number,
   `"8-12"` or `[8, 12]`, `weight` in kg and optional, and optional `aliases` and
