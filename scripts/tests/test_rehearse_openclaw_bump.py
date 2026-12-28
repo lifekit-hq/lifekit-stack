@@ -792,6 +792,17 @@ def test_migrated_copy_is_validated_and_gateway_started_on_the_copy(rig):
     assert "config-validate=0 gateway-start=0" in r.stdout
 
 
+# A bump rehearsal never reaches the owner's chat (the proof-runs change): the
+# copy holds the live automations and routes, so its start gateway has no network
+# and starts no scheduled job.
+def test_the_start_probe_gateway_has_no_network_and_runs_no_automation(rig):
+    r = run(rig, extra_env={"PROBE_WAIT": "4"})
+    assert r.returncode == 0, r.stderr
+    start = next(c for c in calls(rig) if c.startswith("run -d ")) + " "
+    assert " --network none " in start
+    assert " -e OPENCLAW_SKIP_CRON=1 " in start
+
+
 def test_gateway_that_never_answers_is_red_and_container_removed(rig):
     r = run(rig, extra_env={"STUB_HEALTH_RC": "1", "PROBE_WAIT": "2"})
     assert r.returncode == 1

@@ -12,12 +12,16 @@
 # `--delete-after-run`) so its run record survives for the check below.
 #
 # Usage (on the VPS host, as lifekit; docs/runbook.md "Kit one-shot notice"):
-#   kit-notify.sh send [--at <delay>] [--wait] <text>
+#   kit-notify.sh send [--at <delay>] [--wait] [--proof] <text>
 #       Schedule the notice. Prints the job id and the fire time. With --wait,
 #       wait past the fire time and run the check below (same exit codes).
+#       With --proof the same one-shot runs as a proof job (proof-kit-notify-...)
+#       that delivers nowhere, to prove this script without a message to the
+#       owner (docs/runbook.md, "Proof runs").
 #   kit-notify.sh check <job-id>
 #       Read `openclaw cron runs <id> --json` and report one of:
 #         delivered    exit 0; the job is then deleted
+#         proof ran    exit 0 for a --proof job whose run ended ok; deleted too
 #         failed       exit 1, with the reason; the job is kept for inspection
 #         not-yet-run  exit 3; run the check again after the fire time
 #
@@ -89,7 +93,8 @@ for job in json.load(sys.stdin)["jobs"]:
 }
 
 cmd_send() {
-  local wait=0 text="" name argv out job_id next fire_s
+  local wait=0 proof=0 text="" name argv out job_id next fire_s
+  local -a route=(--announce --channel telegram --delivery-target owner)
   while [ $# -gt 0 ]; do
     case "$1" in
       --at)
@@ -99,6 +104,10 @@ cmd_send() {
         ;;
       --wait)
         wait=1
+        shift
+        ;;
+      --proof)
+        proof=1
         shift
         ;;
       --)
@@ -117,6 +126,10 @@ cmd_send() {
 
   gateway
   name="kit-notify-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  if [ "$proof" = 1 ]; then
+    name="proof-$name"
+    route=(--no-deliver)
+  fi
   argv="$(python3 -c 'import json, sys; print(json.dumps(["echo", sys.argv[1]]))' "$text")"
   out="$(docker exec "$GATEWAY" openclaw cron add \
     --name "$name" \
@@ -126,7 +139,7 @@ cmd_send() {
     --at "$AT" --keep-after-run \
     --command-argv "$argv" \
     --timeout-seconds 60 --no-output-timeout-seconds 30 --output-max-bytes 4000 \
-    --announce --channel telegram --delivery-target owner \
+    "${route[@]}" \
     --json 2>&1)" || die "cron add failed: $(tail -n 3 <<<"$out")"
 
   job_id="$(pick_json id <<<"$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])' 2>/dev/null)" ||
@@ -139,7 +152,7 @@ print(next((j["id"] for j in json.load(sys.stdin)["jobs"] if j.get("name") == sy
   next="$(job_field "$job_id" nextRunAtMs)"
   fire_s=$(($(date +%s) + 60))
   if [[ "$next" =~ ^[0-9]+$ ]]; then fire_s=$((next / 1000)); fi
-  echo "scheduled: job $job_id, agent $AGENT, fires at $(date -u -d "@$fire_s" +%Y-%m-%dT%H:%M:%SZ), announce -> telegram owner"
+  echo "scheduled: job $job_id, agent $AGENT, fires at $(date -u -d "@$fire_s" +%Y-%m-%dT%H:%M:%SZ), $([ "$proof" = 1 ] && echo "proof: delivers nowhere" || echo "announce -> telegram owner")"
   echo "check:     $0 check $job_id"
 
   [ "$wait" = 1 ] || return 0
@@ -160,17 +173,23 @@ print(next((j["id"] for j in json.load(sys.stdin)["jobs"] if j.get("name") == sy
 
 # check_once ID: report delivered (0) / failed (1) / not-yet-run (3).
 check_once() {
-  local job_id="$1" out verdict rc=0
+  local job_id="$1" out verdict name rc=0
   out="$(docker exec "$GATEWAY" openclaw cron runs "$job_id" --json 2>&1)" ||
     die "cron runs $job_id failed: $(tail -n 3 <<<"$out")"
+  # A run entry names its job only while the job is listed, so the name is read here.
+  name="$(job_field "$job_id" name || true)"
   verdict="$(pick_json entries <<<"$out" | python3 -c '
 import json, re, sys
+job_name = sys.argv[1]
 runs = [e for e in json.load(sys.stdin)["entries"] if e.get("action", "finished") == "finished"]
 if not runs:
     print("not-yet-run: no finished run recorded yet")
     sys.exit(3)
 run = max(runs, key=lambda e: e.get("ts") or 0)
 when = run.get("tsIso") or run.get("ts")
+if (job_name or str(run.get("jobName") or "")).startswith("proof-") and run.get("status") == "ok":
+    print(f"proof ran: run finished {when}, delivered nowhere")
+    sys.exit(0)
 if run.get("deliveryStatus") == "delivered" and run.get("delivered") is not False:
     d = (run.get("delivery") or {}).get("resolved") or {}
     where = "/".join(str(d[k]) for k in ("channel", "accountId") if d.get(k))
@@ -184,7 +203,7 @@ reason = str(run.get("deliveryError") or run.get("error")
 reason = re.sub(r"-?\b\d{5,}\b", "<chat-id>", reason)
 status, delivery = run.get("status"), run.get("deliveryStatus")
 print(f"failed: run finished {when}, status={status}, delivery={delivery}: {reason}")
-sys.exit(1)')" || rc=$?
+sys.exit(1)' "$name")" || rc=$?
   [ -n "$verdict" ] || die "could not read the run history of $job_id"
   case "$rc" in
     0)

@@ -1075,7 +1075,9 @@ openclaw_phase_smoke() {
 # session. It does not avoid "cli session history refused across auth
 # boundary: reason=auth-unknown": that line fires on every claude-cli turn in
 # subscription mode and is expected (docs/runbook.md "auth-unknown ...").
-# No --deliver, so nothing reaches Telegram. scripts/openclaw-smoke-verdict.py
+# No --deliver, and a deploy-smoke session is a proof session whose every
+# delivery the gateway holds back (docs/runbook.md "Proof runs"), so nothing
+# reaches Telegram. scripts/openclaw-smoke-verdict.py
 # judges the output: status "ok" with a non-empty reply passes, auth and quota
 # errors only warn, anything else fails the run.
 SMOKE_AGENTS="${SMOKE_AGENTS:-kit}"

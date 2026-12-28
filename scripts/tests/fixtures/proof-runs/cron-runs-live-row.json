@@ -1,0 +1,59 @@
+{
+  "entries": [
+    {
+      "ts": 1798450565795,
+      "jobId": "1fc94f16-29f4-44a3-8ca1-2d34bfd7e377",
+      "action": "finished",
+      "status": "ok",
+      "completionStatus": "succeeded",
+      "summary": "proof done",
+      "runId": "cron-request.550ca1c3-9592-4caa-8949-c88592e3df37",
+      "runAtMs": 1798450565396,
+      "durationMs": 399,
+      "nextRunAtMs": 1798527600000,
+      "model": "mock-1",
+      "provider": "mock",
+      "usage": {
+        "input_tokens": 20,
+        "output_tokens": 10,
+        "total_tokens": 30
+      },
+      "delivered": true,
+      "deliveryStatus": "delivered",
+      "delivery": {
+        "intended": {
+          "channel": "telegram",
+          "to": "123456789",
+          "source": "explicit"
+        },
+        "resolved": {
+          "ok": true,
+          "channel": "telegram",
+          "to": "123456789",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "messageToolSentTo": [
+          {
+            "channel": "telegram",
+            "to": "telegram:123456789",
+            "accountId": "default"
+          }
+        ],
+        "fallbackUsed": false,
+        "delivered": true
+      },
+      "sessionId": "3e7c255a-14f4-434f-8de8-0f72da71cc16",
+      "sessionKey": "agent:kit:cron:1fc94f16-29f4-44a3-8ca1-2d34bfd7e377:run:3e7c255a-14f4-434f-8de8-0f72da71cc16",
+      "jobName": "today-brief",
+      "tsIso": "2026-12-28T09:36:05.795+00:00",
+      "runAtIso": "2026-12-28T09:36:05.396+00:00",
+      "nextRunAtIso": "2026-12-29T07:00:00.000+00:00"
+    }
+  ],
+  "total": 2,
+  "offset": 0,
+  "limit": 1,
+  "hasMore": true,
+  "nextOffset": 1
+}

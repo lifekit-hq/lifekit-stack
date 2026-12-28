@@ -307,13 +307,17 @@ print(d["confirmation"] if d.get("present") else "")
 
 # The migrated copy must be a config the new gateway accepts and boots on:
 # `config validate` (schema only), then a real `gateway run` on the copy with
-# no published port, polled for /healthz from inside the container. Env keys
-# are placeholders, so channels and models cannot reach anything real; the
-# container is removed on every path. Logs stay in ${DEST}.
+# no published port, polled for /healthz from inside the container. The copy
+# holds the live automations and every route of the live config, and a
+# placeholder key is not the only thing between a due job and a chat (a
+# literal token, a webhook, a relay), so the probe gateway has no network and
+# starts no scheduled job (docs/runbook.md, "Proof runs"). The container is
+# removed on every path. Logs stay in ${DEST}.
 probe_gateway_start() {
   local waited=0
   PROBE_NAME="rehearsal-gateway-$$"
-  docker run -d --name "${PROBE_NAME}" --memory 2g --env-file "${DEST}/env.rehearsal" \
+  docker run -d --name "${PROBE_NAME}" --network none --memory 2g --env-file "${DEST}/env.rehearsal" \
+    -e OPENCLAW_SKIP_CRON=1 \
     -v "${DEST}/config:/home/node/.openclaw" \
     -v "${DEST}/workspace:/home/node/.openclaw/workspace" \
     -v "${DEST}/secret-key:/home/node/.config/openclaw" \

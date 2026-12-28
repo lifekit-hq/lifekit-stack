@@ -1,0 +1,42 @@
+{
+  "entries": [
+    {
+      "ts": 1798451404312,
+      "jobId": "7d71d506-4e9a-4956-950d-d3cdc0195829",
+      "action": "finished",
+      "status": "error",
+      "completionStatus": "failed",
+      "error": "Claude Code started without the OpenClaw MCP server (status failed). The CLI process was retired; retry the request to start a fresh process.",
+      "runId": "cron-request.11e31ba4-f6fb-446a-ac4e-1983fa77666b",
+      "diagnostics": {
+        "summary": "Claude Code started without the OpenClaw MCP server (status failed). The CLI process was retired; retry the request to start a fresh process.",
+        "entries": [
+          {
+            "ts": 1798451404223,
+            "source": "agent-run",
+            "severity": "error",
+            "message": "Claude Code started without the OpenClaw MCP server (status failed). The CLI process was retired; retry the request to start a fresh process."
+          }
+        ]
+      },
+      "runAtMs": 1798451401640,
+      "durationMs": 2672,
+      "nextRunAtMs": 1798527600000,
+      "deliveryStatus": "unknown",
+      "failureNotificationDelivery": {
+        "status": "unknown"
+      },
+      "sessionId": "d6af209e-b709-4760-9491-0c619ce2aa0a",
+      "sessionKey": "agent:kit:cron:7d71d506-4e9a-4956-950d-d3cdc0195829:run:d6af209e-b709-4760-9491-0c619ce2aa0a",
+      "jobName": "retry-row",
+      "tsIso": "2026-12-28T09:50:04.312+00:00",
+      "runAtIso": "2026-12-28T09:50:01.640+00:00",
+      "nextRunAtIso": "2026-12-29T07:00:00.000+00:00"
+    }
+  ],
+  "total": 1,
+  "offset": 0,
+  "limit": 1,
+  "hasMore": false,
+  "nextOffset": null
+}

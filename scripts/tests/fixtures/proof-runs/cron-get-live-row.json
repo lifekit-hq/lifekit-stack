@@ -1,0 +1,62 @@
+{
+  "id": "1fc94f16-29f4-44a3-8ca1-2d34bfd7e377",
+  "displayName": "Today brief",
+  "agentId": "kit",
+  "name": "today-brief",
+  "enabled": true,
+  "createdAtMs": 1798449388485,
+  "schedule": {
+    "kind": "cron",
+    "expr": "0 7 * * *",
+    "tz": "UTC",
+    "staggerMs": 0
+  },
+  "sessionTarget": "isolated",
+  "wakeMode": "now",
+  "payload": {
+    "kind": "agentTurn",
+    "message": "TOOL message {\"action\":\"send\",\"channel\":\"telegram\",\"target\":\"123456789\",\"message\":\"brief card from the row\"}",
+    "timeoutSeconds": 900,
+    "lightContext": true,
+    "toolsAllow": [
+      "*"
+    ]
+  },
+  "delivery": {
+    "mode": "announce",
+    "channel": "telegram",
+    "to": "123456789"
+  },
+  "scheduledToolPolicy": {
+    "version": 1,
+    "mode": "trusted"
+  },
+  "ownerProfileId": "gateway-owner",
+  "failureAlert": {
+    "after": 1,
+    "channel": "telegram",
+    "to": "123456789",
+    "mode": "announce"
+  },
+  "state": {
+    "nextRunAtMs": 1798527600000,
+    "lastRunAtMs": 1798450565396,
+    "lastRunStatus": "ok",
+    "lastStatus": "ok",
+    "lastDurationMs": 399,
+    "lastDelivered": true,
+    "lastDeliveryStatus": "delivered",
+    "lastFailureNotificationDeliveryStatus": "not-requested",
+    "consecutiveErrors": 0,
+    "consecutiveSkipped": 0
+  },
+  "updatedAtMs": 1798450565795,
+  "configRevision": "sha256:SyffS-ZxJ56eDJfhbUNTVDOVi_hizJ53uVU4W6vvPL0",
+  "reauthorizationRequired": false,
+  "nextRunAtMs": 1798527600000,
+  "lastRunAtMs": 1798450565396,
+  "lastRunStatus": "ok",
+  "lastDelivered": true,
+  "lastDeliveryStatus": "delivered",
+  "lastFailureNotificationDeliveryStatus": "not-requested"
+}
