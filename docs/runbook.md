@@ -10408,8 +10408,15 @@ old sessions.
   edit**: add the amount to `credit_usd` and leave `since`; for a fresh credit
   period set both. Merge it like any change; the guard reads the deployed
   checkout.
-- **Metrics** (`openclaw_api_spend.prom`): `openclaw_api_credit_used_percent`,
-  `openclaw_api_key_probe_ok` (api mode only) and `openclaw_api_fallback_active{reason}`.
+- **Metrics** (`openclaw_api_spend.prom`): `openclaw_api_credit_used_percent`
+  (not in `subscription` mode), `openclaw_api_key_probe_ok` (api mode only) and
+  `openclaw_api_fallback_active{reason}`. In `subscription` mode nothing draws the
+  credit, so the guard writes no credit gauge and the three credit alerts resolve;
+  the ledger keeps counting, and `auth-mode.sh status` and `spend_guard.py report`
+  still show the estimate. The gauge returns on the first pass that reads `api` or
+  `mixed`. Each pass that reads the mode keeps it in `last-mode.json` in the state
+  dir, and a pass that cannot read it follows that file (no file: it writes the
+  gauge), so one failed read neither raises nor clears a credit alert.
   When the live config could not be read after `auth-mode.sh`'s bounded retries the
   file still stays fresh and the unit exits 2. The dollar, credit, mode, billing and
   unpriced-token series had no reader and were dropped (issue 839): `spend_guard.py
@@ -10430,7 +10437,9 @@ old sessions.
   `critical` pages the phone, the rest reach the fleet inbox):
   `openclaw-api-credit-50` (warning), `openclaw-api-credit-75` and
   `openclaw-api-credit-90` (critical), exclusive bands so each crossing speaks
-  once; and `openclaw-api-fallback-engaged` (critical), which names the reason.
+  once, all three quiet in `subscription` mode; and `openclaw-api-fallback-engaged`
+  (critical), which names the reason. A flip the guard makes itself drops the credit
+  gauge in the same pass, so the fallback alert replaces the band alert.
 - **Automatic fallback.** In `api` mode each pass runs the key probe and checks
   the per-agent profile state, then runs `auth-mode.sh subscription` itself
   when spend reached `fallback_percent`, when OpenClaw disabled

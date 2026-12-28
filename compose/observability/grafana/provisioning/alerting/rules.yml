@@ -2077,9 +2077,10 @@ groups:
               expression: B
               conditions:
                 - evaluator: {type: gt, params: [0]}
-        # An empty result is the normal state (below the band, or the guard's
-        # file absent - textfile-collector-stale and host-unit-down-or-failed
-        # report a guard that stopped).
+        # An empty result is the normal state (below the band; subscription
+        # mode, where nothing draws the credit and the guard writes no gauge;
+        # or the guard's file absent - textfile-collector-stale and
+        # host-unit-down-or-failed report a guard that stopped).
         noDataState: OK
         execErrState: Error
         for: 0s
@@ -2130,9 +2131,10 @@ groups:
               expression: B
               conditions:
                 - evaluator: {type: gt, params: [0]}
-        # An empty result is the normal state (below the band, or the guard's
-        # file absent - textfile-collector-stale and host-unit-down-or-failed
-        # report a guard that stopped).
+        # An empty result is the normal state (below the band; subscription
+        # mode, where nothing draws the credit and the guard writes no gauge;
+        # or the guard's file absent - textfile-collector-stale and
+        # host-unit-down-or-failed report a guard that stopped).
         noDataState: OK
         execErrState: Error
         for: 0s
@@ -2183,9 +2185,10 @@ groups:
               expression: B
               conditions:
                 - evaluator: {type: gt, params: [0]}
-        # An empty result is the normal state (below the band, or the guard's
-        # file absent - textfile-collector-stale and host-unit-down-or-failed
-        # report a guard that stopped).
+        # An empty result is the normal state (below the band; subscription
+        # mode, where nothing draws the credit and the guard writes no gauge;
+        # or the guard's file absent - textfile-collector-stale and
+        # host-unit-down-or-failed report a guard that stopped).
         noDataState: OK
         execErrState: Error
         for: 0s

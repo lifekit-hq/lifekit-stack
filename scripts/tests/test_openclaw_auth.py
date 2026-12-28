@@ -333,17 +333,20 @@ def box(tmp_path):
         ]
 
     def set_mode(mode):
-        runtime = "openclaw" if mode == "api" else "claude-cli"
+        # "mixed": kit's own anthropic entries on the key, the defaults' on the CLI
         cfg = config()
-        for models in [
-            cfg["agents"]["defaults"]["models"],
-            cfg["agents"]["entries"]["kit"]["models"],
+        for scope, models in [
+            ("defaults", cfg["agents"]["defaults"]["models"]),
+            ("kit", cfg["agents"]["entries"]["kit"]["models"]),
         ]:
+            on_key = mode == "api" or (mode == "mixed" and scope == "kit")
             for key in models:
                 if key.startswith("anthropic/"):
-                    models[key] = {"agentRuntime": {"id": runtime}}
+                    models[key] = {
+                        "agentRuntime": {"id": "openclaw" if on_key else "claude-cli"}
+                    }
         cfg["auth"]["order"]["anthropic"] = (
-            ["anthropic:api-key"] if mode == "api" else []
+            [] if mode == "subscription" else ["anthropic:api-key"]
         )
         (state / "config.json").write_text(json.dumps(cfg))
 
@@ -795,14 +798,22 @@ def test_unknown_command_is_a_usage_error(box):
 # ── the guard pass ────────────────────────────────────────────────────────────
 
 
-def test_guard_in_subscription_mode_exports_and_never_flips(box):
+def credit_gauge(prom):
+    return [ln for ln in prom if ln.startswith("openclaw_api_credit_used_percent")]
+
+
+def test_guard_in_subscription_mode_drops_the_credit_gauge_and_never_flips(box):
+    # Subscription mode draws nothing from the credit, so the credit alerts must
+    # resolve rather than stand on a ledger that cannot grow; the ledger itself
+    # keeps the estimate for report and status.
     box.put(
         "usage",
         [usage_record(1, ts=NOW_MS - DAY_MS, model="claude-opus-4-8", out=3_000_000)],
     )
     box.run_guard()
     prom = box.prom()
-    assert "openclaw_api_credit_used_percent 75.0" in prom
+    assert credit_gauge(prom) == []
+    assert (box.spend / "ledger.jsonl").read_text().count("\n") == 1
     assert not any(ln.startswith("openclaw_api_fallback_active") for ln in prom)
     assert not any(
         ln.startswith("openclaw_api_key_probe_ok") for ln in prom
@@ -846,7 +857,37 @@ def test_guard_flips_api_to_subscription_and_says_why(box, setup, reason):
     assert box.config()["auth"]["order"]["anthropic"] == []
     prom = box.prom()
     assert f'openclaw_api_fallback_active{{reason="{reason}"}} 1' in prom
+    assert credit_gauge(prom) == []  # the fallback alert speaks for the flip
     assert json.loads((box.spend / "fallback.json").read_text())["reason"] == reason
+
+
+@pytest.mark.parametrize("mode", ["api", "mixed"])
+def test_guard_exports_the_credit_gauge_while_the_key_can_draw_credit(box, mode):
+    box.set_mode(mode)
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
+    box.put(
+        "usage",
+        [usage_record(1, ts=NOW_MS - DAY_MS, model="claude-opus-4-8", out=3_000_000)],
+    )  # $75 of the $100 credit
+    box.run_guard()
+    assert credit_gauge(box.prom()) == ["openclaw_api_credit_used_percent 75.0"]
+    assert box.auth("mode").stdout.strip() == mode
+
+
+@pytest.mark.parametrize(
+    ("last", "want"),
+    [("subscription", []), ("api", ["openclaw_api_credit_used_percent 15.0"])],
+)
+def test_a_failed_mode_read_follows_the_last_mode_read(box, last, want):
+    # One busy read must neither raise a credit alert on a subscription box nor
+    # clear one on an api box.
+    box.set_mode(last)
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
+    box.put("usage", [usage_record(1, ts=NOW_MS - DAY_MS, out=1_000_000)])
+    box.run_guard()
+    box.flag("_reads_fail")
+    box.run_guard(expect=2)
+    assert credit_gauge(box.prom()) == want
 
 
 def test_guard_leaves_a_healthy_api_box_alone_and_clears_a_stale_marker(box):
@@ -1151,6 +1192,8 @@ def test_usage_extract_treats_a_missing_agents_directory_as_no_usage(tmp_path):
 
 
 def test_guard_ledger_keeps_spend_after_openclaw_prunes_the_sessions(box):
+    box.set_mode("api")
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
     box.put(
         "usage",
         [usage_record(1, ts=NOW_MS - DAY_MS, model="claude-opus-4-8", out=1_000_000)],
@@ -1196,6 +1239,8 @@ def test_timer_units_are_valid_and_the_wrapper_runs_the_guard(box, tmp_path):
     assert (
         timer["Timer"]["OnUnitActiveSec"] == "10min"
     )  # under the 900 s textfile-stale rule
+    box.set_mode("api")
+    box.put("profiles", {"kit": {"profile": True}, "finance": {"profile": True}})
     box.put("usage", [usage_record(1, ts=int(time.time() * 1000), out=1_000_000)])
     textfile = tmp_path / "wrapper-out"
     textfile.mkdir()

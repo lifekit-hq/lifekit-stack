@@ -40,7 +40,7 @@ Its auth-mode switch patches the gateway's config with `openclaw config patch` a
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
 | gauges | `/var/lib/node_exporter/textfile/openclaw_api_spend.prom` | prom text | lifekit-openclaw-spend-guard.sh |
-| openclaw-spend | `/var/lib/lifekit-openclaw-spend/{ledger.jsonl,fallback.json,backoff.json,verify-mode.json}` | jsonl, json | lifekit-openclaw-spend-guard.sh |
+| openclaw-spend | `/var/lib/lifekit-openclaw-spend/{ledger.jsonl,fallback.json,backoff.json,verify-mode.json,last-mode.json}` | jsonl, json | lifekit-openclaw-spend-guard.sh |
 
 ### Never touches
 

@@ -42,11 +42,18 @@ count below BACKOFF_FAILURES, so only back-to-back failures add up. auth-mode.sh
 status shows it.
 When only the mode cannot be read (auth-mode.sh retries its reads first) the pass still writes a fresh textfile - the spend metric when the estimate worked -
 so the file is not stale, and exits 2. A broken config file writes nothing.
+The credit gauge is written only while the mode is not "subscription": in that mode
+nothing draws the credit, so the credit alerts (noDataState OK) resolve instead of
+standing on a ledger that cannot grow. The ledger, `report` and `auth-mode.sh status`
+keep the estimate in every mode, and the fallback rule never reads the gauge. Each
+pass that reads the mode keeps it in last-mode.json in the state dir; a pass that
+cannot read it follows that file, and writes the gauge when there is none, so one
+failed read neither raises nor clears a credit alert.
 
 Metrics (openclaw_api_spend.prom; the spend, credit, mode, billing and unpriced-token
 series had no reader and were dropped in issue 839 - `report --json` still shows the
 estimate with its unpriced tokens, and `auth-mode.sh status` the mode and billing):
-  openclaw_api_credit_used_percent                     since_topup / credit * 100
+  openclaw_api_credit_used_percent                     since_topup / credit * 100 (not in subscription mode)
   openclaw_api_key_probe_ok                            1 ok, 0 refused (api mode only)
   openclaw_api_fallback_active{reason}                 1 while the guard's fallback stands
 """
@@ -88,6 +95,7 @@ BACKOFF_NAME = "backoff.json"
 # Written when a flip found the gateway down or lost it mid-switch; the next pass
 # that reads the mode with the gateway back reports it and clears the file.
 VERIFY_NAME = "verify-mode.json"
+LAST_MODE_NAME = "last-mode.json"
 
 
 class InputError(Exception):
@@ -307,6 +315,15 @@ def current_state(args) -> dict:
     return state
 
 
+def read_last_mode(path: Path) -> str | None:
+    """The mode the last pass that could read it saw; None when unknown."""
+    try:
+        mode = json.loads(path.read_text())["mode"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return mode if mode in MODES else None
+
+
 def probe_key(args) -> str | None:
     proc = auth_mode(args, "probe")
     try:
@@ -327,7 +344,7 @@ def render_prom(est: dict | None, probe: str | None, marker: dict | None) -> str
     if est:
         metrics.append(
             (
-                "openclaw_api_credit_used_percent|Share of the credit estimated spent since its start date.",
+                "openclaw_api_credit_used_percent|Share of the credit estimated spent since its start date; absent in subscription mode.",
                 "gauge",
                 [("", est["used_percent"])],
             )
@@ -528,8 +545,18 @@ def run_pass(args, credit: dict, prices: dict, now_ms: int) -> int:
     elif state["mode"] == "api" and marker:
         marker_path.unlink(missing_ok=True)  # api mode is back: the fallback is over
         marker = None
+    last_mode_path = Path(args.state_dir) / LAST_MODE_NAME
+    last_mode = read_last_mode(last_mode_path)
+    if mode_error:
+        mode = last_mode
+    else:
+        mode = state["mode"]  # after any flip this pass made
+        if mode != last_mode:
+            Path(args.state_dir).mkdir(parents=True, exist_ok=True)
+            write_atomic(last_mode_path, json.dumps({"mode": mode, "at": now_s}))
     if args.textfile:
-        write_atomic(Path(args.textfile) / PROM_NAME, render_prom(est, probe, marker))
+        shown = None if mode == "subscription" else est
+        write_atomic(Path(args.textfile) / PROM_NAME, render_prom(shown, probe, marker))
     return code or (2 if est is None or mode_error else 0)
 
 
