@@ -117,7 +117,9 @@ def post(base, body, path="/hook", send=True):
     return answer
 
 
-def test_a_new_problem_makes_one_note_with_the_kept_fields_and_no_event_value(server, relay):
+def test_a_new_problem_makes_one_note_with_the_kept_fields_and_no_event_value(
+    server, relay
+):
     status, answer = post(server, payload())
     assert status == 200 and answer == "queued err-basket-12-new\n"
     assert relay.calls() == [f"-F {door.SSH_CONFIG} relay note err-basket-12-new"]
@@ -156,7 +158,9 @@ def test_the_same_webhook_twice_sends_the_same_request_id_for_the_inbox_to_recor
 
 
 def test_the_test_message_is_one_note_a_day_and_says_nothing_needs_fixing():
-    test = payload(alert_reason="TEST", digest_order=1, project_name="canary", friendly_id="TEST-1")
+    test = payload(
+        alert_reason="TEST", digest_order=1, project_name="canary", friendly_id="TEST-1"
+    )
     rid, body = door.build_note(test, dt.date(2026, 12, 28))
     assert rid == "err-canary-20261228-test"
     assert "nothing needs fixing" in body
@@ -180,7 +184,9 @@ def test_a_body_that_is_not_a_bugsink_alert_is_refused_and_sends_nothing(server,
     assert relay.calls() == []
 
 
-def test_a_note_waits_in_the_spool_while_the_relay_says_try_later_then_is_sent_once(server, relay):
+def test_a_note_waits_in_the_spool_while_the_relay_says_try_later_then_is_sent_once(
+    server, relay
+):
     relay.answer(75)
     status, _ = post(server, payload())
     assert status == 200  # Bugsink must not see a failure for a note the door keeps
@@ -208,7 +214,9 @@ def test_a_note_spooled_before_a_restart_is_still_sent_after_it(relay):
 
 
 @pytest.mark.parametrize("code", [64, 65])
-def test_a_note_the_relay_refuses_for_good_is_dropped_not_retried_forever(server, relay, code):
+def test_a_note_the_relay_refuses_for_good_is_dropped_not_retried_forever(
+    server, relay, code
+):
     relay.answer(code)
     post(server, payload())
     assert relay.spooled() == []
@@ -227,7 +235,11 @@ def test_the_spool_keeps_the_newest_notes_when_the_relay_stays_down(relay, monke
 def test_the_metric_the_alert_reads_is_zero_until_a_note_has_gone_out(server, relay):
     assert "error_door_last_note_sent_timestamp_seconds 0\n" in door.metrics_text()
     post(server, payload())
-    line = [l for l in door.metrics_text().splitlines() if l.startswith("error_door_last_note_sent")][-1]
+    line = [
+        ln
+        for ln in door.metrics_text().splitlines()
+        if ln.startswith("error_door_last_note_sent")
+    ][-1]
     assert int(line.split()[1]) > 1_700_000_000
     assert 'error_door_events_total{outcome="sent"} 1' in door.metrics_text()
 

@@ -97,8 +97,13 @@ def test_secrets_come_from_the_env_file_by_name_never_as_a_value():
 
 def test_the_door_mounts_only_the_relay_key_read_only_beside_its_own_spool():
     keys = [v for v in DOOR["volumes"] if "errors-relay" in v]
-    assert keys == ["${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/errors-relay:/run/lifekit/errors-relay:ro"]
-    assert DOOR["environment"]["ERRORS_SSH_CONFIG"] == "/run/lifekit/errors-relay/ssh_config"
+    assert keys == [
+        "${LIFEKIT_SECRETS_DIR:-/srv/lifekit-secrets}/errors-relay:/run/lifekit/errors-relay:ro"
+    ]
+    assert (
+        DOOR["environment"]["ERRORS_SSH_CONFIG"]
+        == "/run/lifekit/errors-relay/ssh_config"
+    )
 
 
 def test_the_deploy_list_names_the_project_its_group_its_data_and_its_files():
@@ -115,13 +120,17 @@ def test_the_deploy_list_names_the_project_its_group_its_data_and_its_files():
 
 
 def test_the_edge_passes_only_the_two_ingest_paths_on_a_loopback_entrypoint_and_no_funnel_path():
-    route = yaml.safe_load((REPO / "compose/edge/traefik/errors.yml").read_text())["http"]
+    route = yaml.safe_load((REPO / "compose/edge/traefik/errors.yml").read_text())[
+        "http"
+    ]
     router = route["routers"]["errors-ingest"]
     assert router["entryPoints"] == ["errors-ingest"]
     assert "sso" not in router.get("middlewares", [])
     rule = router["rule"]
     assert re.search(r"PathRegexp\(`\^/api/\[0-9\]\+/\(envelope\|store\)/\$`\)", rule)
-    assert "Method(`POST`)" in rule and "Method(`OPTIONS`)" in rule and "GET" not in rule
+    assert (
+        "Method(`POST`)" in rule and "Method(`OPTIONS`)" in rule and "GET" not in rule
+    )
     assert route["services"]["errors-ingest"]["loadBalancer"]["passHostHeader"] is False
     edge = yaml.safe_load((REPO / "compose/edge/docker-compose.yml").read_text())
     traefik = edge["services"]["traefik"]

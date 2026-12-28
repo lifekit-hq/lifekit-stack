@@ -19,7 +19,6 @@ Grafana alert reads error_door_last_note_sent_timestamp_seconds.
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 import logging
 import os
@@ -46,8 +45,17 @@ SSH_CONFIG = os.environ.get("ERRORS_SSH_CONFIG", "/run/lifekit/errors-relay/ssh_
 
 _lock = threading.Lock()
 wake = threading.Event()  # a note was spooled: the sender need not wait out its round
-_flush_lock = threading.Lock()  # one pass at a time: two would send, then unlink, the same note
-_counts = {"received": 0, "ignored": 0, "invalid": 0, "sent": 0, "retry": 0, "dropped": 0}
+_flush_lock = (
+    threading.Lock()
+)  # one pass at a time: two would send, then unlink, the same note
+_counts = {
+    "received": 0,
+    "ignored": 0,
+    "invalid": 0,
+    "sent": 0,
+    "retry": 0,
+    "dropped": 0,
+}
 
 
 def slug(text: str) -> str:
@@ -91,7 +99,9 @@ def build_note(payload: dict, today: dt.date) -> tuple[str, str] | None:
         f"link: {payload.get('url', 'unknown')}",
     ]
     if reason == "test":
-        lines.insert(1, "This is the daily check of the error door; nothing needs fixing.")
+        lines.insert(
+            1, "This is the daily check of the error door; nothing needs fixing."
+        )
     return rid, "\n".join(lines) + "\n"
 
 
@@ -126,8 +136,12 @@ def send_one(rid: str, body: str) -> int:
         log.warning("relay not reached for %s: %s", rid, type(error).__name__)
         return 75
     if run.returncode != 0:
-        reason = run.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["no reason"]
-        log.warning("relay answered %d for %s: %s", run.returncode, rid, reason[0][:200])
+        reason = run.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or [
+            "no reason"
+        ]
+        log.warning(
+            "relay answered %d for %s: %s", run.returncode, rid, reason[0][:200]
+        )
     return run.returncode
 
 
@@ -162,7 +176,9 @@ def sender_loop(stop: threading.Event) -> None:
     while not stop.is_set():
         try:
             flush()
-        except Exception:  # keep the loop alive: a spool problem must not stop later notes
+        except (
+            Exception
+        ):  # keep the loop alive: a spool problem must not stop later notes
             log.exception("flush failed")
         wake.wait(RETRY_SECONDS)
         wake.clear()
@@ -184,7 +200,12 @@ def canary_envelope(dsn: str, now: dt.datetime) -> tuple[str, bytes, dict]:
         "transaction": "error-door canary",
     }
     body = (
-        json.dumps({"event_id": event_id}) + "\n" + json.dumps({"type": "event"}) + "\n" + json.dumps(event) + "\n"
+        json.dumps({"event_id": event_id})
+        + "\n"
+        + json.dumps({"type": "event"})
+        + "\n"
+        + json.dumps(event)
+        + "\n"
     ).encode()
     host = parts.hostname + (f":{parts.port}" if parts.port else "")
     url = f"{parts.scheme}://{host}/api/{project}/envelope/"
@@ -207,7 +228,9 @@ def canary_loop(stop: threading.Event, dsn: str, hour: int) -> None:
         if canary_due(now, hour):
             url, body, headers = canary_envelope(dsn, now)
             try:
-                request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+                request = urllib.request.Request(
+                    url, data=body, headers=headers, method="POST"
+                )
                 with urllib.request.urlopen(request, timeout=15):
                     pass
                 SPOOL.mkdir(parents=True, exist_ok=True)
@@ -227,7 +250,11 @@ def last_sent() -> int:
 
 def metrics_text() -> str:
     pending = SPOOL / "pending"
-    waiting = sum(1 for p in pending.iterdir() if not p.name.startswith(".")) if pending.is_dir() else 0
+    waiting = (
+        sum(1 for p in pending.iterdir() if not p.name.startswith("."))
+        if pending.is_dir()
+        else 0
+    )
     out = [
         "# HELP error_door_last_note_sent_timestamp_seconds When the relay last took a note (0: never).",
         "# TYPE error_door_last_note_sent_timestamp_seconds gauge",
@@ -239,17 +266,23 @@ def metrics_text() -> str:
         "# TYPE error_door_events_total counter",
     ]
     with _lock:
-        out += [f'error_door_events_total{{outcome="{k}"}} {v}' for k, v in _counts.items()]
+        out += [
+            f'error_door_events_total{{outcome="{k}"}} {v}' for k, v in _counts.items()
+        ]
     return "\n".join(out) + "\n"
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "error-door"
 
-    def log_message(self, fmt: str, *args) -> None:  # the default writes client addresses to stderr
+    def log_message(
+        self, fmt: str, *args
+    ) -> None:  # the default writes client addresses to stderr
         log.debug(fmt, *args)
 
-    def reply(self, status: int, text: str, kind: str = "text/plain; charset=utf-8") -> None:
+    def reply(
+        self, status: int, text: str, kind: str = "text/plain; charset=utf-8"
+    ) -> None:
         data = text.encode()
         self.send_response(status)
         self.send_header("Content-Type", kind)
@@ -295,13 +328,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    )
     stop = threading.Event()
     threading.Thread(target=sender_loop, args=(stop,), daemon=True).start()
     dsn = os.environ.get("ERRORS_CANARY_DSN", "")
     if dsn:
         hour = int(os.environ.get("ERRORS_CANARY_HOUR", "6"))
-        threading.Thread(target=canary_loop, args=(stop, dsn, hour), daemon=True).start()
+        threading.Thread(
+            target=canary_loop, args=(stop, dsn, hour), daemon=True
+        ).start()
     port = int(os.environ.get("ERRORS_DOOR_PORT", "8100"))
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 
