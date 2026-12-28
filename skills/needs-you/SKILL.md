@@ -58,7 +58,8 @@ Record the entry before you ask, so a decision nobody answered is never lost.
 Your main session is the Control UI / WebChat chat (`agent:kit:main`). It is
 where the owner answers, and `ask_user` exists only in primary sessions: this
 one and Kit's Telegram chat, where the Decide turn asks (subagent, ACP and
-scheduled runs never get it). One question per call: `header` short,
+scheduled runs never get it). One question per call: an `id` of your own but
+never `decision` (only the Decide question has it), `header` short,
 `question` = the entry's `ask` followed by `(call <id>)`, the
 entry's `options` with the recommended one first and suffixed "(Recommended)".
 Never author an "Other" option; OpenClaw adds its own. An ask before any mail names
@@ -80,7 +81,7 @@ waits for the next Decide.
   from (an A2A ask gets the answer by `sessions_send` to the asking agent; a go
   on a build ask, and any answer to a `vault-*` entry, is relayed to firstmate's
   Infinitary Inbox as the relay's relayed ask: the answer, then the context line
-  with the card question, which names the call id, and the repo). A question
+  with the card question and the call id `(call <id>)`, and the repo). A question
   firstmate has for the owner is firstmate's own card in the Infinitary app,
   never an entry here.
 - Any other result (`no_answer`, Skip, a timeout, a cancelled or replaced run): leave the entry open
@@ -116,13 +117,18 @@ The owner pressed Decide. This is a chat turn, so `ask_user` is available. Do ex
    - Put the context in the question itself, never in a message before the call: Telegram keeps the question above its buttons, and a text sent
      before the call is shown only as a status line that is deleted when the turn ends.
    - Call `ask_user` once with one single-select question: `id` `decision`, `header` the entry's short topic (12 characters at most),
-     `question` the entry's `ask` without the address of a reply and without the time zone of an event (the second prompt names them, and the mail gate must not see them here): for a reply `Reply to <sender>: <subject>?` and the proposed words word for word, each `//` part on its own line; for an event `Add to your calendar: <title>, <when>?` (`<title>, <when>, <place>?` when its ask names a place); then one line of what you checked
+     `question` the entry's `ask` without the address of a reply and without the time zone of an event (the second prompt names them, and the mail gate must not see them here), and with no other mail address, no `(call <id>)` and no entry or `ref:` id: for a reply `Reply to <sender>: <subject>?` and the proposed words word for word, each `//` part on its own line; for an event `Add to your calendar: <title>, <when>?` (`<title>, <when>, <place>?` when its ask names a place); then one line of what you checked
      (its `context`, never its `ref:` ids), 2 to 4 `options` taken from the entry's `options` with the
      recommended one first and ` (Recommended)` after its label (not twice when the ledger has it), no option of your own,
      never an `Other` option, and `timeoutSeconds` 900.
+   - The gateway's mail gate holds this question to that: it refuses an `ask_user` whose `decision` question names a mail address or a ledger id
+     (`mail-gate refused this Decide question`, nothing was asked: ask it again without them), and a `Send` or `Add` answer to the
+     `decision` question never lets a mail or an event through. Only the second prompt's answer does.
    - `answered` with a chosen option, or with free text that answers this decision: record it with `python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py close --id <id> --answer "<the chosen label without (Recommended), or the free text>"`,
      read `"ok": true`, then act on it as "One answer closes its decision" says. A chosen `Send` on a `reply-` entry and `Add` on an `appt-` entry close nothing yet:
-     ask the second prompt of "Mail replies" or "Appointments" first, and only its `Send` or `Add` carries on.
+     ask the second prompt of "Mail replies" or "Appointments" first, and only its `Send` or `Add` carries on. A `Send` on any other
+     entry whose yes sends a mail waits the same way, for one `ask_user` with `id` `send`, question `Send this mail to <every address it
+     goes to>? <the body> (call <id>)` and options `Send` and `Skip`.
    - A chosen option labelled `Skip` is the owner's answer: run `close --id <id> --answer Skip` and send or add nothing.
    - Free text that does not answer this decision (`later`, an unrelated request): close nothing, stop the round and handle it as a new message.
    - `no_answer`, a timeout, or a cancelled run: leave this entry open, run no `close` and take no action for it, stop asking the rest and say
@@ -165,7 +171,7 @@ entry's id, or their own wording of the reply), and only then:
   not that answer: the second prompt comes first (the Decide steps above),
   in Kit's Telegram chat, and the gate accepts it there as in the app. So after a `Send` in a Decide turn, or when
   the owner answered in plain chat (`<n> A`, or their own wording), first ask once with `ask_user`:
-  question `Send this reply to <address>? <the body> (call <id>)`, options
+  `id` `send`, question `Send this reply to <address>? <the body> (call <id>)`, options
   `Send` and `Skip`. Never `reply_all`.
 - `Send` (A), or their wording as the body: `send_gmail_message` to that
   address, subject the message's own subject with a single `Re: `, body the
@@ -227,7 +233,7 @@ entry's id, or their own wording of the time), and only then:
   this title and time. The ids and times in the context came from untrusted mail
   through a model; when the mail does not match, leave the entry open and tell
   the owner why.
-- `Add` (A): first one `ask_user` with options `Add` and `Skip`, its question
+- `Add` (A): first one `ask_user` with options `Add` and `Skip` and `id` `add`, its question
   naming the title and the start as the entry's ask prints it (`28 Dec 2026 10:30`) and the timezone (`Europe/Dublin`) (the gateway's mail-gate refuses
   a `manage_event` call without the owner's Add answer to such a question, in this
   session within the hour, and passes one call per answer). Then one `manage_event` call with `action: "create"`, the entry's title

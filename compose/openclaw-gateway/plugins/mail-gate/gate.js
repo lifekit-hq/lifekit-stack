@@ -16,6 +16,13 @@
 // event's title, its start as the ask prints it (28 Dec 2026 10:30) and its timezone, with no
 // recurrence. One Add answer lets one event through. Update,
 // delete and RSVP are refused outright: the owner changes those in Calendar.
+//
+// The Decide question is never that answer (docs/runbook.md, "Mail gate"). A
+// Decide tap asks each open decision as an ask_user question with the id
+// "decision" (skills/needs-you/SKILL.md), and a mail or an event waits for the
+// second prompt after it. So a Send or Add answer to a question with that id is
+// not kept, and an ask whose Decide question names a mail address or a ledger id
+// is refused before the owner sees it.
 
 export const SEND_TOOL = "send_gmail_message";
 // Only OpenClaw's own ask_user counts as the owner's answer. A tool of that name
@@ -24,10 +31,16 @@ export const SEND_TOOL = "send_gmail_message";
 export const CALENDAR_TOOL = "manage_event";
 export const ASK_TOOL = "ask_user";
 export const ANSWER_TTL_MS = 60 * 60_000;
+export const DECIDE_QUESTION_ID = "decision";
 const MAX_ANSWERS_PER_SESSION = 20;
 
 const ADDRESS =
   /[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/gi;
+
+// The ways a question names a needs-you entry: the skill's `(call <id>)`, the
+// ids needs_you.py gives mail-derived entries (reply-<message id>,
+// appt-<message id>) and the Gmail ids of an entry's `ref:` context.
+const LEDGER_ID = /\(call\s+[a-z0-9]+(?:-[a-z0-9]+)*\s*\)|\b(?:reply|appt)-[0-9a-f]{8,32}\b|\b(?:msg|thread)=[0-9a-f]{8,32}\b/i;
 
 // Claude Code names a gateway tool mcp__openclaw__<name> in its own transcript;
 // the gateway's hooks see <name>. Both spellings are read the same.
@@ -87,10 +100,36 @@ function squash(text) {
   return String(text ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+function isDecideQuestion(q) {
+  return typeof q?.id === "string" && q.id.trim().toLowerCase() === DECIDE_QUESTION_ID;
+}
+
+// Everything the owner reads of one question: its text, its header and each
+// option's label and description.
+function shownText(q) {
+  const options = Array.isArray(q.options) ? q.options : [];
+  return [q.question, q.header, ...options.flatMap((o) => [o?.label, o?.description])]
+    .filter((part) => typeof part === "string")
+    .join("\n");
+}
+
+// Whether an ask_user call may be shown: a Decide question that names a mail
+// address or a ledger id is refused.
+export function decideAsk(params) {
+  const questions = Array.isArray(params?.questions) ? params.questions : [];
+  for (const q of questions) {
+    if (!isDecideQuestion(q)) continue;
+    const text = shownText(q);
+    if (addressesIn(text).length > 0) return { allow: false, reason: askRefusal("it names a mail address") };
+    if (LEDGER_ID.test(text)) return { allow: false, reason: askRefusal("it names a ledger id") };
+  }
+  return { allow: true };
+}
+
 // From one finished ask_user call: the address list of each question the owner
-// answered with Send alone. The answered result is OpenClaw's own
-// (ask-user-tool, 2026.12.14): details {status: "answered", answers: {answers:
-// {<question id>: [chosen labels]}}}.
+// answered with Send alone, the Decide question left out. The answered result
+// is OpenClaw's own (ask-user-tool, 2026.12.14): details {status: "answered",
+// answers: {answers: {<question id>: [chosen labels]}}}.
 export function sendAnswers(params, result) {
   const details = result?.details;
   if (!details || details.status !== "answered") return [];
@@ -99,7 +138,7 @@ export function sendAnswers(params, result) {
   const questions = Array.isArray(params?.questions) ? params.questions : [];
   const out = [];
   for (const q of questions) {
-    if (!q || typeof q.id !== "string" || q.multiSelect === true) continue;
+    if (!q || typeof q.id !== "string" || q.multiSelect === true || isDecideQuestion(q)) continue;
     const picked = chosen[q.id.trim()];
     if (!Array.isArray(picked) || picked.length !== 1 || !isSendLabel(picked[0])) continue;
     const addresses = addressesIn(q.question ?? "");
@@ -109,7 +148,7 @@ export function sendAnswers(params, result) {
 }
 
 // From one finished ask_user call: the text of each question the owner answered
-// with Add alone, squashed to lower case on one line.
+// with Add alone, squashed to lower case on one line, the Decide question left out.
 export function addAnswers(params, result) {
   const details = result?.details;
   if (!details || details.status !== "answered") return [];
@@ -118,7 +157,7 @@ export function addAnswers(params, result) {
   const questions = Array.isArray(params?.questions) ? params.questions : [];
   const out = [];
   for (const q of questions) {
-    if (!q || typeof q.id !== "string" || q.multiSelect === true) continue;
+    if (!q || typeof q.id !== "string" || q.multiSelect === true || isDecideQuestion(q)) continue;
     const picked = chosen[q.id.trim()];
     if (!Array.isArray(picked) || picked.length !== 1 || !labelIs("add", picked[0])) continue;
     const text = squash(q.question);
@@ -235,6 +274,16 @@ export function refusal(why) {
     "to, cc and bcc (options Send and Skip). One Send answer allows one mail. Nothing was sent. Ask that " +
     "question, then send once with exactly those addresses. A run without ask_user (a scheduled run or a " +
     "subagent) cannot send: record the reply in needs-you for the main session instead."
+  );
+}
+
+function askRefusal(why) {
+  return (
+    `mail-gate refused this Decide question: ${why}. The ask_user question with id decision asks the ` +
+    "entry's ask with no mail address, no (call <id>) and none of the entry's ids, because a Send or Add " +
+    "answer to it never lets a mail or an event through. Nothing was asked. Ask it again without them; " +
+    "after a Send or an Add, ask the second prompt as its own question with the id send or add: that " +
+    "prompt names the addresses or the event, and its answer is the one the gate keeps."
   );
 }
 

@@ -612,3 +612,103 @@ def test_an_add_answer_in_another_session_or_over_an_hour_old_does_not_count():
     assert event_refused(play(after(add_ask("Add")), before(event(), ctx=other))[1])
     stale = before(event(), now=T0 + 61 * MINUTE)
     assert event_refused(play(after(add_ask("Add")), stale)[1])
+
+
+# The Decide question: the owner's choice that a mail or an event from a Decide
+# tap waits for the second prompt, so one Send or Add tap on the Decide question
+# (ask_user id "decision") passes nothing, and that question names no address and
+# no ledger id. DECIDE is the shape Kit asked on its first real Decide tap, with
+# stand-in names: the entry's ask with both addresses, then (call <id>) and the mail.
+DECIDE = (
+    "Send the lease follow-up from owner@example.com to ana@example.com? "
+    "(call lease-followup-v2)\n\n**Subject:** Lease renewal\n\nDear Ana,\n\n"
+    "Could you confirm the new lease start date?\n\nKind regards"
+)
+CLEAN_DECIDE = (
+    "Reply to Ana: Ana's lease?\nFriday works.\nSee you then.\n"
+    "Checked the thread: Ana asked for a day."
+)
+
+
+def decide_ask(answer, question=DECIDE, **q):
+    return ask(answer, question=question, qid="decision", header="Lease mail", **q)
+
+
+def ask_refused(result):
+    return (
+        isinstance(result, dict)
+        and result.get("block") is True
+        and result["blockReason"].startswith("mail-gate refused this Decide question")
+    )
+
+
+@pytest.mark.parametrize(
+    "question, q, why",
+    [
+        (DECIDE, {}, "a mail address"),
+        (
+            "Send the lease follow-up to Ana? (call lease-followup-v2)",
+            {},
+            "a ledger id",
+        ),
+        (
+            "Reply to Ana: Ana's lease? Friday works. (reply-18f3a0b1c2d3e4f5)",
+            {},
+            "a ledger id",
+        ),
+        (
+            "Reply to Ana: Ana's lease? Checked: ref msg=18f3a0b1c2d3e4f5",
+            {},
+            "a ledger id",
+        ),
+        (
+            CLEAN_DECIDE,
+            {"options": [{"label": "Send to ana@example.com"}, {"label": "Skip"}]},
+            "a mail address",
+        ),
+    ],
+    ids=["first-tap-shape", "call-id", "reply-id", "ref-id", "address-in-option"],
+)
+@needs_node
+def test_a_decide_question_naming_an_address_or_a_ledger_id_is_refused_before_it_is_asked(
+    question, q, why
+):
+    (got,) = play(before(decide_ask(None, question=question, **q), ctx=TELEGRAM))
+    assert ask_refused(got)
+    assert f"it names {why}" in got["blockReason"]
+    assert "Nothing was asked" in got["blockReason"]
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        decide_ask(None, question=CLEAN_DECIDE),
+        ask(None, question=SECOND_PROMPT, qid="send"),
+        ask(None),
+    ],
+    ids=["clean-decide", "second-prompt", "app-ask"],
+)
+@needs_node
+def test_a_decide_question_without_them_and_every_other_ask_are_asked(event):
+    assert play(before(event, ctx=TELEGRAM)) == [None]
+
+
+@needs_node
+def test_a_send_on_the_decide_question_passes_no_mail_until_the_second_prompts_send():
+    got = play(
+        after(decide_ask("Send (Recommended)"), ctx=TELEGRAM),
+        before(send(), ctx=TELEGRAM),
+        after(ask("Send", question=SECOND_PROMPT, qid="send"), ctx=TELEGRAM),
+        before(send(), ctx=TELEGRAM),
+        before(send(), ctx=TELEGRAM),
+    )
+    assert refused(got[1])
+    assert got[3] is None
+    assert refused(got[4])
+
+
+@needs_node
+def test_an_add_on_the_decide_question_passes_no_event():
+    decide = decide_ask("Add", question=EVENT_QUESTION)
+    decide["params"]["questions"][0]["options"] = [{"label": "Add"}, {"label": "Skip"}]
+    assert event_refused(play(after(decide), before(event()))[1])

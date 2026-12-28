@@ -3540,6 +3540,14 @@ holds `manage_event` at all ("Calendar writer deny").
   where Claude Code reaches the gateway's tools and the connectors through the gateway's MCP
   loopback. Only OpenClaw's own `ask_user` counts; a tool of that name on an MCP server
   (`<server>__ask_user`) does not.
+- **The Decide question:** a Send or Add answer to the `ask_user` question with the id `decision` (the
+  Decide question, `skills/needs-you/SKILL.md`) is never kept, so one tap on it lets nothing through.
+  `before_tool_call` also refuses an `ask_user` call whose `decision` question names a mail address or a
+  ledger id (`(call <id>)`, a `reply-` or `appt-` id, a `ref:` msg or thread id) in its text, header or
+  options: the owner never sees it, and Kit reads `mail-gate refused this Decide question: ...` and asks
+  again without them. A fault in that check lets the question through, because its answer is never kept.
+  The check keys on the id: a Decide question asked under another id is not refused, and its Send counts
+  as any ask's does.
 - **Always refused:** `reply_all` (the connector then takes the recipients from the thread,
   where the gate cannot see them); a recipient field with no address or one the gate cannot read
   whole; a call with no session; any send in a run that has no `ask_user` (a scheduled run, a
@@ -3553,7 +3561,7 @@ holds `manage_event` at all ("Calendar writer deny").
   second prompt is answered Send. An answer in the app does not cover the Telegram session and the other way
   round (`scripts/tests/test_mail_gate.py`).
 - **The asks it matches:** `needs_you.py reply` writes the address into a reply entry's ask
-  (`Reply to <sender> <address> — ...`). The second prompt (`Send this reply to <address>?`) names that address from the entry; the Decide question leaves it out on purpose, so a Send there does not pass the gate. An answer the
+  (`Reply to <sender> <address> — ...`). The second prompt (`Send this reply to <address>?`, id `send`) names that address from the entry; the Decide question leaves it out, and the gate refuses one that names it. An answer the
   owner types in chat instead (`1 A`, their own wording) gets one `ask_user` with `Send` and
   `Skip` before the send (`skills/needs-you/SKILL.md`, "Mail replies").
 - **Install:** the deploy. The configure phase runs `scripts/ensure-mail-gate.sh`, which copies
@@ -3565,7 +3573,8 @@ holds `manage_event` at all ("Calendar writer deny").
 - **Verify:** `scripts/ensure-mail-gate.sh --check` prints `enabled and loaded`. Ask Kit, in a
   fresh session, to send a mail to the owner's own address without asking: Kit says the gate
   refused it, `docker logs openclaw-google-workspace-mcp-1 --since 10m | grep send_gmail_message`
-  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`. For the
+  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`. A Decide question
+  that named an address or a ledger id logs `mail-gate: refused a Decide question by agent kit`. For the
   calendar, ask Kit to add an event without asking: the log has `mail-gate: refused a calendar
   write by agent kit`, and `grep create_event` in the connector log shows nothing new.
 - **On each OpenClaw bump:** `--check` proves the plugin loaded, not that its hooks still fire
