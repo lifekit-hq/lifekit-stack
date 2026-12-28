@@ -218,7 +218,9 @@ def test_failure_alert_is_declared_to_the_owner_chat(tmp_path):
     assert cmd[cmd.index("--failure-alert-after") + 1] == "1"
     assert cmd[cmd.index("--failure-alert-mode") + 1] == "announce"
     assert cmd[cmd.index("--failure-alert-channel") + 1] == "telegram"
-    assert cmd[cmd.index("--failure-alert-account-id") + 1] == "default"
+    # Ledger's own bot: one sent on Kit's account reaches the owner from Kit and
+    # never lands in Ledger's conversation.
+    assert cmd[cmd.index("--failure-alert-account-id") + 1] == "finance"
     assert json.loads(state.read_text())["jobs"][1]["failureAlert"]["to"] == "4242"
 
 
@@ -232,6 +234,19 @@ def test_a_missing_failure_alert_alone_is_re_applied(tmp_path):
     assert res.returncode == 0, res.stderr
     _, second = edits(tmp_path)
     assert "--failure-alert" in second
+    assert "--message" not in second and "--trigger-script" not in second
+
+
+def test_an_alert_on_kits_account_alone_is_re_applied(tmp_path):
+    run(tmp_path, "stale")  # converge everything
+    state = tmp_path / "state.json"
+    data = json.loads(state.read_text())
+    data["jobs"][1]["failureAlert"]["accountId"] = "default"
+    state.write_text(json.dumps(data))
+    res, _ = run(tmp_path, "stale")
+    assert res.returncode == 0, res.stderr
+    _, second = edits(tmp_path)
+    assert second[second.index("--failure-alert-account-id") + 1] == "finance"
     assert "--message" not in second and "--trigger-script" not in second
 
 

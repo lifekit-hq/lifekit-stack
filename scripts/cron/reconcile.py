@@ -22,9 +22,10 @@ ENV_FILE), session keys and scratch text are never printed.
 
 Environment: ENV_FILE (default OpenClaw's, /srv/lifekit-secrets/env/openclaw.env),
 OPENCLAW_CONFIG_DIR (the gateway state dir on the host, default
-/srv/openclaw/config), DOCKER (the docker binary), CRON_MANIFEST (another
-manifest, for tests), AGENTS_MANIFEST (the agents manifest whose exec grants
-it reads, for tests), CRON_MODEL_PATCH (as in scripts/lib/cron-model.sh).
+/srv/openclaw/config, whose openclaw.json bindings the own_account rule reads),
+DOCKER (the docker binary), CRON_MANIFEST (another manifest, for tests),
+AGENTS_MANIFEST (the agents manifest whose exec grants it reads, for tests),
+CRON_MODEL_PATCH (as in scripts/lib/cron-model.sh).
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from block_edit import cut_block, wanted_tools
 from changed_rows import changed_rows
 from model_rule import model_finding
 from prompt_rules import prompt_findings
+from route_rules import route_findings, routes
 from scratch import Unreadable, pick_json, read_scratch, scratch_drift
 from trigger_tools import trigger_exec_refusal, trigger_tool_gaps
 
@@ -254,6 +256,17 @@ def owner_chat() -> str:
             f"no owner chat id: LIFEKIT_TELEGRAM_CHAT is not set in {env}"
         )
     return m.group(1)
+
+
+def live_routes() -> dict:
+    """The gateway's channel bindings (openclaw.json), for the own_account rule."""
+    state = Path(os.environ.get("OPENCLAW_CONFIG_DIR") or "/srv/openclaw/config")
+    try:
+        return routes(json.loads((state / "openclaw.json").read_text()))
+    except (OSError, ValueError, AttributeError) as e:
+        raise Unavailable(
+            f"no channel bindings: cannot read {state}/openclaw.json: {e}"
+        ) from e
 
 
 # --- comparing one row ------------------------------------------------------
@@ -560,29 +573,14 @@ def rule_findings(
     channels = rules.get("delivery_channels")
     retired = rules.get("retired_names") or []
     agents = rules.get("cron_model_agents") or []
+    live = live_routes() if rules.get("own_account") else None
     for row in rows:
         name = row.get("name") or row.get("id")
-        enabled = row.get("enabled") is not False
-        if channels:
-            d = row.get("delivery") or {}
-            fa = row.get("failureAlert")
-            used = []
-            if d.get("mode") == "announce":
-                used.append(("delivery", d.get("channel") or "last"))
-            if isinstance(fa, dict) and fa.get("mode", "announce") == "announce":
-                fallback = d.get("channel") if d.get("mode") == "announce" else None
-                used.append(("failure alert", fa.get("channel") or fallback or "last"))
-            for what, ch in used:
-                if ch not in channels:
-                    detail = f"{what} channel {ch!r} is not supported (want one of {', '.join(channels)})"
-                    out.append(
-                        (
-                            name,
-                            "drift" if enabled else "note",
-                            detail + ("" if enabled else "; the row is disabled"),
-                            row,
-                        )
-                    )
+        agent = (
+            row.get("agentId") or row.get("agent") or (agents[0] if agents else None)
+        )
+        for state, detail in route_findings(row, agent, channels, live):
+            out.append((name, state, detail, row))
         payload = row.get("payload") or {}
         run = "\n".join(
             str(x) for x in [payload.get("message") or "", *(payload.get("argv") or [])]
@@ -594,9 +592,6 @@ def rule_findings(
         if named:
             detail = f"names retired {', '.join(named)} (rule retired_names)"
             out.append((name, "drift", detail, row))
-        agent = (
-            row.get("agentId") or row.get("agent") or (agents[0] if agents else None)
-        )
         if payload.get("kind") == "agentTurn":
             for detail in prompt_findings(payload.get("message") or "", agent, rules):
                 out.append((name, "drift", detail, row))

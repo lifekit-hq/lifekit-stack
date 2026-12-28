@@ -32,6 +32,9 @@
 #
 # It also converges the row's failure alert (`--failure-alert ...` to the owner
 # chat), so a gate fault (which throws) reaches Telegram instead of going quiet.
+# The alert goes out on Ledger's own account `finance`, the one its pulse
+# announces on: from Kit's `default` it reached the owner in Kit's chat and the
+# gateway kept no transcript of it (scripts/cron/route_rules.py, rule own_account).
 #
 # Env overrides:
 #   OPENCLAW_CONFIG_DIR  host path of the gateway state dir (default: /srv/openclaw/config, as in compose)
@@ -74,6 +77,7 @@ if [ -z "$ALERT_CHAT" ] && [ -r "$ENV_FILE" ]; then
     "$ENV_FILE" | head -1)"
 fi
 [ -n "$ALERT_CHAT" ] || cron_check_fail "no owner chat id for the failure alert: set FINANCE_PULSE_ALERT_CHAT or LIFEKIT_TELEGRAM_CHAT in $ENV_FILE"
+ALERT_ACCOUNT=finance
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 checklist="${repo_root}/scripts/finance-pulse.md"
@@ -157,12 +161,14 @@ for job in json.load(sys.stdin)["jobs"]:
         print(((job.get("trigger") or {}).get("script") or "").strip(), end="")
         break' "$JOB_NAME")"
 wanted_gate="$(cat "$gate_src/gate.js")"
-current_alert_to="$(printf '%s' "$jobs" | python3 -c '
+current_alert="$(printf '%s' "$jobs" | python3 -c '
 import json, sys
 for job in json.load(sys.stdin)["jobs"]:
     if job.get("name") == sys.argv[1]:
-        print(str((job.get("failureAlert") or {}).get("to") or ""), end="")
+        alert = job.get("failureAlert") or {}
+        print(str(alert.get("to") or "") + " " + str(alert.get("accountId") or ""), end="")
         break' "$JOB_NAME")"
+wanted_alert="$ALERT_CHAT $ALERT_ACCOUNT"
 
 if [ "$CRON_CHECK" = 0 ]; then
   install -D -m 0644 "$gate_src/gate.js" "$gate_dest/gate.js"
@@ -174,9 +180,9 @@ edit_args=()
 [ "$current" = "$wanted" ] || edit_args+=(--message "$wanted")
 [ "$current_timeout" = "$TIMEOUT_SECONDS" ] || edit_args+=(--timeout-seconds "$TIMEOUT_SECONDS")
 [ "$current_model" = "$MODEL" ] || edit_args+=(--model "$MODEL")
-[ "$current_alert_to" = "$ALERT_CHAT" ] || edit_args+=(--failure-alert --failure-alert-after 1
+[ "$current_alert" = "$wanted_alert" ] || edit_args+=(--failure-alert --failure-alert-after 1
   --failure-alert-mode announce --failure-alert-channel telegram
-  --failure-alert-account-id default --failure-alert-to "$ALERT_CHAT")
+  --failure-alert-account-id "$ALERT_ACCOUNT" --failure-alert-to "$ALERT_CHAT")
 
 # --check: every field this script owns must already be the declared value.
 # (Whether the row is enabled is the operator's: a disabled pulse is a note above.)
@@ -187,7 +193,7 @@ if [ "$CRON_CHECK" = 1 ]; then
     [ "$current" = "$wanted" ] || drift+=" payload.message"
     [ "$current_timeout" = "$TIMEOUT_SECONDS" ] || drift+=" payload.timeoutSeconds"
     [ "$current_model" = "$MODEL" ] || drift+=" payload.model"
-    [ "$current_alert_to" = "$ALERT_CHAT" ] || drift+=" failureAlert"
+    [ "$current_alert" = "$wanted_alert" ] || drift+=" failureAlert"
     echo "drift: cron '$JOB_NAME' ($job_id) differs from $(basename "$0") in:$drift" >&2
     exit 1
   }
@@ -206,7 +212,7 @@ docker exec "$GATEWAY" openclaw cron edit "$job_id" "${edit_args[@]}" >/dev/null
 [ "$current_timeout" = "$TIMEOUT_SECONDS" ] || echo "payload.timeoutSeconds of '$JOB_NAME' ($job_id) set to $TIMEOUT_SECONDS (was ${current_timeout:-unset})"
 [ "$current_model" = "$MODEL" ] || echo "payload.model of '$JOB_NAME' ($job_id) set to $MODEL (was ${current_model:-unset})"
 [ "$current_gate" = "$wanted_gate" ] || echo "trigger script of '$JOB_NAME' ($job_id) set to $gate_script"
-[ "$current_alert_to" = "$ALERT_CHAT" ] || echo "failure alert of '$JOB_NAME' ($job_id) set to announce on telegram"
+[ "$current_alert" = "$wanted_alert" ] || echo "failure alert of '$JOB_NAME' ($job_id) set to announce on telegram:$ALERT_ACCOUNT"
 echo "verify: docker exec $GATEWAY openclaw cron show $job_id"
 echo "        docker exec $GATEWAY openclaw cron run $job_id --expect-final --json   # trigger a run"
 

@@ -71,6 +71,8 @@
 #                      scripts or CLIs, on a disabled row too
 #   message_target     every message tool send or edit a model-turn prompt asks
 #                      for names a target
+#   own_account        a row whose agent has a bot of its own sends its announce
+#                      and its failure alert from it (scripts/cron/route_rules.py)
 #
 # Skills (stage 2) are scripts/skills/manifest.yaml; agents (stage 3) follow in
 # their own issue.
@@ -95,6 +97,12 @@ rules:
   # target is drift, enabled or not: a cron run's message tool refuses the call
   # (scripts/cron/prompt_rules.py).
   message_target: true
+  # A row whose agent has a Telegram bot of its own (a binding naming its account
+  # in the gateway's openclaw.json) announces and alerts from that bot: from
+  # another agent's bot the message lands in that agent's chat and the gateway
+  # keeps no transcript of it (scripts/cron/route_rules.py). An enabled row that
+  # does not is drift, a disabled one a note.
+  own_account: true
 
 jobs:
   - name: ai-brief
@@ -196,7 +204,7 @@ jobs:
       light_context: true
       timeout_seconds: 300
     delivery: {channel: telegram, account: reading, to: owner}
-    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: reading, to: owner}
 
   # A command payload: a row still on a model turn is removed and re-added.
   - name: leetcode-daily
@@ -221,7 +229,7 @@ jobs:
       no_output_timeout_seconds: 30
       output_max_bytes: 1000
     delivery: {channel: telegram, account: reading, to: owner}
-    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: reading, to: owner}
 
   # Runs as the reader agent (docs/runbook.md, "Reader agent"); deploy's
   # ensure-doc-door.sh installs the gate and sets the same row; the skill is
@@ -434,7 +442,7 @@ jobs:
       install:
         - {source: scripts/finance-pulse-gate/gate.js, path: gates/ledger-pulse/gate.js}
         - {source: scripts/finance-pulse-gate/pulse_gate.py, path: gates/ledger-pulse/pulse_gate.py, mode: "0755"}
-    failure_alert: {after: 1, channel: telegram, account: default, to: owner}
+    failure_alert: {after: 1, channel: telegram, account: finance, to: owner}
 
   # The owner's prompt: the repo owns one marked block (the weekly solved count,
   # read from learnclaw) and the exec tool it needs, nothing else.
