@@ -207,6 +207,11 @@ check both import:
   with no target (rule `message_target`).
 - A cron run that sends with the message tool to its own target has delivered, so OpenClaw skips the
   fallback announce.
+- The gateway keeps the cap on the way out. A run checks its draft with `card.py check`, an exec call, which
+  never runs when the run's exec is denied: on 27 Dec the Sunday review sent an 11-line fault report. So the
+  `intake-door` plugin folds every Kit message on Telegram past its ninth visible line into one closed
+  `<details><summary>More</summary>` section, as cardshape counts lines. The first lines go out as written
+  and nothing is lost (`docs/runbook.md`, "Kit's line cap at the gateway").
 
 `skills/kit-cards/card.py` builds the digest message, checks any message's shape and writes the morning brief's
 filtered facts. The unrouted check files each Kit session of a day that
@@ -241,19 +246,22 @@ that filters the facts. There are no done or snooze buttons and no redraw.
   review's Shopping list, Journal and Experiments, the check-in's Past weeks). The owner opens and closes it in
   the app; nothing reaches Kit.
 - Before its final reply a run checks the draft with `card.py check --text '<message>'` (line breaks written
-  `\n`), which prints each fault and exits 1, and shortens the draft until it prints nothing.
+  `\n`), which prints each fault and exits 1, and shortens the draft until it prints nothing. A message that
+  still runs past the cap is folded by the gateway (Agent cards, above).
 - A source that failed is left out of the message and filed once with `card.py intake` and the `file_intake`
   tool, never sent to the owner.
 - The evening journal has no Skip tonight: not replying skips.
 - Some Desktop, Web, Android and third-party Telegram clients may draw a rich message as unsupported
   (OpenClaw's `channels/telegram/rich-messages.md`). If the owner sees that, set the key back to `false` by
-  pull request; the deploy applies it with no restart.
+  pull request; the deploy applies it with no restart. With the key off the gateway folds nothing, since a
+  `<details>` tag would reach the owner as text, and a message past the cap goes out as written.
 
 ## Kit chat replies
 
 A free-form chat reply follows the card's rule, as every Kit message does: the answer comes first, at most 10
 lines (`cardshape.MAX_LINES`), what is empty left out, never working notes. Method, sources and caveats wait
-until the owner asks ("detail", "why"), and the detail also comes in at most 10 lines. Kit reads the rule in
+until the owner asks ("detail", "why"), and the detail also comes in at most 10 lines. A reply that runs past
+the cap anyway is folded by the gateway like every Kit message (Agent cards). Kit reads the rule in
 its `SOUL.md` "Answer shape" section, whose budget line the shared `reply-shape` block replaces
 (`defaults/agents/shared/reply-shape.md`, `docs/runbook.md` "Kit's chat replies keep the card shape").
 
@@ -272,7 +280,10 @@ Bot API and model):
 The unrouted check counts what reached the owner: the final text of each turn once (the gateway stores a
 Claude CLI turn as one record per text segment, with the turn's run id), nothing of a turn that failed, the
 gateway's own delivery record in place of the turn's final, and one copy of an answer that two sessions hold
-(the main session's record and its Telegram mirror), filed under the later session.
+(the main session's record and its Telegram mirror), filed under the later session. A scheduled turn counts
+only by the copy the owner's chat keeps of its announce or its message tool's sends, never by its own texts,
+in its cron session or in the main session where the needs-you digest runs: on 27 Dec the evening digest's last
+text, "Running the digest workflow.", was never sent, because the message tool had sent the list.
 
 ## Needs-you digest and the Decide turn
 

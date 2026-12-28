@@ -18,6 +18,8 @@ import cardshape  # noqa: E402
 
 SMOKE_SESSION_RE = re.compile(r":explicit:deploy-smoke-")
 CRON_SESSION_RE = re.compile(r":cron:")
+# A scheduled turn's prompt as the gateway stores it: "[cron:<job id> <name>] ...".
+CRON_PROMPT_RE = re.compile(r"^\[cron:[^\]\s]+[\s\]]")
 # A button tap reaches the agent as an owner message; it is not an ask.
 TAP_RE = re.compile(r"^\s*callback_data:")
 
@@ -36,23 +38,19 @@ def _text(m: dict[str, Any]) -> str:
     return str(m.get("text") or "").strip()
 
 
-def _rewritten(m: dict[str, Any], kept: list[dict[str, Any]]) -> bool:
-    """A scheduled run's final reply the gateway shortened on its way out: the
-    intake-door plugin drops its leading working notes, so the owner's chat keeps
-    a later copy that the stored reply ends with, and that copy is what was
-    delivered."""
-    if not CRON_SESSION_RE.search(str(m.get("session_key") or "")):
-        return False
-    text = _text(m)
-    return any(
-        not n.get("imported")
-        and not CRON_SESSION_RE.search(str(n.get("session_key") or ""))
-        and str(n.get("ts") or "") > str(m.get("ts") or "")
-        and _text(n)
-        and _text(n) != text
-        and text.endswith(_text(n))
-        for n in kept
-    )
+def _scheduled(messages: list[dict[str, Any]]) -> set[int]:
+    """Kit's texts that a scheduled turn wrote: every text of a cron session, and
+    in a pinned session (the needs-you digest runs in Kit's main session) each
+    text from a cron prompt up to the next user message."""
+    out: set[int] = set()
+    in_turn: dict[str, bool] = {}
+    for m in sorted(messages, key=lambda m: str(m.get("ts") or "")):
+        key = str(m.get("session_key") or "")
+        if m.get("role") == "user":
+            in_turn[key] = bool(CRON_PROMPT_RE.match(str(m.get("text") or "")))
+        elif CRON_SESSION_RE.search(key) or in_turn.get(key):
+            out.add(id(m))
+    return out
 
 
 def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -67,15 +65,22 @@ def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     own record of a turn's delivery (no run id) joins the turn's texts and
     stands for its final; the same answer mirrored into a second session (the
     main session's record and its Telegram copy) counts once, under the later
-    session, the thread the owner read. A scheduled run delivers only its last
-    text, which the owner's chat copy stands for when the gateway dropped its
-    leading working notes (_rewritten), and a deploy smoke turn reaches no one."""
+    session, the thread the owner read, and a deploy smoke turn reaches no one.
+    A scheduled turn reaches the owner only through the gateway, its cron
+    announce or its message tool's sends, and the owner's chat keeps a record of
+    each. So only those records count, never the turn's own texts (_scheduled):
+    a message counts as the intake-door plugin changed it on the way out, and a
+    last text the gateway never sent does not count. On 27 Dec the evening digest
+    sent its list with the message tool, so OpenClaw skipped the announce of the
+    turn's last text, "Running the digest workflow."."""
+    scheduled = _scheduled([m for m in messages if m.get("agent") == "kit"])
     kit = sorted(
         (
             m
             for m in messages
             if m.get("agent") == "kit"
             and m.get("role") == "assistant"
+            and id(m) not in scheduled
             and not SMOKE_SESSION_RE.search(str(m.get("session_key") or ""))
             and m.get("stop") != "error"
         ),
@@ -103,18 +108,6 @@ def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     break
         kept.append(m)
     kept = [m for m in kept if id(m) not in dropped]
-    last_cron: dict[str, dict[str, Any]] = {}
-    for m in kept:
-        key = str(m.get("session_key") or "")
-        if CRON_SESSION_RE.search(key):
-            last_cron[key] = m
-    kept = [
-        m
-        for m in kept
-        if not CRON_SESSION_RE.search(str(m.get("session_key") or ""))
-        or last_cron[str(m.get("session_key") or "")] is m
-    ]
-    kept = [m for m in kept if not _rewritten(m, kept)]
     latest_session = {_text(m): str(m.get("session_key") or "") for m in kept}
     return [
         m for m in kept if latest_session[_text(m)] == str(m.get("session_key") or "")

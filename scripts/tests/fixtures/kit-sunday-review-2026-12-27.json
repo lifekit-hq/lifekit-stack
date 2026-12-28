@@ -1,5 +1,5 @@
 {
-  "about": "Kit's scheduled sunday-review of 27 Dec 2026 (OpenClaw 2026.12.14, claude-cli): its exec calls in order, as its transcript holds them, and the lines of its delivered message about exec and the body. The chain's error is the exec-single refusal of that day, cut where the transcript read was cut; each denial is the text OpenClaw 2026.12.14 builds for a cron run on the gateway host with security=allowlist ask=on-miss askFallback=deny. The message's other lines held personal data and are left out, and the cron job and run ids are stand-ins of the same shape.",
+  "about": "Kit's scheduled sunday-review of 27 Dec 2026 (OpenClaw 2026.12.14, claude-cli): its exec calls in order, as its transcript holds them, and the lines of its delivered message about exec and the body. The chain's error is the exec-single refusal of that day, cut where the transcript read was cut; each denial is the text OpenClaw 2026.12.14 builds for a cron run on the gateway host with security=allowlist ask=on-miss askFallback=deny. delivered keeps only those lines. message is the whole message, line by line as delivered with its blank lines; its two deadline lines held personal data and are stand-ins of the same shape, as are the cron job and run ids.",
   "agent": "kit",
   "session_key": "agent:kit:cron:3f9d2b14-2222-4333-8444-955566667777:run:8c6e1a05-3333-4444-8555-966677778888",
   "calls": [
@@ -49,6 +49,23 @@
     "Exec is denied in this unattended run. The allowlist blocked every command except `life-state`, so I couldn't run `card.py`, `gym.py`, `wger.py`, `meal.js`, `mealprep.js` or `lens.py`. Nothing was lost, but it left this card unbuilt:",
     "- **Body:** `life-state week` found 0 check-ins since 20 Dec, so there is no energy, sleep or mood number.",
     "The fault note to the crew also needs exec, so it wasn't sent either.",
+    "To fix it, add `python3`, `node` and `cat` for these workspace scripts to the exec allowlist. Or set `tools.exec.mode=\"full\"` for trusted automation."
+  ],
+  "message": [
+    "**Sunday review (27 Dec): partial. The card was not sent.**",
+    "",
+    "Exec is denied in this unattended run. The allowlist blocked every command except `life-state`, so I couldn't run `card.py`, `gym.py`, `wger.py`, `meal.js`, `mealprep.js` or `lens.py`. Nothing was lost, but it left this card unbuilt:",
+    "",
+    "- **Gym, food, floors, journal, experiments:** not read.",
+    "- **Meal prep:** not planned, so there is no shopping list.",
+    "- **Body:** `life-state week` found 0 check-ins since 20 Dec, so there is no energy, sleep or mood number.",
+    "- **Deadlines due by 3 Jan:**",
+    "  - Card payment, 31 Dec. The minimum is €0.",
+    "  - A paper account auto-closes on 31 Dec unless you log in.",
+    "- **Calendar, 28 Dec to 3 Jan:** no events, so nothing clashes with gym.",
+    "",
+    "The fault note to the crew also needs exec, so it wasn't sent either.",
+    "",
     "To fix it, add `python3`, `node` and `cat` for these workspace scripts to the exec allowlist. Or set `tools.exec.mode=\"full\"` for trusted automation."
   ]
 }

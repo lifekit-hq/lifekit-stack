@@ -71,18 +71,25 @@ def test_the_filing_names_no_words_and_the_shape_rule():
     assert filed["fingerprint"] == item["fingerprint"]
 
 
-def test_a_cron_run_counts_only_its_final_reply():
+def test_a_cron_run_counts_only_what_reached_the_owners_chat():
     key = "agent:kit:cron:4d30fae7:run:1"
+    chat = "agent:kit:telegram:direct:4242"
     notes = [
         msg("kit", "Let me read the deadlines.", key=key, ts="2026-12-26T08:30:01Z"),
         msg("kit", CARD, key=key, ts="2026-12-26T08:31:00Z"),
+        msg("kit", CARD, key=chat, ts="2026-12-26T08:31:02Z"),
     ]
     assert unrouted.shape.shape_items(notes, "2026-12-26") == []
     bad = [
         msg("kit", CARD, key=key, ts="2026-12-26T08:30:01Z"),
         msg("kit", DIGEST, key=key, ts="2026-12-26T08:31:00Z"),
+        msg("kit", DIGEST, key=chat, ts="2026-12-26T08:31:02Z"),
     ]
-    assert len(unrouted.shape.shape_items(bad, "2026-12-26")) == 1
+    (item,) = unrouted.shape.shape_items(bad, "2026-12-26")
+    assert item == unrouted.shape.shape_items([bad[2]], "2026-12-26")[0]
+    # A run whose chat holds no copy sent nothing (it ended NO_REPLY, or its
+    # message tool sent elsewhere), whatever its own texts say.
+    assert unrouted.shape.shape_items(bad[:2], "2026-12-26") == []
 
 
 def test_a_deploy_smoke_turn_reaches_no_one():
@@ -177,3 +184,72 @@ def test_a_scheduled_reply_the_gateway_shortened_counts_as_its_chat_copy():
     unchanged = msg("kit", stored["text"], key=TG, ts="2026-12-17T16:45:12Z")
     (item,) = unrouted.shape.shape_items([stored, unchanged], "2026-12-17")
     assert item["quote"] == "1 message(s): opens with working notes"
+
+
+# Intent: the unrouted check's acceptance for Kit's messages of 27 Dec ("at most
+# 10 lines, the answer first"), counted by what reached the owner. The records
+# have the shape chats.mjs printed for Kit's main session, where the needs-you
+# digest runs, and for its Telegram chat on 26 and 27 Dec; the cron job id is a
+# stand-in of the same shape and the decision line's words are stand-ins.
+PROMPT = "[cron:e637f6ff-1111-4222-8333-944455556666 needs-you-digest] Needs-you digest. Five steps and nothing else."
+LIST = "\n".join(
+    [
+        "Sun 27 Dec · Needs you (1)",
+        "1. Send the revised follow-up to the recruiter",
+        "Mail: 16 new — 0 need you, 3 can wait, 13 noise (ranked by sender first)",
+    ]
+)
+
+
+def prompt(ts):
+    return msg("kit", PROMPT, role="user", ts=ts)
+
+
+def test_a_digest_turns_last_text_the_gateway_never_sent_does_not_count():
+    # 27 Dec, the evening digest: the message tool sent the list to the owner's chat, so
+    # OpenClaw skipped the announce of the turn's last text.
+    day = [
+        prompt("2026-12-27T17:00:09Z"),
+        msg("kit", LIST, key=TG, ts="2026-12-27T17:00:33Z"),
+        segment(
+            "Running the digest workflow.",
+            "run-7",
+            key="agent:kit:main",
+            ts="2026-12-27T17:00:36Z",
+        ),
+    ]
+    assert unrouted.shape.shape_items(day, "2026-12-27") == []
+    # The owner's own words in the same session later are a chat turn again.
+    later = day + [
+        msg("kit", "What is open?", role="user", ts="2026-12-27T19:00:00Z"),
+        segment(
+            "Checking the ledger.",
+            "run-8",
+            key="agent:kit:main",
+            ts="2026-12-27T19:00:05Z",
+        ),
+    ]
+    (item,) = unrouted.shape.shape_items(later, "2026-12-27")
+    assert item["quote"] == "1 message(s): opens with working notes"
+
+
+def test_a_digest_turn_the_gateway_announced_counts_as_its_chat_copy():
+    # 26 Dec, the morning digest: no message-tool send, so the announce sent every text of
+    # the turn joined, its narration first.
+    notes = [
+        "Running step 1: the latest mail-reader run.",
+        "The combined command was denied. I'll run each part on its own.",
+    ]
+    joined = "\n\n".join(notes + [LIST])
+    day = [
+        prompt("2026-12-26T09:00:13Z"),
+        *[
+            segment(t, "run-3", key="agent:kit:main", ts=f"2026-12-26T09:00:5{i}Z")
+            for i, t in enumerate(notes + [LIST])
+        ],
+        msg("kit", joined, key="agent:kit:main", ts="2026-12-26T09:01:03Z"),
+        msg("kit", joined, key=TG, ts="2026-12-26T09:01:04Z"),
+    ]
+    (item,) = unrouted.shape.shape_items(day, "2026-12-26")
+    assert item["quote"] == "1 message(s): opens with working notes"
+    assert item == unrouted.shape.shape_items(day[-1:], "2026-12-26")[0]
