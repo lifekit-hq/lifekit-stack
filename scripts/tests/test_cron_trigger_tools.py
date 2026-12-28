@@ -38,7 +38,7 @@ def test_the_mail_gate_on_the_gmail_only_reader_row_is_a_bad_manifest(tmp_path):
             " which turn.tools" in r.stderr
         ), r.stderr
     assert box.writes() == []
-    assert list(box.state.iterdir()) == []
+    assert box.installed() == []
 
 
 @pytest.mark.parametrize(
@@ -218,7 +218,7 @@ def test_a_trigger_command_its_agents_grants_do_not_cover_is_a_bad_manifest(tmp_
             " grant of agent finance in scripts/agents/manifest.yaml covers"
         ) in r.stderr, r.stderr
     assert box.writes() == []
-    assert list(box.state.iterdir()) == []
+    assert box.installed() == []
 
 
 def test_a_row_whose_trigger_runs_exec_names_its_agent(tmp_path):

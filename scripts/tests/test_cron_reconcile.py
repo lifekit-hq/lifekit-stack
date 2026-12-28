@@ -142,6 +142,11 @@ class Box:
                 out.append(argv)
         return out
 
+    def installed(self) -> list[str]:
+        """What the reconciler wrote into the gateway state dir; the bindings
+        file is the box's own."""
+        return sorted(p.name for p in self.state.iterdir() if p.name != "openclaw.json")
+
     def converged(self) -> None:
         r = self.run("apply")
         assert r.returncode == 0, r.stdout + r.stderr
@@ -171,7 +176,7 @@ def test_missing_rows_are_drift_and_check_writes_nothing(tmp_path):
     assert t["nightly"][0] == "drift" and "not live" in t["nightly"][1]
     assert t["quiet"][0] == "drift"
     assert box.writes() == []
-    assert [p.name for p in box.state.iterdir()] == ["openclaw.json"]
+    assert box.installed() == []
 
 
 def test_apply_converges_and_the_check_then_agrees(tmp_path):
