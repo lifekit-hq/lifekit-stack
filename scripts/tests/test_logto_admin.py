@@ -1016,15 +1016,15 @@ def test_fleet_issue_creates_everything_and_stores_the_secret_only_there(fleet):
     fake = fleet.logto.fake
     app = next(a for a in fake.apps if a["name"] == "fleet-agent")
     assert app["type"] == "MachineToMachine"
+    # basket's Lidl-first change (its docs/decisions.md, 2026-12-27) removed
+    # basket:price-ingest and basket:catalog-read; it accepts catalog-add only.
     assert {s["name"] for s in fake.resource_scopes["res1"]} == {
         "fleet:read",
         "fleet:recategorise",
-        "basket:price-ingest",
-        "basket:catalog-read",
         "basket:catalog-add",
     }
     role = next(r for r in fake.roles if r["name"] == "fleet-agent")
-    assert len(fake.role_scopes[role["id"]]) == 5
+    assert len(fake.role_scopes[role["id"]]) == 3
     assert oct(fleet.store.stat().st_mode & 0o777) == "0o600"
     assert stored(fleet, "FLEET_AGENT_CLIENT_ID") == app["id"]
     assert stored(fleet, "FLEET_AGENT_CLIENT_SECRET") == GATE_SECRET
