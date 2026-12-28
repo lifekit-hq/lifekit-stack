@@ -188,6 +188,7 @@ class Env:
             "STATE_DIR": str(self.stub_state),
             "SCOUT_DATE": date,
             "DOCKER": str(self.stub / "docker"),
+            "SCOUT_SEED_RETRY_WAITS": "0 0",  # the two retries, without the waits
             **extra,
         }
         docker_fail = self.stub_state / "docker-fail"

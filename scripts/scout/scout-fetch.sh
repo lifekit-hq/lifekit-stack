@@ -33,6 +33,8 @@
 #   SCOUT_SHARE_DIR the copy Kit reads    (default /var/lib/lifekit/state/scout-candidates;
 #                   the deploy creates it, scripts/deploy-openclaw.sh)
 #   FEED2EXEC       the feed2exec binary  (default feed2exec)
+#   SCOUT_SEED_RETRY_WAITS  seconds before each new try of a first-sighting fetch
+#                   answered 429 or 5xx (default "10 60"; scout_order.py)
 #   SCOUT_DATE      override the UTC date (tests)
 
 set -uo pipefail
@@ -111,12 +113,22 @@ validate_ini() {  # <ini>
   fi
 }
 
-report_broken() {  # <lens> <reason> - once per breakage, on the transition
-  local lens="$1" reason="$2"
+# The alert goes once per breakage, on the transition. The marker is rewritten
+# on every run the lens stays broken: its reason is this run's and its last line
+# names the day it was first reported and the day it was last tried, so a lens
+# whose failed first catch-up is tried again each run can be told from one left
+# alone. A marker from before that line takes its file's day as the first.
+report_broken() {  # <lens> <reason>
+  local lens="$1" reason="$2" marker="$STATE/broken/$1" since
   ((CATCHUP)) && return
-  [[ -e "$STATE/broken/$lens" ]] && return
+  if [[ -e "$marker" ]]; then
+    since="$(sed -n 's/^reported \([0-9-]*\), .*/\1/p' "$marker")"
+    [[ -n "$since" ]] || since="$(date -u -r "$marker" +%F)"
+    printf '%s\nreported %s, last tried %s\n' "$reason" "$since" "$TODAY" >"$marker"
+    return
+  fi
   if note "scout-broken-$lens-$TODAY" "scout: lens '$lens' skipped, $reason"; then
-    printf '%s\n' "$reason" >"$STATE/broken/$lens"
+    printf '%s\nreported %s, last tried %s\n' "$reason" "$TODAY" "$TODAY" >"$marker"
   fi
 }
 
@@ -160,8 +172,9 @@ for page in "$LENS_DIR"/*.md; do
   else
     # First sighting: catch up the feeds not seen yet at their url, so a new
     # source's back catalogue is recorded as seen, not offered. scout_order.py
-    # fetches each one itself and hands feed2exec a local copy, only when the
-    # answer was a 2xx feed: an error page must not count as caught up.
+    # fetches each one itself, asking again within the run after a 429 or 5xx,
+    # and hands feed2exec a local copy only when the answer was a 2xx feed: an
+    # error page must not count as caught up.
     python3 "$HERE/scout_order.py" seed "$WORK/$lens.ini" "$db" "$WORK/$lens.seed" >"$WORK/$lens.seed.ini" \
       || { report_broken "$lens" "cannot read its feed config or database"; continue; }
     if [[ -s "$WORK/$lens.seed.ini" ]]; then
