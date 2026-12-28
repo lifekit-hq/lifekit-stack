@@ -2843,8 +2843,8 @@ between and including the two marker lines in each `SOUL.md`.
 #### Agent-to-agent envelope and ack
 
 Agent-to-agent messages (`sessions_send`) are a door like any other: one envelope in, one receipt
-back. The rule is the vault build standard "Envelope and receipt at every door" (2026-11-16,
-decision 0016); this repo carries it into the persona of every agent with a door and does not restate it.
+back. The rule is "Envelope and receipt at every door" in `docs/platform-contract.md` ("Queue
+rules"); this repo carries it into the persona of every agent with a door and does not restate it.
 
 - **One source:** `defaults/agents/shared/a2a-envelope.md`, between its `lifekit:a2a-envelope`
   marker lines, spliced into each workspace's `SOUL.md` by the same
@@ -4004,10 +4004,10 @@ and 27 Dec, 22 of the messages Kit delivered on Telegram ran past the cap, from 
 ### Envelope and receipt
 
 Every door that takes work carries one envelope and returns one receipt at once. The text
-is a single build-standards entry in the vault, **"Envelope and receipt at every door"**
-(`memory/system/build-standards.md`, 2026-11-16, decision 0016): the fields, the class
-and state names, the fingerprint per door and the repeat rule are defined there and are not
-restated here. This section is only where this repo enforces it.
+is one section of `docs/platform-contract.md`, **"Envelope and receipt at every door"** (under
+"Queue rules"): the fields, the class and state
+names, the fingerprint per door and the repeat rule are defined there and are not restated
+here. This section is only where this repo enforces it.
 
 | Door | Where | Envelope in | Receipt out | Fingerprint |
 | --- | --- | --- | --- | --- |
@@ -11141,6 +11141,13 @@ the rule, labels, what was done and the verification result:
 | `external-heartbeat-watchdog` | None: it fires by design (`heartbeat.yml.tmpl`) and carries no signal | | Never |
 
 A remedy that is not in the table is not unattended: report up with the diagnosis.
+
+**Failed runs on main.** A failed workflow run on `main` (CI, a deploy, the weekly release or
+the health run) is not a provisioned rule, so no row above covers it. The agent working it reads
+the failed job's log (`gh-axi run view <run id> -R lifekit-hq/lifekit-stack --log-failed`) and
+runs the `fix-a-defect` skill: detect, triage with severity, reproduce, fix the class, verify
+with a quiet run, learn. The fix ships as a pull request, never as a live change on the box. A
+failed deploy of a production service is R3 as the table says.
 
 **MCP-start failures (`openclaw-run-failed`, lifekit-stack#897).** A cron agent turn on the
 `claude-cli` runtime can fail at start-up with `Claude Code started without the
