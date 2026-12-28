@@ -602,15 +602,25 @@ def rule_findings(
         own_model = "model" in ((declared.get(name) or {}).get("turn") or {})
         if agent in agents and payload.get("kind") == "agentTurn" and not own_model:
             if payload.get("model") != ctx["model"]:
-                out.append(
-                    (
-                        name,
-                        "drift",
-                        f"model {payload.get('model')!r}, want {ctx['model']!r} (rule cron_model_agents)",
-                        row,
-                    )
-                )
+                detail = f"model {payload.get('model')!r}, want {ctx['model']!r} (rule cron_model_agents)"
+                if name not in declared and agent_made(row):
+                    # OpenClaw 2026.12.14 drops the requester a conversation granted
+                    # its row on any operator edit of the model, so the row's next run
+                    # may start without the owner's authority: apply never edits it.
+                    detail += f"; {agent} made it in a conversation, so apply leaves it"
+                    if not payload.get("model"):
+                        detail += f" on the model {agent}'s chat picks"
+                    out.append((name, "note", detail, row))
+                else:
+                    out.append((name, "drift", detail, row))
     return out
+
+
+def agent_made(row: dict) -> bool:
+    """The row was made by an agent's automations tool in a conversation: only
+    that call records the owner's session key (`openclaw cron add` records none)."""
+    owner = row.get("owner")
+    return isinstance(owner, dict) and bool(owner.get("sessionKey"))
 
 
 # --- applying ---------------------------------------------------------------
