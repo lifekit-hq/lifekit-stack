@@ -138,7 +138,7 @@ class ContainerSamplesTests(unittest.TestCase):
 
     def test_labels_carry_compose_project_and_service(self):
         samples = exporter.container_samples(
-            inspect_doc("finance-sentry-api", "running", service="api")
+            inspect_doc("finance-sentry-api", "running", service="api", oneoff="False")
         )
         labels = next(
             labels for m, labels, _ in samples if m == "docker_container_running"
@@ -168,7 +168,7 @@ class ContainerSamplesTests(unittest.TestCase):
                 "project": "",
                 "service": "",
                 "image": "ghcr.io/example/app:1",
-                "oneoff": "false",
+                "oneoff": "",
             },
         )
 
@@ -224,7 +224,9 @@ class ContainerSamplesTests(unittest.TestCase):
     def test_oneoff_label_marks_a_compose_run_container(self):
         # Intent: a `docker compose run` of the gateway is not the live
         # service, so the memory budget leaves it out (docs/resource-budget.md).
-        for value, expected in (("True", "true"), ("False", "false"), (None, "false")):
+        # And a container compose did not create reads empty, not "false", so
+        # crew containers do not page as services (the alerts' declared-service filter).
+        for value, expected in (("True", "true"), ("False", "false"), (None, "")):
             samples = exporter.container_samples(
                 inspect_doc("gw", "running", oneoff=value)
             )

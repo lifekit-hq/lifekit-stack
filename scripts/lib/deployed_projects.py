@@ -1,9 +1,10 @@
 """Reader of scripts/lib/deployed-projects.json, the one list of deployed projects.
 
 Every reader goes through here so a project is added in one file: the budget
-rules renderer, the stopped-container alert's test, the disk gauge and the
-crew-limits part. `python3 scripts/lib/deployed_projects.py projects` prints
-the compose project names, one per line, for shell callers.
+rules renderer, the paging container alerts' test, the disk gauge, the
+crew-limits part and the nightly prune's crew container removal.
+`python3 scripts/lib/deployed_projects.py projects` prints the compose project
+names, one per line, for shell callers.
 
 The `deploys` object holds what scripts/deploy-project.sh and its workflows
 need per project; `compose-file <project>` and `files <project>` print them.
@@ -36,6 +37,26 @@ def project_names(projects: list[dict] | None = None) -> list[str]:
 def project_regex(projects: list[dict] | None = None) -> str:
     """The `project=~"..."` alternation, in file order, anchored by PromQL."""
     return "|".join(project_names(projects))
+
+
+def declared_service_selector(projects: list[dict] | None = None) -> str:
+    """The label matchers every paging docker_container_* selector carries.
+
+    A declared service container is one compose created as a service of a
+    listed project: its project is listed and container-exporter's `oneoff`
+    reads "false". A `docker run` of a compose-built image inherits the
+    project and service labels but reads oneoff empty, and a `compose run`
+    reads "true", so crew containers built from a service's image never page.
+    A listed project's on-demand services are left out too.
+    scripts/docker-prune-policy.sh keeps an exited container that passes the
+    project and oneoff test and removes the rest after a day.
+    """
+    projects = projects or load()
+    on_demand = [s for p in projects for s in p.get("on_demand_services", [])]
+    matchers = [f'project=~"{project_regex(projects)}"', 'oneoff="false"']
+    if on_demand:
+        matchers.append(f'service!~"{"|".join(on_demand)}"')
+    return ", ".join(matchers)
 
 
 def groups(key: str, projects: list[dict] | None = None) -> dict[str, list[dict]]:

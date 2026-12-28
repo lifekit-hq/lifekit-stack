@@ -3,8 +3,9 @@
 # nightly `docker image prune -af`, a `docker builder prune -af` pass with a
 # 14-day age floor and a `docker builder prune -f` pass capping build cache at
 # 25 GB, plus
-# `docker volume prune -f` (anonymous volumes only) and the removal of the crew
-# test volumes named in CREW_VOLUME_RE, run by a systemd timer as root. The image prune also skips every image labelled
+# `docker volume prune -f` (anonymous volumes only), the removal of the crew
+# test volumes named in CREW_VOLUME_RE and of exited crew containers (see
+# CREW_CONTAINER_AGE_H), run by a systemd timer as root. The image prune also skips every image labelled
 # lifekit.keep=rollback (see "Rollback images" below).
 #
 # Evidence: an ordinary `docker image prune` / `docker builder prune` dry
@@ -40,6 +41,10 @@
 #     (running or stopped) uses. The crew test volumes matched by
 #     CREW_VOLUME_RE are removed when dangling and without a compose project
 #     label. Networks and every other named volume are never touched.
+#   - Crew containers go first, so an image or anonymous volume only they held
+#     goes the same night. Only exited ones, finished over a day ago and not
+#     labelled lifekit.keep; a declared service's container is never removed,
+#     however long it has been stopped.
 #
 # Rollback images: `image prune -a` removes every image no container uses,
 # which includes lifekit-openclaw:prev (the one-rollback rule) once it is
@@ -83,6 +88,9 @@
 #                       modes to (default /srv/lifekit-stack/scripts/docker-prune-policy.sh)
 #   DOCKER_PRUNE_UNTIL  age floor passed as the `until` filter (default below)
 #   DOCKER_PRUNE_CACHE_CAP  build-cache ceiling of the second builder pass, in bytes (default 25000000000)
+#   DOCKER_PRUNE_CONTAINER_AGE_H  hours since an exited crew container finished before it goes (default 24)
+#   PRUNE_LIB_DIR       the checkout's scripts/lib the crew container removal reads
+#                       (default /srv/lifekit-stack/scripts/lib)
 
 set -euo pipefail
 
@@ -105,6 +113,20 @@ PRUNE_CACHE_CAP="${DOCKER_PRUNE_CACHE_CAP:-25000000000}"
 # compose project owns them. Matched by name; a volume with a compose project
 # label is never a candidate, whatever its name.
 CREW_VOLUME_RE='^(fs-.*-nuget|nugetcache-.*|nm-trivy-cache)$'
+# Exited containers left by crew tests and scratch runs. A container is a
+# declared service's, and never a candidate, when its compose project is in
+# scripts/lib/deployed-projects.json and its com.docker.compose.oneoff label
+# is False: compose created it as that project's service. The paging container
+# alerts select by the same two facts (declared_service_selector in
+# scripts/lib/deployed_projects.py). Every other container goes once it has
+# been exited this many hours: a `docker run`, even of a service's image (whose
+# inherited labels name the project and service), a `compose run` one-off, a
+# scratch compose project. A container labelled lifekit.keep stays.
+CREW_CONTAINER_AGE_H="${DOCKER_PRUNE_CONTAINER_AGE_H:-24}"
+# The checkout's scripts/lib, which deploy.sh keeps at main: the project list's
+# reader and docker_inspect_listed, read each night rather than copied in, so a
+# project that joins the list is protected before the next root apply.
+PRUNE_LIB_DIR="${PRUNE_LIB_DIR:-/srv/lifekit-stack/scripts/lib}"
 PRUNE_UNIT=lifekit-docker-prune
 KEEP_LABEL_KEY=lifekit.keep
 KEEP_LABEL="${KEEP_LABEL_KEY}=rollback"
@@ -118,7 +140,7 @@ want_service() {
   cat <<EOF
 # Managed by lifekit-stack scripts/docker-prune-policy.sh — do not hand-edit.
 [Unit]
-Description=Prune Docker images and build cache unused for 14 days, and anonymous and crew test volumes
+Description=Prune Docker images and build cache unused for 14 days, exited crew containers, and anonymous and crew test volumes
 
 [Service]
 Type=oneshot
@@ -130,7 +152,7 @@ want_timer() {
   cat <<EOF
 # Managed by lifekit-stack scripts/docker-prune-policy.sh — do not hand-edit.
 [Unit]
-Description=Nightly Docker image, build-cache, anonymous and crew test volume prune
+Description=Nightly Docker image, build-cache, crew container, anonymous and crew test volume prune
 
 [Timer]
 OnCalendar=*-*-* 03:30:00
@@ -225,8 +247,45 @@ remove_crew_test_volumes() {
   return "${failed}"
 }
 
+# Removes the exited crew containers described at CREW_CONTAINER_AGE_H. A
+# project list that cannot be read, or reads empty, removes nothing: read
+# wrong, it would remove the services' stopped containers. `with` prints an
+# absent label as nothing; a bare `index` prints "<no value>" for a container.
+remove_exited_crew_containers() {
+  local projects ids rows id name finished project oneoff keep finished_s cutoff failed=0
+  if ! projects="$(python3 -I -B "${PRUNE_LIB_DIR}/deployed_projects.py" projects)" ||
+    [[ -z "${projects}" ]]; then
+    echo "refusing crew container removal: no deployed projects from ${PRUNE_LIB_DIR}/deployed_projects.py" >&2
+    return 1
+  fi
+  # shellcheck source=scripts/lib/docker-inspect-listed.sh
+  source "${PRUNE_LIB_DIR}/docker-inspect-listed.sh" || return 1
+  ids="$(docker ps -aq --filter status=exited)" || return 1
+  [[ -n "${ids}" ]] || return 0
+  # shellcheck disable=SC2086 # one argument per listed id
+  rows="$(docker_inspect_listed --format '{{.Id}}|{{.Name}}|{{.State.FinishedAt}}|{{with index .Config.Labels "com.docker.compose.project"}}{{.}}{{end}}|{{with index .Config.Labels "com.docker.compose.oneoff"}}{{.}}{{end}}|{{with index .Config.Labels "'"${KEEP_LABEL_KEY}"'"}}{{.}}{{end}}' ${ids})" ||
+    return 1
+  cutoff=$(($(date +%s) - CREW_CONTAINER_AGE_H * 3600))
+  while IFS='|' read -r id name finished project oneoff keep; do
+    [[ -n "${id}" ]] || continue
+    if [[ "${oneoff}" == False ]] && grep -qxF -- "${project}" <<<"${projects}"; then
+      continue
+    fi
+    [[ -z "${keep}" ]] || continue
+    finished_s="$(date -d "${finished}" +%s)" || {
+      failed=1
+      continue
+    }
+    ((finished_s <= cutoff)) || continue
+    echo "docker rm ${name#/} (${id:0:12})"
+    docker rm "${id}" 2>&1 | sed 's/^/  [crew-container] /' || failed=1
+  done <<<"${rows}"
+  return "${failed}"
+}
+
 prune() {
   local failed=0 bad
+  remove_exited_crew_containers || failed=1
   bad="$(unlabelled_rollbacks)"
   if [[ -n "${bad}" ]]; then
     echo "refusing image prune: rollback image(s) without ${KEEP_LABEL}: ${bad//$'\n'/ }" >&2

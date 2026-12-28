@@ -16,10 +16,16 @@ sample. prometheus-net/docker_exporter has no arm64 image. So: ~150 lines of
 stdlib, read-only GETs on the socket, tested in tests/.
 
 Metrics (labels: name, project, service - the compose project/service labels,
-empty for containers compose did not start - image, the container's
-Config.Image, so an uncapped transient container traces to an owner, and
-oneoff, "true" for a `docker compose run` container, which is not the
-service's live container and so is left out of a memory budget):
+empty for containers that carry none - image, the container's Config.Image, so
+an uncapped transient container traces to an owner, and oneoff, compose's own
+com.docker.compose.oneoff lowercased: "true" for a `docker compose run`
+container, which is not the service's live container and so is left out of a
+memory budget, "false" for a container compose created as the service, and
+empty for a container compose did not create. Compose stamps the project and
+service labels on every image it builds, so a `docker run` of such an image
+reports a project and service as well; only its empty oneoff tells it from the
+service's own container. The paging container rules filter on that
+(declared_service_selector in scripts/lib/deployed_projects.py)):
   docker_container_running              1 when State.Status == "running"
   docker_container_restarting           1 while the daemon is between restarts
   docker_container_restart_count        the daemon's RestartCount (counter)
@@ -171,9 +177,7 @@ def container_samples(
         "project": compose.get("com.docker.compose.project", ""),
         "service": compose.get("com.docker.compose.service", ""),
         "image": (inspect.get("Config") or {}).get("Image", ""),
-        "oneoff": "true"
-        if compose.get("com.docker.compose.oneoff") == "True"
-        else "false",
+        "oneoff": compose.get("com.docker.compose.oneoff", "").lower(),
     }
     state = inspect.get("State") or {}
     # State.Running stays true while the daemon is between restarts, so a crash
