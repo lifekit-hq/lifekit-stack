@@ -4037,6 +4037,33 @@ and 27 Dec, 22 of the messages Kit delivered on Telegram ran past the cap, from 
   cap` for each message it folded.
 - **Turn it off:** revert the change and redeploy; the deploy reloads the plugin.
 
+### List ends in rich messages
+
+OpenClaw turns a rich message's Markdown into Bot API blocks by CommonMark's rules, which read a line written
+flush left right after a list item as more of that item (a lazy continuation line). Kit writes one line per
+fact with no blank lines, so on 28 Dec the morning brief's `**Next 7 days**` heading, its lines, the Calendar
+line and the opener of its first `<details>` section all landed inside the last Do item: the heading lost
+its place, and the section's tags reached the owner as text, since a section that opens inside a list item
+and closes outside it is no section.
+
+- **Seam:** the same `message_sending` hook of the `intake-door` plugin (`list-ends.js` decides). For every
+  message on Telegram through an account with rich messages on (`richMessages`, read from the live config per
+  message), whatever agent sends it, it puts a blank line before each line that would continue the list item
+  above it, which ends the list where the writer did. It runs after the line cap, so the fold's head is
+  covered too. A blank line is no visible line, so the cap's count does not change.
+- **Covers:** cron announces, the message tool's sends and chat replies alike. Accounts with rich messages off
+  and other channels go out as written: OpenClaw sends them as Telegram HTML, which keeps each line where it
+  is written.
+- **Limit:** inside a `<details>` body OpenClaw 2026.12.14 draws a Markdown list as plain `•` lines, not a
+  list block, so a line under an item there already shows on its own line and is left alone (the AI brief's
+  links). An indented line is the item's own and stays in it.
+- **Tests:** `scripts/tests/test_rich_list_ends.py` replays the morning brief's shape
+  (`scripts/tests/fixtures/kit-morning-brief-2026-12-28.json`) and the AI brief's.
+- **Verify live:** the gateway log has `intake-door: ended a list before the line after it in the message of
+  <session key>` for each message it changed, and the next 09:30 brief shows Next 7 days below the Do list
+  and each section folded shut.
+- **Turn it off:** revert the change and redeploy; the deploy reloads the plugin.
+
 ### Envelope and receipt
 
 Every door that takes work carries one envelope and returns one receipt at once. The text

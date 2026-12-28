@@ -1,0 +1,29 @@
+{
+  "about": "Kit's 09:30 morning brief of Mon 28 Dec 2026 (OpenClaw 2026.12.14, message tool send through Kit's account with rich messages on), line by line as sent, with its blank lines: the date, the Floor line, Do with one item, Next 7 days with two lines, then the Day plan and Workout sections, one line per fact as scripts/cron/messages/today-brief/rich-block.md asks. Its Next 7 days heading, both lines under it and the Day plan opener reached the owner inside the Do item, the opener and closer as text. Its facts held personal data, so every line is a stand-in of the same shape and kind, the sections hold fewer items, and the cron job and run ids are stand-ins too.",
+  "agent": "kit",
+  "session_key": "agent:kit:cron:5b7c2d18-4444-4555-8666-a77788889999:run:2e4f6a81-5555-4666-8777-b88899990000",
+  "message": [
+    "**Mon 28 Dec · Upper A**",
+    "Floor: 20 minutes of interview practice before noon, and a walk after lunch if the gym is skipped",
+    "**Do**",
+    "1. Pay the card bill (overdue)",
+    "**Next 7 days**",
+    "Card payment (Thu 31 Dec)",
+    "Paper trading account closes unless you sign in (Thu 31 Dec)",
+    "<details><summary>Day plan</summary>",
+    "",
+    "- 09:30 Brief",
+    "- 10:00 Interview practice",
+    "- 13:00 Lunch",
+    "- 15:00 Gym",
+    "",
+    "</details>",
+    "<details><summary>Workout</summary>",
+    "",
+    "- Bench press 4x6",
+    "- Seated row 3x10",
+    "",
+    "</details>",
+    ""
+  ]
+}

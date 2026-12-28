@@ -251,6 +251,10 @@ that filters the facts. There are no done or snooze buttons and no redraw.
 - A source that failed is left out of the message and filed once with `card.py intake` and the `file_intake`
   tool, never sent to the owner.
 - The evening journal has no Skip tonight: not replying skips.
+- A line written flush left right after a list item would be read as more of that item, so the gateway puts
+  a blank line before it on every rich message (`docs/runbook.md`, "List ends in rich messages"): the Do
+  list ends before Next 7 days and a section after a list stays a section. Inside a section a list shows as
+  plain `•` lines.
 - Some Desktop, Web, Android and third-party Telegram clients may draw a rich message as unsupported
   (OpenClaw's `channels/telegram/rich-messages.md`). If the owner sees that, set the key back to `false` by
   pull request; the deploy applies it with no restart. With the key off the gateway folds nothing, since a
