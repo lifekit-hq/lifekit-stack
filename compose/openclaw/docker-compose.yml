@@ -661,7 +661,7 @@ services:
     # reaches it at http://searxng:8080 (plugins.entries.searxng in
     # openclaw-gateway/platform.patch.json). Upstream publishes a dated tag
     # per build; pin one and bump it by hand.
-    image: searxng/searxng:2026.12.19-d32e8c0b9
+    image: searxng/searxng:2026.12.20-a2522c85b
     labels:
       lifekit.contract: "none"  # upstream image we do not change, not a product
       # SearXNG reads its settings only at start; the deploy recreates it when
