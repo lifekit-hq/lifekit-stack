@@ -551,6 +551,14 @@ services:
       # Download links must use the name the gateway reaches this service by,
       # not the default http://localhost:8000 (unreachable from the gateway).
       WORKSPACE_EXTERNAL_URL: "http://google-workspace-mcp:8000"
+      # An attachment's `path` resolves on this container's disk, and upstream
+      # reads only its own attachment store plus ALLOWED_FILE_DIRS. Kit is told
+      # where an inbound Telegram file is by the gateway's path of its staged
+      # copy (OpenClaw stages each one under media/inbound/ of Kit's
+      # workspace), so that directory is mounted below at the same path and
+      # allowed here: the path Kit passes is the path this server reads. Only
+      # that directory: the rest of Kit's workspace stays out of reach.
+      ALLOWED_FILE_DIRS: "/home/node/.openclaw/agents/kit/workspace/media/inbound"
       TZ: ${OPENCLAW_TZ:-UTC}
     volumes:
       # Refresh-token store. Upstream image runs as non-root user `app`, so the
@@ -559,6 +567,12 @@ services:
       # Host dir is created by the deploy (openclaw_ensure_google_creds_dirs),
       # or by hand with scripts/google-mcp-bootstrap.sh.
       - /srv/google-workspace-mcp/credentials:/home/app/.google_workspace_mcp/credentials
+      # Kit's staged inbound media, read-only, at the gateway's own path (see
+      # ALLOWED_FILE_DIRS). The files are the gateway's (uid 1000, mode 0600),
+      # which is this image's `app` user. The deploy makes the directory before
+      # `up` (openclaw_phase_prepare), so Docker never creates it as root inside
+      # Kit's workspace.
+      - ${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}/agents/kit/workspace/media/inbound:/home/node/.openclaw/agents/kit/workspace/media/inbound:ro
     # No read_only: left off on purpose. 2.x starts /app/.venv/bin/python
     # directly (no `uv run` writing /app/uv.lock any more), so it may be
     # possible; verify that on its own, not as part of a scope change.

@@ -101,6 +101,28 @@ in a reviewed PR. When upstream ships `WORKSPACE_ALLOWED_RECIPIENTS`
 ([taylorwilsdon/google_workspace_mcp#1078](https://github.com/taylorwilsdon/google_workspace_mcp/pull/1078),
 unmerged at 2.1.0), set it so a send can only reach a listed address.
 
+### Attachments Kit can send
+
+`send_gmail_message` takes each attachment as a `path`, a `url` or base64 `content`.
+A `path` resolves on the connector's own disk, and upstream reads only its own
+attachment store and the folders listed in `ALLOWED_FILE_DIRS` (upstream README,
+"Security Best Practices"). OpenClaw copies each file the owner sends Kit on
+Telegram into `media/inbound/` of Kit's workspace and hands Kit that copy's path
+in the gateway, `/home/node/.openclaw/agents/kit/workspace/media/inbound/openclaw-staged-<id>/input-<id>.<ext>`.
+Kit's connector mounts that one folder read-only at the same path and lists it in
+`ALLOWED_FILE_DIRS`, so Kit attaches an inbound photo or document by the path it
+was given. The deploy creates the folder before the connector starts, so Docker
+never makes it root-owned inside Kit's workspace.
+
+Limits: only inbound files. The rest of Kit's workspace and the gateway's own
+media store are not mounted, so a file Kit makes itself (a crop, a generated PDF)
+still has to go as `content`. Inside the allowed folder upstream still refuses
+`.env*` files and credential folders. The fleet connector mounts nothing of Kit's.
+
+Verify: with the path of any staged file,
+`docker exec openclaw-google-workspace-mcp-1 /app/.venv/bin/python -c 'import sys; from core.utils import validate_file_path as v; print(v(sys.argv[1]))' <path>`
+prints the path; a path outside the folder raises an error naming the allowed folders.
+
 ### Widening the consent
 
 Sending needs `gmail.send`, and the Gmail tools that stay registered at the

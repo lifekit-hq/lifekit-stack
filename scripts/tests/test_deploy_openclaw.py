@@ -893,17 +893,17 @@ source {OPENCLAW}
     )
 
 
-def test_prepare_creates_the_scout_share_and_its_mountpoint(env, tmp_path):
+def test_prepare_creates_the_scout_share_and_kits_mountpoints(env, tmp_path):
     workspace = tmp_path / "no-config/agents/kit/workspace"
     workspace.mkdir(parents=True)
     r = run_phases(env, ["prepare"])
     assert r.returncode == 0, r.stdout + r.stderr
     share = tmp_path / "state/state/scout-candidates"
     assert share.stat().st_mode & 0o7777 == 0o2775
-    assert (workspace / "scout-candidates").is_dir()
-    # The mountpoint of the vault-page copies (issue 1096): made by the deploy
-    # account, so Docker does not create it as root.
-    assert (workspace / "vault-pages").is_dir()
+    # Kit's mountpoints (vault pages: issue 1096; inbound media: its Workspace
+    # connector), made by the deploy account so Docker does not make them as root.
+    for mountpoint in ("scout-candidates", "vault-pages", "media/inbound"):
+        assert (workspace / mountpoint).is_dir(), mountpoint
 
 
 def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path):
