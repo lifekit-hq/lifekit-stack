@@ -1,9 +1,10 @@
 """The mail-gate gateway plugin and its ensure script (docs/runbook.md, "Mail gate").
 
-Intent: the owner's choice that a mail goes only after their Send tap on Kit's
-ask, which names every address the mail goes to: one tap covers one mail within
-an hour in the chat where Kit asked; a reply-all that takes its addresses from
-the thread is refused; the check covers every agent.
+Intent: the owner's choices (LIS-703, Dec 29): a mail to the owner's own address or a
+merchant's support desk on the trusted list needs no Send tap; any other address needs
+one Send tap on Kit's ask, which names every such address, and that one tap covers the
+whole job's mail to them for an hour in the chat where Kit asked. A reply-all that
+takes its addresses from the thread is refused; the check covers every agent.
 
 The plugin is loaded in node against a stand-in plugin API that keeps its two
 hooks; each step plays one hook event. An answered ask_user result is built the
@@ -20,6 +21,7 @@ import os
 import shutil
 import stat
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -104,21 +106,35 @@ def before(event, ctx=KIT, now=T0 + MINUTE):
     return ["before_tool_call", event, ctx, now]
 
 
-def play(*steps):
-    r = subprocess.run(
-        [
-            NODE,
-            "--input-type=module",
-            "-e",
-            RUNNER,
-            (PLUGIN / "index.js").as_uri(),
-            json.dumps(steps),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+# The trusted list the owner keeps in the state folder, one address per line: the
+# owner's own address and a merchant's support desk, with a note after each.
+LISTED = (
+    "owner@example.com  # the owner's own address\n"
+    "support@shop.example  # a merchant the owner ordered from\n"
+)
+
+
+def play(*steps, listed=LISTED):
+    """Plays the steps; listed None leaves the list absent, so nothing is trusted."""
+    with tempfile.TemporaryDirectory() as folder:
+        listing = Path(folder) / "mail-gate-trusted.txt"
+        if listed is not None:
+            listing.write_text(listed)
+        r = subprocess.run(
+            [
+                NODE,
+                "--input-type=module",
+                "-e",
+                RUNNER,
+                (PLUGIN / "index.js").as_uri(),
+                json.dumps(steps),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+            env={**os.environ, "MAIL_GATE_TRUSTED_RECIPIENTS": str(listing)},
+        )
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
@@ -140,12 +156,133 @@ def test_a_send_with_no_send_answer_is_refused_and_says_how_to_ask():
 
 
 @needs_node
-def test_one_send_tap_lets_exactly_one_mail_to_the_named_address_through():
-    first, second = play(
-        after(ask("Send (Recommended)")), before(send()), before(send())
-    )[1:]
-    assert first is None
-    assert refused(second)
+def test_one_send_tap_covers_the_retries_and_follow_ups_to_the_named_address():
+    # LIS-703 part 2: one yes covers the whole job, retries and follow-ups included.
+    got = play(
+        after(ask("Send (Recommended)")),
+        before(send()),
+        before(send()),
+        before(send(to=f"Ana <{ADDRESS}>", subject="Re: Re: Ana's lease")),
+        before(send(to="boss@example.com")),
+    )
+    assert got[1:4] == [None, None, None]
+    assert refused(got[4])
+
+
+@pytest.mark.parametrize(
+    "to",
+    ["owner@example.com", "Owner <OWNER@example.com>", "support@shop.example"],
+    ids=["owner", "owner-as-named", "merchant-support-desk"],
+)
+@needs_node
+def test_mail_to_a_trusted_address_needs_no_send_answer(to):
+    # LIS-703 part 1: no Send ask for the owner's own address or a merchant's support desk.
+    assert play(before(send(to=to)))[0] is None
+
+
+@needs_node
+def test_a_trusted_address_alongside_an_untrusted_one_still_needs_its_send_answer():
+    got = play(
+        before(send(to="owner@example.com", cc=ADDRESS)),
+        after(ask("Send")),
+        before(send(to="owner@example.com", cc=ADDRESS)),
+    )
+    assert refused(got[0])
+    assert got[2] is None
+
+
+@pytest.mark.parametrize(
+    "to", ["owner@example.org", "boss@example.com"], ids=["lookalike", "stranger"]
+)
+@needs_node
+def test_an_address_off_the_trusted_list_still_asks(to):
+    assert refused(play(before(send(to=to)))[0])
+
+
+@needs_node
+def test_without_a_trusted_list_every_mail_still_asks():
+    assert refused(play(before(send(to="owner@example.com")), listed=None)[0])
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["# owner@example.com", "owner@example.com,", "Owner <owner@example.com"],
+    ids=["commented-out", "trailing-comma-word", "unclosed-angle"],
+)
+@needs_node
+def test_a_list_line_that_is_not_a_whole_address_trusts_nothing(line):
+    assert refused(play(before(send(to="owner@example.com")), listed=line)[0])
+
+
+# The connector takes an attachment as a path, a url or base64 content (docs/google-mcp-setup.md).
+ATTACHED = [
+    {"attachment_path": "/home/node/.openclaw/media/lease.pdf"},
+    {"attachments": [{"filename": "lease.pdf", "mime_type": "application/pdf"}]},
+    {"attachments": ["lease.pdf"]},
+    {"attachments": [{"url": "https://files.example/lease.pdf"}]},
+    {
+        "attachments": [
+            {"path": "/home/node/.openclaw/media/lease.pdf", "content": "JVBERi0x"}
+        ]
+    },
+]
+ATTACHED_IDS = ["path-field", "object-list", "name-list", "url", "path-with-bytes"]
+
+
+@pytest.mark.parametrize("attachment", ATTACHED, ids=ATTACHED_IDS)
+@needs_node
+def test_a_mail_with_an_attachment_asks_even_to_a_trusted_address(attachment):
+    # LIS-697: the trusted skip covers the recipients the owner named, never an attachment.
+    got = play(before(send(to="owner@example.com", **attachment)))
+    assert refused(got[0])
+    assert "each attachment" in got[0]["blockReason"]
+
+
+@pytest.mark.parametrize("attachment", ATTACHED, ids=ATTACHED_IDS)
+@needs_node
+def test_a_send_ask_that_names_the_attachment_lets_the_mail_through(attachment):
+    question = "Send lease.pdf to owner@example.com? (call reply-18f3a0b1c2d3e4f5)"
+    got = play(
+        after(ask("Send", question=question)),
+        before(send(to="owner@example.com", **attachment)),
+    )
+    assert got[1] is None
+
+
+@needs_node
+def test_an_inline_attachment_with_no_name_always_asks():
+    question = "Send lease.pdf to owner@example.com? (call reply-18f3a0b1c2d3e4f5)"
+    got = play(
+        after(ask("Send", question=question)),
+        before(send(to="owner@example.com", attachments=[{"content": "JVBERi0x"}])),
+    )
+    assert refused(got[1])
+
+
+@needs_node
+def test_an_empty_attachment_list_is_no_attachment():
+    assert play(before(send(to="owner@example.com", attachments=[])))[0] is None
+
+
+@needs_node
+def test_an_attachment_the_send_ask_does_not_name_is_refused():
+    question = "Send the lease note to ana@example.com? (call reply-18f3a0b1c2d3e4f5)"
+    got = play(
+        after(ask("Send", question=question)),
+        before(send(to=ADDRESS, attachment_path="/home/node/.openclaw/media/tax.pdf")),
+    )
+    assert refused(got[1])
+
+
+@needs_node
+def test_the_trusted_path_keeps_every_other_send_check():
+    got = play(
+        before(send(to="owner@example.com", reply_all=True)),
+        before(send(to="owner@example.com", cc="owner@example.com; x@@example.com")),
+        before(send(to="owner@example.com"), ctx={"agentId": "kit"}),
+    )
+    assert all(refused(result) for result in got)
+    assert "reply_all" in got[0]["blockReason"]
 
 
 @needs_node
@@ -248,7 +385,7 @@ def test_a_send_passes_in_kits_telegram_chat_after_the_second_prompts_send_answe
     )
     assert refused(got[0])
     assert got[2] is None
-    assert refused(got[3])
+    assert got[3] is None
 
 
 @needs_node
@@ -704,7 +841,7 @@ def test_a_send_on_the_decide_question_passes_no_mail_until_the_second_prompts_s
     )
     assert refused(got[1])
     assert got[3] is None
-    assert refused(got[4])
+    assert got[4] is None
 
 
 @needs_node

@@ -54,11 +54,8 @@ def test_appointments_flow_reader_to_ledger_and_calendar_write_only_in_main(cron
     # the gate refuses a create with no Add answer to an ask naming title and time
     assert "first one `ask_user` with options `Add` and `Skip`" in skill
     kit = (REPO / "defaults/agents/kit/workspace/AGENTS.md").read_text()
-    assert (
-        "an event waits for the owner's yes (their ask; for mail, its digest entry)"
-        in kit
-    )
-    assert "Never update, delete or RSVP: the owner does those in Calendar." in kit
+    assert "an event waits for the owner's yes." in kit
+    assert "Never update, delete or RSVP: the owner does those." in kit
     assert "deleting an event" not in kit and "an event change with guests" not in kit
     # no other line exempts scheduling from the owner's yes
     assert "Scheduling and agreed work are done" not in kit
