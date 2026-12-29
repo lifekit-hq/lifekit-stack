@@ -71,6 +71,14 @@ def test_check_fails_when_the_directory_does_not_exist(box):
     assert run(box["env"], "--check").returncode == 1
 
 
+def test_check_fails_when_the_door_spool_is_gone_though_the_key_is_in_place(box):
+    assert run(box["env"]).returncode == 0
+    (box["root"] / "srv/bugsink/door-spool").rmdir()
+    result = run(box["env"], "--check")
+    assert result.returncode == 1
+    assert "door-spool" in result.stderr
+
+
 def test_install_writes_the_ssh_config_the_plugin_reads_and_check_passes(box):
     result = run(box["env"])
     assert result.returncode == 0, result.stderr

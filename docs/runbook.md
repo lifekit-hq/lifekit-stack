@@ -10434,7 +10434,10 @@ warns and skips until step 1's relay key is installed, and then brings the proje
    sudo rm -r /srv/lifekit-secrets/fs-relay
    ```
 
-**Failures.** The alert's description names them. An issue created but no note: Bugsink's
+**Failures.** The alert's description names them. A 403 in a project's alert log: the door's hook
+token changed (its spool file was lost), so the stored webhook URL is stale; re-run
+`add-project.sh <name>` for each project with its output discarded, which stores the current
+token. An issue created but no note: Bugsink's
 Alerting settings page for the project shows the webhook's last failure and status
 (`error-door` down, or a hostname other than `error-door`); `docker logs bugsink-error-door-1`
 shows a note the relay refused. A note stuck in `door-spool/pending` with exit 75 waits for

@@ -27,7 +27,10 @@ token="$(docker exec "${door}" cat /spool/hook-token 2>/dev/null | tr -d '[:spac
 [[ -n "${token}" ]] || { echo "add-project: error-door has no hook token yet (is ${door} running?)" >&2; exit 1; }
 webhook="${ERRORS_WEBHOOK_URL:-http://error-door:8100/hook}/${token}"
 
-out="$(docker exec -i -e "ERRORS_PROJECT=${name}" -e "ERRORS_WEBHOOK=${webhook}" "${container}" \
+# The token-bearing URL goes by name only: a value on docker exec's command line
+# is readable by every local account in /proc.
+export ERRORS_PROJECT="${name}" ERRORS_WEBHOOK="${webhook}"
+out="$(docker exec -i -e ERRORS_PROJECT -e ERRORS_WEBHOOK "${container}" \
   bugsink-manage shell -c '
 import json, os
 from alerts.models import MessagingServiceConfig

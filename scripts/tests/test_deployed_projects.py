@@ -160,7 +160,7 @@ def test_a_project_without_a_deploy_entry_is_refused_by_the_command_line():
 
 
 def test_every_library_the_deploy_scripts_source_is_a_deploy_common_file():
-    """A change to a sourced library must redeploy the four projects; the list is
+    """A change to a sourced library must redeploy every deployed project; the list is
     what the workflows diff against."""
     sourced = set()
     for script in ("scripts/lib/deploy-common.sh", "scripts/deploy-project.sh"):

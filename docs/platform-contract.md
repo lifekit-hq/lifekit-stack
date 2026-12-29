@@ -138,7 +138,7 @@ that ships that piece. SKIP is never set per product.
   gate as learn-mcp (`compose/mcp-gate/gate.py`), so its log, probe and metrics
   behave as described above.
 - **bugsink** (its own compose project) holds two services. `error-door` is ours and declares
-  `v1` with ingress `internal` (no published port: only Bugsink and Prometheus reach it); its
+  `v1` with ingress `internal` (no published port; every container on `lifekit-shared` reaches it, and only Bugsink, which holds its hook token, can post a note); its
   `/metrics` is the last-note gauge the 26-hour alert reads. `bugsink` is an upstream image we
   configure, so it opts out with `none`, as Logto does.
 - **openclaw-gateway** meets the contract through one host step and one file

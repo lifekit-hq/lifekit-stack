@@ -46,6 +46,9 @@ SPOOL = Path(os.environ.get("ERRORS_SPOOL", "/spool"))
 SSH = os.environ.get("ERRORS_SSH", "ssh")
 SSH_CONFIG = os.environ.get("ERRORS_SSH_CONFIG", "/run/lifekit/errors-relay/ssh_config")
 
+_token = (
+    ""  # read once at start: a request never re-keys the door (a 403 for every project)
+)
 _lock = threading.Lock()
 wake = threading.Event()  # a note was spooled: the sender need not wait out its round
 _flush_lock = (
@@ -124,9 +127,12 @@ def build_note(payload: dict, today: dt.date) -> tuple[str, str] | None:
 
 
 def hook_token() -> str:
-    """The secret path segment Bugsink's webhook URL carries. Any container on
+    """The secret path segment (read or made once, at start, and then kept) Bugsink's webhook URL carries. Any container on
     lifekit-shared can reach the door; only Bugsink is given the token
     (scripts/errors/add-project.sh reads it from the spool)."""
+    global _token
+    if _token:
+        return _token
     path = SPOOL / "hook-token"
     try:
         token = path.read_text().strip()
@@ -139,6 +145,7 @@ def hook_token() -> str:
         tmp.write_text(token)
         tmp.chmod(0o600)
         os.replace(tmp, path)
+    _token = token
     return token
 
 

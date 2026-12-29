@@ -108,8 +108,9 @@ services:
     build:
       context: ./door
     image: error-door:local
-    # Contract: ingress `internal` means no published port; only Bugsink and
-    # Prometheus on the docker networks reach it.
+    # Contract: ingress `internal` means no published port. Every container on
+    # lifekit-shared can still reach it; only Bugsink holds the hook token, so
+    # only Bugsink can post a note.
     labels:
       lifekit.contract: "v1"
       lifekit.contract.port: "8100"

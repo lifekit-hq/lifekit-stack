@@ -75,6 +75,7 @@ def relay(tmp_path, monkeypatch):
     monkeypatch.setenv("RELAY_STATE", str(state))
     monkeypatch.setattr(door, "SSH", str(stub))
     monkeypatch.setattr(door, "SPOOL", tmp_path / "spool")
+    monkeypatch.setattr(door, "_token", "")
     monkeypatch.setattr(door, "_counts", {k: 0 for k in door._counts})
 
     class Relay:
@@ -229,6 +230,13 @@ def test_the_hook_token_is_made_once_and_kept_in_the_spool(relay):
     assert len(first) >= 24
     assert door.hook_token() == first
     assert (door.SPOOL / "hook-token").read_text().strip() == first
+
+
+def test_a_spool_emptied_under_a_running_door_does_not_re_key_it(server, relay):
+    token = door.hook_token()
+    (door.SPOOL / "hook-token").write_text("")
+    assert door.hook_token() == token
+    assert post(server, payload())[0] == 200  # the stored webhook URLs still work
 
 
 def test_an_unmute_is_not_a_new_or_returning_problem(server, relay):
