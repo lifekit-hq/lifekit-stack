@@ -577,7 +577,28 @@ elif args[:2] == ["cron", "rm"]:
 elif args[0] == "agent":
     # The gateway keys an explicit session id lowercased.
     hold("agent:kit:explicit:" + args[args.index("--session-id") + 1].lower())
-    print(json.dumps(json.loads((fx / "agent-proof-turn.json").read_text()), indent=2))
+    turn = "agent-reel-turn.json" if os.environ.get("SESSION") == "reel" else "agent-proof-turn.json"
+    print(json.dumps(json.loads((fx / turn).read_text()), indent=2))
+elif args[:2] == ["gateway", "call"] and args[2] in ("chat.history", "sessions.get"):
+    # The proof session as the gateway reads it. SESSION=reel is the reel turn:
+    # as it stood when the turn ended for the first WAKE_AFTER reads (unset:
+    # every read), then once the command's exit had woken the session and that
+    # turn had ended. Otherwise a turn whose one exec finished inside it.
+    method = args[2]
+    count = root / (method + ".count")
+    n = int(count.read_text()) + 1 if count.exists() else 1
+    count.write_text(str(n))
+    if os.environ.get("SESSION") == "reel":
+        woken = n > int(os.environ.get("WAKE_AFTER", sys.maxsize))
+        name = method.replace(".", "-") + (
+            "-reel-woken.json" if woken else "-reel-turn-ended.json"
+        )
+    else:
+        name = "chat-history-foreground-exec.json" if method == "chat.history" else None
+        if name is None:
+            sys.exit("unexpected: " + " ".join(args))
+    print("[gateway] a log line before the json")
+    print(json.dumps(json.loads((fx / name).read_text()), indent=2))
 else:
     sys.exit("unexpected: " + " ".join(args))
 """
@@ -609,6 +630,7 @@ def box(tmp_path):
         "FIXTURES": str(FIXTURES),
         "TIMEOUT_LOG": str(tmp_path / "timeouts.txt"),
         "OPENCLAW_PROOF_HELD": str(tmp_path / "held"),
+        "OPENCLAW_PROOF_POLL": "0",
         "PROOF_RUN_JS": (PLUGIN / "proof-run.js").as_uri(),
     }
     env.pop("OPENCLAW_LIVE_RUN", None)
@@ -631,7 +653,12 @@ def box(tmp_path):
             else []
         )
 
+    def reads(method):
+        f = tmp_path / (method + ".count")
+        return int(f.read_text()) if f.exists() else 0
+
     run.cli = cli
+    run.reads = reads
     run.added = lambda: json.loads((tmp_path / "added.json").read_text())
     run.jobs = lambda: json.loads((tmp_path / "jobs.json").read_text())
     return run
@@ -728,6 +755,66 @@ def test_a_proof_prints_what_the_gateway_held_back_and_deletes_it(box, tmp_path,
 def test_a_proof_with_nothing_held_back_says_so(box):
     r = box("turn", "callback_data: brief:done")
     assert "held back from a chat: nothing" in r.stdout
+
+
+# A long exec returns a handle after awaitResults' two minutes, and the agent
+# answers in the turn the command's exit wakes (docs/runbook.md, "Watching a
+# video"). A proof turn that printed only the first reply read a reel watch that
+# had finished, with its transcript in that later reply, as one that returned
+# none. The reel readings are the live gateway's chat.history and sessions.get of
+# one Kit proof turn on a public reel: when the turn had ended, and once the turn
+# the watch's exit woke had ended.
+REEL_NOTE = "I'm watching the reel now. When it finishes I'll send you what it says and what's on screen."
+REEL_HANDLE = "dawn-willow:5def313f760a"
+# The turn the watch's exit woke answers with what the reel says.
+REEL_WOKEN = (
+    "woken by: Exec completed (dawn-wil, code 0, 2m57s)\n"
+    "reply:\n**The reel is a farewell to Portugal's national team"
+)
+
+
+def test_a_proof_turn_waits_for_the_turn_its_commands_exit_wakes_and_prints_its_reply(
+    box,
+):
+    r = box("turn", "watch the reel", SESSION="reel", WAKE_AFTER="2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    # The handle says "times out in 58m": 3480 s, and the woken turn gets the
+    # turn's --timeout, 300 s by default.
+    steps = [
+        "reply:\nI'll read the video-eval skill first.",
+        REEL_NOTE,
+        f"still running: {REEL_HANDLE}, whose exit wakes the session; waiting for that turn, at most 3780 s",
+        REEL_WOKEN,
+        "held back from a chat: nothing",
+    ]
+    at = [r.stdout.index(step) for step in steps]
+    assert at == sorted(at), r.stdout
+    # It read on past the two readings of the session as the turn left it.
+    assert box.reads("sessions.get") > 2
+    (turn,) = [c for c in box.cli() if c[0] == "agent"]
+    key = "agent:kit:explicit:" + turn[turn.index("--session-id") + 1].lower()
+    for call in [c for c in box.cli() if c[:2] == ["gateway", "call"]]:
+        params = json.loads(call[call.index("--params") + 1])
+        assert key in (params.get("sessionKey"), params.get("key")), call
+
+
+def test_a_proof_turn_whose_commands_ended_inside_it_does_not_wait(box):
+    r = box("turn", "the three newest open issues")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "still running" not in r.stdout
+    assert box.reads("chat.history") == 1 and box.reads("sessions.get") == 0
+
+
+def test_a_proof_turn_stops_waiting_at_its_limit_and_fails_naming_the_session(box):
+    r = box("turn", "watch the reel", SESSION="reel", OPENCLAW_PROOF_FOLLOW="1")
+    assert r.returncode == 1
+    assert REEL_NOTE in r.stdout and "held back from a chat: nothing" in r.stdout
+    (turn,) = [c for c in box.cli() if c[0] == "agent"]
+    session = turn[turn.index("--session-id") + 1]
+    assert (
+        f"openclaw-proof: no turn woken by the exit of {REEL_HANDLE} had ended in 1 s; "
+        f"its reply will be in session {session}"
+    ) in r.stderr
 
 
 @pytest.mark.parametrize("args", [[], ["row"], ["turn"], ["turn", "--agent"], ["nope"]])

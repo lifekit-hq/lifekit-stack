@@ -1,0 +1,97 @@
+{
+  "sessionKey": "agent:kit:explicit:proof-skill-20261223",
+  "sessionId": "proof-skill-20261223",
+  "messages": [
+    {
+      "role": "user",
+      "content": "What are the three newest open issues in the openclaw/openclaw repo on GitHub? Titles and links.",
+      "timestamp": 1797996163459
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Checking the github skill, then querying the repo."
+        }
+      ],
+      "timestamp": 1797996169649,
+      "__openclaw": {
+        "runId": "b42af10f-6a61-4d21-80f6-9729b4359f2c"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "toolcall",
+          "id": "toolu_01XgnGDEop22bBZAM7TrwEEJ",
+          "name": "ToolSearch"
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_01XgnGDEop22bBZAM7TrwEEJ",
+          "name": "ToolSearch",
+          "content": []
+        }
+      ],
+      "timestamp": 1797996169652,
+      "__openclaw": {
+        "runId": "b42af10f-6a61-4d21-80f6-9729b4359f2c"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "toolcall",
+          "id": "toolu_015L2jNYjDody4kYRCV29Prz",
+          "name": "mcp__openclaw__exec",
+          "arguments": {
+            "command": "gh issue list -R openclaw/openclaw --state open --limit 3 --json number,title,url,createdAt",
+            "title": "List newest open issues openclaw/openclaw",
+            "awaitResults": true
+          }
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "toolu_015L2jNYjDody4kYRCV29Prz",
+          "name": "mcp__openclaw__exec",
+          "content": [
+            {
+              "type": "text",
+              "text": "[{\"createdAt\":\"2026-12-23T03:03:52Z\",\"number\":230946,\"title\":\"[Bug]: SQLite plugin-state expiry cleanup scans the entire table even when the target namespace ha"
+            }
+          ]
+        }
+      ],
+      "timestamp": 1797996172017,
+      "__openclaw": {
+        "runId": "b42af10f-6a61-4d21-80f6-9729b4359f2c"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "These are the three newest open issues in openclaw/openclaw. All were opened in the last 35 minutes:\n\n1. [Bug]: SQLite plugin-state expiry cleanup scans the entire table even when the target namespace has no expired rows - https://github.com/openclaw/openclaw/issues/230946\n2. OpenClawKit draft restoration test races the initial load - https://github.com/openclaw/openclaw/issues/230942\n3. Full-access Pi chats can't start ACP helpers - https://github.com/openclaw/openclaw/issues/230932"
+        }
+      ],
+      "timestamp": 1797996177210,
+      "__openclaw": {
+        "runId": "b42af10f-6a61-4d21-80f6-9729b4359f2c"
+      }
+    }
+  ],
+  "sessionInfo": {
+    "key": "agent:kit:explicit:proof-skill-20261223",
+    "sessionId": "proof-skill-20261223",
+    "status": "done",
+    "hasActiveRun": false,
+    "activeRunIds": [],
+    "startedAt": 1797996164085,
+    "endedAt": 1797996177742,
+    "lastRunId": "b42af10f-6a61-4d21-80f6-9729b4359f2c"
+  }
+}
