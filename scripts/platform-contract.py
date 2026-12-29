@@ -50,9 +50,8 @@ default for our own products.
 
 The errors item (plan LIS-295): a `v1` service runs code we write and reports its errors to
 the shared tracker, so it names the environment variable that holds its DSN, and that
-variable is in the service's `environment`. It warns (the static run prints WARN and
-passes) until finance-sentry and basket report their errors; then ERRORS_ENFORCED flips,
-in the PR that lands the last of the two, and it fails like every other declaration item.
+variable is in the service's `environment`. A service without it fails the run like every
+other declaration item.
 
 Items with no platform piece behind them (traces: collector checks not decided;
 edge: no Traefik; topics: no broker) are SKIP with the reason until the PR that
@@ -136,9 +135,9 @@ TRACE_KEYS = re.compile(
     r"^(@tr|trace_?id|traceparent|trace\.id|otel\.trace_id)$", re.IGNORECASE
 )
 LABEL = "lifekit.contract"
-# The errors item fails a run only once finance-sentry and basket report their errors
-# (docs/platform-contract.md, "The errors item"); until then it prints WARN.
-ERRORS_ENFORCED = False
+# The errors item fails a run for a v1 service with no tracker DSN named
+# (docs/platform-contract.md, "The errors item"). Set to False only to print WARN instead.
+ERRORS_ENFORCED = True
 # Values of `lifekit.contract.errors` that name no variable, each a class of service.
 ERRORS_CLASSES = ("upstream", "watched")
 INGRESS = ("edge", "internal")
