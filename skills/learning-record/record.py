@@ -13,6 +13,22 @@ projections are computed at read).
                                 a progress-state update that follows the plan:
                                 the topic's dated line on the page's In-progress
                                 or Solid list
+    record.py goal --id C6 [--text T] [--before C1] [--drop] --approved W
+                                an owner-approved change to a LearnHarness
+                                session goal: add or reword the goal's line
+                                under its track, move it before another goal
+                                of that track, or drop it
+    record.py track --id D (--name N | --drop) --approved W
+                                an owner-approved track change: add or rename
+                                the track's heading, or drop a track with no
+                                goals left
+
+`goal` and `track` write a scope change, which is the owner's: learnclaw runs
+them only on the owner's yes, and --approved carries the owner's words. They
+stay in the caller's session record, not on the page: the vault keeps no quoted
+ruling in a page body (vault README, "current knowledge only"; git holds the
+history). A goal's line is the one sentence the owner pastes into LearnHarness
+as a session goal, so the line gets no date or note either.
 
 The table is append-only: a row is never rewritten, a correction is a new row.
 `append` refuses a cell with a pipe or a line break, a status other than
@@ -23,10 +39,10 @@ the page's updatedAt, then lints the page with the vault's own
 page back exactly as it was and exits 1. It never commits: the vault's sync
 timer does (vault README, "never commit manually").
 
-Writers are serialised: `append` and `progress` hold an exclusive flock on
-the page's directory from the read to the lint, so two writers (learnclaw's daily.py in
-the gateway, learn-mcp in its own container, both on the same vault mount)
-cannot interleave and lose a row. The lock is on the directory itself, so it
+Writers are serialised: every write (`append`, `progress`, `goal`, `track`)
+holds an exclusive flock on the page's directory from the read to the lint, so
+two writers (learnclaw's daily.py in the gateway, learn-mcp in its own
+container, both on the same vault mount) cannot interleave and lose a row. The lock is on the directory itself, so it
 leaves no lock file in the vault for the vault lint to flag. The page has that
 directory to itself (domains/learning/): it is the one vault path the gateway
 and learn-mcp mount read-write (issue 918), so no other page is writable there.
@@ -46,6 +62,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 HEADING = "## Artefact record"
@@ -74,6 +91,13 @@ LISTS = {
 }
 # The page, relative to the vault, in its own directory (the read-write mount).
 DEFAULT_PAGE = "domains/learning/learning.md"
+# The ordered session goals `goal` and `track` write: under this section, one
+# bold "**Track C - name**" heading per track, its goals the "- C1: ..." lines
+# straight under it. A goal's letter is its track; the list's order is the order
+# the evening pick walks it.
+GOALS = "## LearnHarness session goals"
+TRACK = re.compile(r"^\*\*Track ([A-Z]) - (.+)\*\*$")
+GOAL_ID = re.compile(r"^([A-Z])\d+$")
 
 
 def fail(msg: str, code: int = 2) -> None:
@@ -369,6 +393,27 @@ def place(lines: list[str], to: str, topic: str, line: str) -> list[str]:
     return out[:b] + [line] + out[b:]
 
 
+Change = Callable[[list[str]], tuple[list[str], str, str]]
+
+
+def rewrite(what: str, change: Change) -> None:
+    """Run change(lines) -> (new lines, applied line, unchanged line) on the page
+    under the page lock; write and lint only when the lines differ."""
+    vault, page = page_path()
+    if not (vault / "bin/lint.sh").is_file():
+        fail(f"no vault lint at {vault / 'bin/lint.sh'}; nothing written")
+    now = today()
+    with page_lock(page):
+        original = page.read_text()
+        lines = original.splitlines()
+        new, applied, unchanged = change(lines)
+        if new == lines:
+            print(unchanged)
+            return
+        write_linted(vault, page, original, bump("\n".join(new) + "\n", now), what)
+        print(applied)
+
+
 def progress(args: argparse.Namespace) -> None:
     topic = one_line("topic", args.topic)
     why = one_line("why", args.why)
@@ -376,26 +421,128 @@ def progress(args: argparse.Namespace) -> None:
         fail(
             "topic: no ':' or '|' (a LeetCode problem is a record row, not a progress topic)"
         )
-    vault, page = page_path()
-    if not (vault / "bin/lint.sh").is_file():
-        fail(f"no vault lint at {vault / 'bin/lint.sh'}; nothing written")
-    now = today()
-    line = f"- {topic}: {why} ({now.isoformat()})"
-    with page_lock(page):
-        original = page.read_text()
-        lines = original.splitlines()
-        placed = place(lines, args.to, topic, line)
-        if placed == lines:
-            print(f"unchanged: '{topic}' is already where --to {args.to} puts it")
+    line = f"- {topic}: {why} ({today().isoformat()})"
+    applied = (
+        f"applied: {line}"
+        if args.to != "none"
+        else f"applied: '{topic}' off both lists"
+    )
+    unchanged = f"unchanged: '{topic}' is already where --to {args.to} puts it"
+    rewrite(
+        "edit", lambda lines: (place(lines, args.to, topic, line), applied, unchanged)
+    )
+
+
+def track_blocks(lines: list[str]) -> tuple[dict[str, tuple[int, int]], int, int]:
+    """The session-goals section's [start, end), and each track letter's
+    [heading, end): its heading line and the goal lines straight under it."""
+    a, b = section_span(lines, GOALS)
+    blocks: dict[str, tuple[int, int]] = {}
+    for i in range(a + 1, b):
+        m = TRACK.match(lines[i].rstrip())
+        if not m:
+            continue
+        if m.group(1) in blocks:
+            fail(f"two Track {m.group(1)} headings on the page; nothing written")
+        end = i + 1
+        while end < b and lines[end].startswith("- "):
+            end += 1
+        blocks[m.group(1)] = (i, end)
+    return blocks, a, b
+
+
+def goal(args: argparse.Namespace) -> None:
+    gid = args.id.strip()
+    if not GOAL_ID.match(gid):
+        fail("id: the track's letter and a number, such as C6")
+    letter = gid[0]
+    one_line("approved", args.approved)
+    text = None if args.text is None else one_line("text", args.text)
+    if text is not None and text.startswith(f"{gid}:"):
+        fail("text: the goal itself, without its id")
+    before = None if args.before is None else args.before.strip()
+    if args.drop and (text is not None or before is not None):
+        fail("--drop takes no --text or --before")
+    if not args.drop and text is None and before is None:
+        fail("nothing to change: give --text, --before or --drop")
+    if before is not None and (not GOAL_ID.match(before) or before[0] != letter):
+        fail(f"before: a goal of Track {letter}, such as {letter}1")
+    if before == gid:
+        fail(f"before: a goal other than {gid}")
+
+    def change(lines: list[str]) -> tuple[list[str], str, str]:
+        blocks, _, _ = track_blocks(lines)
+        if letter not in blocks:
+            fail(
+                f"no Track {letter} on the page (add it with `track`); nothing written"
+            )
+        h, e = blocks[letter]
+        block = lines[h + 1 : e]
+        at = next(
+            (k for k, ln in enumerate(block) if ln.startswith(f"- {gid}: ")), None
+        )
+        if args.drop:
+            if at is None:
+                fail(f"no goal {gid} on Track {letter}; nothing written")
+            del block[at]
+            applied = f"applied: {gid} off Track {letter}"
         else:
-            write_linted(
-                vault, page, original, bump("\n".join(placed) + "\n", now), "edit"
-            )
-            print(
-                f"applied: {line}"
-                if args.to != "none"
-                else f"applied: '{topic}' off both lists"
-            )
+            if at is None and text is None:
+                fail(f"no goal {gid} on Track {letter} to move (--text adds it)")
+            line = f"- {gid}: {text}" if text is not None else block[at]
+            pos = len(block) if at is None else at
+            if at is not None:
+                del block[at]
+            if before is not None:
+                pos = next(
+                    (k for k, ln in enumerate(block) if ln.startswith(f"- {before}: ")),
+                    None,
+                )
+                if pos is None:
+                    fail(f"before: no goal {before} on Track {letter}; nothing written")
+            block.insert(pos, line)
+            applied = f"applied: {line}"
+        unchanged = f"unchanged: {gid} already reads so, in that place"
+        return lines[: h + 1] + block + lines[e:], applied, unchanged
+
+    rewrite("goal", change)
+
+
+def track(args: argparse.Namespace) -> None:
+    letter = args.id.strip()
+    if not re.fullmatch(r"[A-Z]", letter):
+        fail("id: one capital letter, such as D")
+    one_line("approved", args.approved)
+    name = None if args.drop else one_line("name", args.name)
+    if name is not None and "*" in name:
+        fail("name: no '*' (the heading is bold already)")
+    heading = f"**Track {letter} - {name}**"
+
+    def change(lines: list[str]) -> tuple[list[str], str, str]:
+        blocks, a, b = track_blocks(lines)
+        if args.drop:
+            if letter not in blocks:
+                fail(f"no Track {letter} on the page; nothing written")
+            h, e = blocks[letter]
+            if e > h + 1:
+                fail(
+                    f"Track {letter} still has {e - h - 1} goal(s): drop each with "
+                    "`goal --drop` first; nothing written"
+                )
+            out = lines[:h] + lines[h + 1 :]
+            # Keep one blank line between the blocks either side of it.
+            if 0 < h < len(out) and not out[h - 1].strip() and not out[h].strip():
+                del out[h]
+            return out, f"applied: Track {letter} off the page", ""
+        if letter in blocks:
+            h, _ = blocks[letter]
+            out = lines[:h] + [heading] + lines[h + 1 :]
+        else:
+            last = max((i for i in range(a + 1, b) if lines[i].strip()), default=a)
+            out = lines[: last + 1] + ["", heading] + lines[last + 1 :]
+        return out, f"applied: {heading}", f"unchanged: Track {letter} is named so"
+
+    rewrite("track", change)
 
 
 def main() -> None:
@@ -415,14 +562,26 @@ def main() -> None:
     g.add_argument("--topic", required=True)
     g.add_argument("--to", required=True, choices=[*LISTS, "none"])
     g.add_argument("--why", required=True)
+    o = sub.add_parser("goal")
+    o.add_argument("--id", required=True)
+    o.add_argument("--text")
+    o.add_argument("--before")
+    o.add_argument("--drop", action="store_true")
+    o.add_argument("--approved", required=True)
+    t = sub.add_parser("track")
+    t.add_argument("--id", required=True)
+    tn = t.add_mutually_exclusive_group(required=True)
+    tn.add_argument("--name")
+    tn.add_argument("--drop", action="store_true")
+    t.add_argument("--approved", required=True)
     args = p.parse_args()
     if args.cmd == "status":
         _, page = page_path()
         print(status(page.read_text().splitlines(), today()))
-    elif args.cmd == "progress":
-        progress(args)
     else:
-        append(args)
+        {"progress": progress, "goal": goal, "track": track, "append": append}[
+            args.cmd
+        ](args)
 
 
 if __name__ == "__main__":

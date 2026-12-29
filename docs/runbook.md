@@ -4817,8 +4817,19 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
     `record.py progress --topic T --to in-progress|solid|none --why W` puts the topic's one line
     on the page's In-progress or Solid list (off the other), with the same lock, `updatedAt` bump
     and lint rollback as `append`. The dated line is the log; the owner vetoes by saying so and the
-    undo is the next `progress`. A change to the focus list, Backlog or track is asked in chat
-    and writes nothing.
+    undo is the next `progress`.
+  - Scope is asked in chat and applied on the owner's yes. A change to the page's LearnHarness
+    session goals (one `**Track C - name**` heading per track, then its `- C1: <goal>` lines, in the
+    order the evening pick walks them) is proposed in chat, and nothing is written until the owner
+    says yes, in learnclaw's own chat or in a kit handoff that quotes their yes. Then
+    `record.py goal --id C6 [--text T] [--before C1] [--drop] --approved W` adds a goal last on
+    its track, rewords it in place, moves it ahead of another goal of the track or drops it, and
+    `record.py track --id D (--name N | --drop) --approved W` adds or renames a track's heading or
+    drops a track with no goals left, each with the same lock, `updatedAt` bump and lint rollback.
+    `--approved` carries the owner's words; it stays in the session record, never on the page,
+    since the vault keeps no quoted ruling in a page body and git holds the history. The undo is
+    the opposite `goal` or `track` on the owner's word. A Backlog or prose change has no command
+    and goes to a hand edit.
 - **Install:** the deploy. The post-up phase runs `scripts/ensure-agents.sh`, which copies the
   contract into the learnclaw workspace (its row in `scripts/agents/manifest.yaml`, "Agent
   declarations check"), then `scripts/ensure-skills.sh`, which installs the three
@@ -4828,7 +4839,8 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
   - The owner's own chat with learnclaw: the OpenClaw Control UI, or the `reading` Telegram bot once
     enabled. These are the only routes that record a row, since a row holds the owner's own words.
   - kit, as a subagent run, once `learnclaw` is in kit's `subagents.allowAgents`. kit relays the
-    answer, and a subagent run never records. (The daily `evening-plan-note` learning-line run is
+    answer, and a subagent run never records a row. It applies a session-goal or track change only
+    when kit's task quotes the owner's yes to it. (The daily `evening-plan-note` learning-line run is
     superseded, see "Learning objective line from learnclaw".)
   - learnclaw's two crons are `leetcode-daily` (see "Daily LeetCode problem") and `learnclaw-morning` (see
     "Learnclaw morning learning message"); apart from those, nothing runs unless asked.
