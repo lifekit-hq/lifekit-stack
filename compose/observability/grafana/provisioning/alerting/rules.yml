@@ -152,9 +152,9 @@ groups:
               # one-shot that failed. Exit 0 is a stop, not an incident.
               # yamllint disable rule:line-length
               expr: >-
-                (1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"})
-                * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"})
-                * (docker_container_exit_code{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"} != bool 0)
+                (1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"})
+                * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"})
+                * (docker_container_exit_code{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"} != bool 0)
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
@@ -294,7 +294,7 @@ groups:
               # (4211 restarts over three days, 2026-09-10..13, unreported).
               # yamllint disable rule:line-length
               expr: >-
-                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}[15m])
+                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}[15m])
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
@@ -348,7 +348,7 @@ groups:
               # every 24 minutes (lifekit-stack#775).
               # yamllint disable rule:line-length
               expr: >-
-                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}[3h])
+                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}[3h])
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
@@ -404,7 +404,7 @@ groups:
               # declared-service matchers leave out.
               # yamllint disable rule:line-length
               expr: >-
-                docker_container_healthy{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}
+                docker_container_healthy{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
@@ -506,7 +506,7 @@ groups:
               # limit reads as the whole box (ls-177 audit §4.3).
               # yamllint disable rule:line-length
               expr: >-
-                docker_container_oom_killed{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}
+                docker_container_oom_killed{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
