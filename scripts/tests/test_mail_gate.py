@@ -108,18 +108,18 @@ def before(event, ctx=KIT, now=T0 + MINUTE):
 
 # The trusted list the owner keeps in the state folder, one address per line: the
 # owner's own address and a merchant's support desk, with a note after each.
-TRUSTED = (
+LISTED = (
     "owner@example.com  # the owner's own address\n"
     "support@shop.example  # a merchant the owner ordered from\n"
 )
 
 
-def play(*steps, trusted=TRUSTED):
-    """Plays the steps; trusted None leaves the list absent, so nothing is trusted."""
+def play(*steps, listed=LISTED):
+    """Plays the steps; listed None leaves the list absent, so nothing is trusted."""
     with tempfile.TemporaryDirectory() as folder:
         listing = Path(folder) / "mail-gate-trusted.txt"
-        if trusted is not None:
-            listing.write_text(trusted)
+        if listed is not None:
+            listing.write_text(listed)
         r = subprocess.run(
             [
                 NODE,
@@ -201,7 +201,7 @@ def test_an_address_off_the_trusted_list_still_asks(to):
 
 @needs_node
 def test_without_a_trusted_list_every_mail_still_asks():
-    assert refused(play(before(send(to="owner@example.com")), trusted=None)[0])
+    assert refused(play(before(send(to="owner@example.com")), listed=None)[0])
 
 
 @pytest.mark.parametrize(
@@ -211,7 +211,7 @@ def test_without_a_trusted_list_every_mail_still_asks():
 )
 @needs_node
 def test_a_list_line_that_is_not_a_whole_address_trusts_nothing(line):
-    assert refused(play(before(send(to="owner@example.com")), trusted=line)[0])
+    assert refused(play(before(send(to="owner@example.com")), listed=line)[0])
 
 
 ATTACHED = [
