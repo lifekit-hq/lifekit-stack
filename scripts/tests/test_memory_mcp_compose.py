@@ -77,7 +77,10 @@ def test_the_edge_route_and_entrypoint_publish_memory_mcp_on_loopback():
 
 def test_the_image_carries_the_shared_gate_the_server_and_an_ssh_client():
     dockerfile = (SERVICE_DIR / "Dockerfile").read_text()
-    assert SVC["build"]["additional_contexts"] == {"gate": "../mcp-gate"}
+    assert SVC["build"]["additional_contexts"] == {
+        "gate": "../mcp-gate",
+        "errors": "../errors-report",
+    }
     assert "COPY --from=gate gate.py /app/gate.py" in dockerfile
     assert "COPY memory_server.py vault.py /app/" in dockerfile
     assert "openssh-client" in dockerfile

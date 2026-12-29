@@ -143,6 +143,7 @@ def test_the_image_puts_the_repos_skills_where_the_server_resolves_them():
     assert SVC["build"]["additional_contexts"] == {
         "skills": "../../skills",
         "gate": "../mcp-gate",
+        "errors": "../errors-report",
     }
     files = _copied_files(_instructions((SERVICE_DIR / "Dockerfile").read_text()))
     want = {
