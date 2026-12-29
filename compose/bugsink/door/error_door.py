@@ -168,7 +168,7 @@ def spool_file(rid: str, prefix: str = "", suffix: str = "") -> str:
     base = os.path.normpath(str(SPOOL / "pending"))
     name = prefix + re.sub(r"[^A-Za-z0-9_-]", "-", rid) + suffix
     full = os.path.normpath(os.path.join(base, name))
-    if os.path.dirname(full) != base:
+    if not full.startswith(base + os.sep) or os.sep in full[len(base) + 1 :]:
         raise ValueError(f"spool name leaves the spool: {rid!r}")
     return full
 
