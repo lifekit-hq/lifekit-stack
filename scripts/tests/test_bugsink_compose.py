@@ -53,8 +53,9 @@ def test_the_image_is_pinned_to_a_patch_release():
 def test_the_tracker_publishes_loopback_only_and_the_door_publishes_nothing():
     assert BUGSINK["ports"] == ["127.0.0.1:18899:8000"]
     assert "ports" not in DOOR
-    for service in (BUGSINK, DOOR):
-        assert set(service["networks"]) == {"default", "lifekit-shared"}
+    assert set(BUGSINK["networks"]) == {"default", "lifekit-shared"}
+    # errors-hook joins the door to Grafana alone (service-level alerts' webhook).
+    assert set(DOOR["networks"]) == {"default", "lifekit-shared", "errors-hook"}
 
 
 def test_the_database_is_sqlite_on_the_srv_directory_and_the_spool_sits_inside_it():

@@ -10561,7 +10561,8 @@ an API starts burning its error budget too fast.
   the budget (7.2% 5xx; 72% over 0.5 s), the slow pair when both the 6h and the 30m window burn
   6 times it (3%; 30%), and only with at least 20 requests in the long window. Each is labelled
   `inbox: errors`: `policies.yml.tmpl` routes it to the `errors-door` contact point, which posts
-  to error-door's `/grafana/<token>` path, and the door makes one Inbox note
+  to error-door's `/grafana/<token>` path over `errors-hook` (an internal network of Grafana and
+  error-door alone; `deploy.sh` and `deploy-project.sh bugsink` create it), and the door makes one Inbox note
   `err-<job>-slo-<alert>-<minute it began firing>` (source `errors`). Nothing reaches Telegram; a
   repeat of one firing is a replay. The Alert remedies rows send the note to the `fix-a-defect`
   skill.

@@ -121,6 +121,7 @@ services:
     networks:
       - default
       - lifekit-shared
+      - errors-hook  # Grafana posts service-level alerts here
     # The relay key directory is owned by uid 1000 (install-errors-relay.sh).
     user: "1000:1000"
     read_only: true
@@ -160,4 +161,7 @@ services:
 networks:
   default: {}
   lifekit-shared:
+    external: true
+  # Grafana <-> error-door only; created by scripts/deploy.sh and deploy-project.sh bugsink.
+  errors-hook:
     external: true

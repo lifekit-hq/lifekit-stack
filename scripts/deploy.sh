@@ -249,6 +249,7 @@ deploy_private_docker_config
 # external, so it must exist before either `up`.
 docker network inspect identity-oidc >/dev/null 2>&1 \
   || docker network create identity-oidc >/dev/null
+errors_hook_network_ensure
 
 say "docker compose up -d --build"
 # The platform project defines no OpenClaw service (they are compose project
