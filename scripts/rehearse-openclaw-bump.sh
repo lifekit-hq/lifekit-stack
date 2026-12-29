@@ -309,7 +309,9 @@ print(d["confirmation"] if d.get("present") else "")
 
 # The migrated copy must be a config the new gateway accepts and boots on:
 # `config validate` (schema only), then a real `gateway run` on the copy with
-# no published port, polled for /healthz from inside the container. The copy
+# no published port, polled from inside the container until it has finished
+# starting (OPENCLAW_STARTUPZ_PROBE): /healthz answers once the listener binds,
+# so a gateway whose startup fails after that would pass it. The copy
 # holds the live automations and every route of the live config, and a
 # placeholder key is not the only thing between a due job and a chat (a
 # literal token, a webhook, a relay), so the probe gateway has no network and
@@ -326,7 +328,7 @@ probe_gateway_start() {
     -v "${DEST}/vault:/home/node/memory:ro" \
     --entrypoint openclaw "${IMAGE}" gateway run --bind loopback >"${DEST}/gateway-start.log" 2>&1 || return 1
   while ((waited < PROBE_WAIT)); do
-    if docker exec "${PROBE_NAME}" node -e 'fetch("http://127.0.0.1:18789/healthz").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' >/dev/null 2>&1; then
+    if docker exec "${PROBE_NAME}" node -e "${OPENCLAW_STARTUPZ_PROBE}" >/dev/null 2>&1; then
       docker rm -f "${PROBE_NAME}" >/dev/null 2>&1 || true
       return 0
     fi

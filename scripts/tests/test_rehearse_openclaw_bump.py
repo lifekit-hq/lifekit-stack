@@ -106,6 +106,10 @@ case "$args" in
     echo "$n" > "$STUB_STATE/validate-calls"
     if [ "$n" -le "${STUB_VALIDATE_BUSY_CALLS:-0}" ]; then cat "$STUB_STATE/validate-busy.json"; exit 1; fi
     exit "${STUB_VALIDATE_RC:-0}" ;;
+  *" exec "*"/startupz"*)
+    # STUB_STARTUP_RC: the gateway listens (its /healthz answers) but its
+    # startup never finishes; STUB_HEALTH_RC: it never answers at all.
+    exit "${STUB_STARTUP_RC:-${STUB_HEALTH_RC:-0}}" ;;
   *" exec "*) exit "${STUB_HEALTH_RC:-0}" ;;
   *" --session-sqlite "*)
     n=$(cat "$STUB_STATE/sqlite-calls" 2>/dev/null || echo 0); n=$((n + 1))
@@ -805,6 +809,15 @@ def test_the_start_probe_gateway_has_no_network_and_runs_no_automation(rig):
 
 def test_gateway_that_never_answers_is_red_and_container_removed(rig):
     r = run(rig, extra_env={"STUB_HEALTH_RC": "1", "PROBE_WAIT": "2"})
+    assert r.returncode == 1
+    assert "gateway-start-failed" in r.stdout
+    assert any(c.startswith("rm -f rehearsal-gateway-") for c in calls(rig))
+
+
+def test_a_gateway_that_listens_but_never_finishes_starting_is_red(rig):
+    # /healthz answers once the listener binds, so the boot check waits for the
+    # library's /startupz probe: a gateway whose startup fails after that is red.
+    r = run(rig, extra_env={"STUB_STARTUP_RC": "1", "PROBE_WAIT": "2"})
     assert r.returncode == 1
     assert "gateway-start-failed" in r.stdout
     assert any(c.startswith("rm -f rehearsal-gateway-") for c in calls(rig))

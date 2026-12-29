@@ -153,8 +153,9 @@ ownership record with `gateway recover-lock` (inspect, then `--confirm` the
 fingerprint; the copy holds the live gateway's owner lease, which 2026.11.7+
 doctor will not reclaim from another pid namespace and waits ~94 s on); it
 never deletes lock files by hand. After doctor it runs `config validate` and
-starts a real gateway on the copy (no published port, `/healthz` polled, container
-removed), so a migrated config the new schema rejects is red. The removed
+starts a real gateway on the copy (no published port, polled until `/startupz` says
+`started`, container removed), so a migrated config the new schema rejects, or one
+the gateway fails to finish starting on, is red. The removed
 probe gateway leaves its own ownership record, so the script recovers the lock
 again before it reads plugin versions. Last, the mail gate probe
 (`scripts/mail-gate-probe`) runs one real Kit turn through a gateway on the copy
