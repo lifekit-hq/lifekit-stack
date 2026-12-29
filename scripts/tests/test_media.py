@@ -65,12 +65,19 @@ for a; do out="$a"; done
 printf 'RIFF' > "$out"
 """
 
+# WHISPER_MODE=slow prints two segments as whisper does while it decodes, then
+# outlasts any time limit.
 WHISPER_STUB = r"""#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 argv = sys.argv[1:]
 open(os.environ["STUB_LOG"], "a").write(json.dumps(argv) + "\n")
 out = Path(argv[argv.index("--output_dir") + 1])
+if os.environ.get("WHISPER_MODE") == "slow":
+    print("Detected language: Ukrainian")
+    print("[00:00.000 --> 00:04.640]  Hello there")
+    print("[00:04.640 --> 00:09.120]  and welcome back")
+    time.sleep(60)
 (out / (Path(argv[-1]).stem + ".txt")).write_text(" Hello\n  there ")
 print("Detected language: Ukrainian")
 """
@@ -89,7 +96,13 @@ def tools(tmp_path, monkeypatch):
     monkeypatch.setenv("YT_DLP", str(_stub(tmp_path / "yt-dlp", YT_DLP_STUB)))
     monkeypatch.setenv("VIDEO_FFMPEG", str(_stub(tmp_path / "ffmpeg", FFMPEG_STUB)))
     monkeypatch.setenv("VIDEO_WHISPER", str(_stub(tmp_path / "whisper", WHISPER_STUB)))
-    for k in ("STUB_MODE", "FFMPEG_MODE", "VIDEO_WHISPER_MODEL", "VIDEO_WHISPER_LANG"):
+    for k in (
+        "STUB_MODE",
+        "FFMPEG_MODE",
+        "WHISPER_MODE",
+        "VIDEO_WHISPER_MODEL",
+        "VIDEO_WHISPER_LANG",
+    ):
         monkeypatch.delenv(k, raising=False)
     work = tmp_path / "work"
     work.mkdir()
@@ -251,6 +264,25 @@ def test_whisper_decodes_greedily(tools):
     argv = tools.calls()[0]
     assert argv[argv.index("--beam_size") + 1] == "None"
     assert argv[argv.index("--best_of") + 1] == "None"
+
+
+def test_a_long_whisper_run_says_every_interval_how_far_it_has_heard(
+    tools, monkeypatch
+):
+    # LIS-711: a watch of a 15-minute video can run for most of half an hour, and
+    # OpenClaw tells the agent that an exec silent for 15 minutes has stalled;
+    # Kit killed such a run (LIS-692). The second is where the last printed
+    # segment ends, 00:09.120.
+    monkeypatch.setenv("WHISPER_MODE", "slow")
+    clip = tools.work / "clip.m4a"
+    clip.write_bytes(b"audio")
+    heard: list[float] = []
+    _, _, _, stopped = media.speech(
+        clip, tools.work, timeout=3.5, progress=heard.append, every=1
+    )
+    assert stopped == 9.12
+    assert 2 <= len(heard) <= 3
+    assert heard[-1] == 9.12
 
 
 def test_a_forced_whisper_language_and_model_are_used_and_reported(tools, monkeypatch):

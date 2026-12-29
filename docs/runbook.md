@@ -3476,10 +3476,20 @@ LIS-683): every message reaches Kit, which runs `watch.py` of the `youtube-trans
   of a reel on the gateway's CPU, greedy 81 s). **Frames:** one still every 5 s, at most 12, 512 px wide, in
   `WATCH_DIR` (default Kit's workspace, `watch/<id>/`), where Kit's file tools can open them; each
   run deletes frame folders older than a day.
-- **Time limit:** a run takes at most `WATCH_SECONDS` (300 s) in all, inside the exec's 1800 s
-  default. Every step gets what is left of it; whisper still going at the end is stopped, and the
-  output keeps the speech it printed so far with `The 300 s time limit stopped the speech at <N> s
-  of <length>.` A download Instagram does not finish in time is a `watch unavailable - ...` line.
+- **Time limit:** a run takes at most `WATCH_SECONDS` (3540 s) in all, a minute inside the exec
+  deadline the skill tells Kit to pass (`timeoutSeconds: 3600`; OpenClaw's 1800 s default is too
+  short). Once the length is known, it takes no longer than a minute plus 3.8 times the length, so
+  a 15-minute video gets 58 minutes; whisper ran at about 1.7 times the length on the gateway's
+  busy CPU, and 3.5 over a 29-minute run while the box ran other builds. Every step gets what is
+  left of it; whisper still going at the end is stopped, and the output keeps the speech it printed
+  so far with `The <limit> s time limit stopped the speech at <N> s of <length>.` A download
+  Instagram does not finish in time is a `watch unavailable - ...` line.
+- **The wait:** a run longer than the exec's wait returns a handle, Kit says in one line that it is
+  watching, and the turn ends; the exit wakes Kit's conversation, and that turn's reply carries the
+  answer. A `Progress:` line every 5 minutes keeps OpenClaw's 15-minute no-output notice from
+  calling the run stalled. The wake shows only the last 2000 characters of the output, and Kit's
+  `read` cannot open the exec's own log under `/tmp`, so the last line, `Whole output: <path>`,
+  names `watch.txt` beside the frames, which holds all of it and goes with them after a day.
 - **Download:** in `$TMPDIR/watch-work/<pid>-*` (the gateway's `/tmp`), deleted when the run ends,
   by SIGTERM or SIGHUP too. A run killed outright leaves its folder; the next run deletes the folder
   of every run whose pid is gone.
@@ -3490,7 +3500,10 @@ LIS-683): every message reaches Kit, which runs `watch.py` of the `youtube-trans
   in to Instagram.
 - **Bump yt-dlp:** edit the `fetch` entry of `youtube-transcript` in `scripts/skills/manifest.yaml`.
 - **Verify:** `docker exec "$G" python3 /home/node/.openclaw/skills/youtube-transcript/watch.py <public reel>`
-  prints the speech and frame paths.
+  prints the speech and frame paths. A proof turn (`scripts/openclaw-proof.sh turn`) prints only
+  Kit's first reply; the answer comes in the turn the exit wakes in the same proof session, after
+  the script has returned. Read it in Kit's Claude CLI session file, the newest one naming the reel
+  under `/home/node/.claude/projects/-home-node--openclaw-agents-kit-workspace/` in the gateway.
 
 ### Mail gate
 

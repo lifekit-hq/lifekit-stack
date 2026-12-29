@@ -15,6 +15,16 @@ killed run left its 70 MB download behind. A run now ends within its time limit
 with the speech heard so far and the stills, or a watch-unavailable line, and
 its download goes on any exit.
 
+Intent (LIS-711, from LIS-692's proof turn after that fix): Kit's exec returned
+a handle and Kit ended its turn, as OpenClaw tells it to; the exit woke Kit with
+only the last 2000 characters of the output, its read tool refused the exec's
+log outside the workspace, and its shell read of that log waited 30 minutes for
+an approval, so no reply carried the transcript in time; and the 300 s limit
+stopped the speech at 139 s of a 300 s reel. A run's last line now names a file
+beside the frames holding the whole output, the limit gives a video up to 15
+minutes 3.8 times its length, and a long run says how far it has heard while it
+runs.
+
 yt-dlp, ffmpeg, ffprobe and whisper are stubs that log their argv, so nothing
 here touches the network or needs the models; one test runs the real ffmpeg
 where it is installed to prove the frame count and width.
@@ -24,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import shutil
 import signal
 import socket
@@ -197,6 +208,55 @@ def test_a_reel_gives_the_words_and_frames_and_the_download_is_gone(box):
     assert all(str(f) in r.stdout for f in frames)
     assert "  25 s  " in r.stdout  # the sixth still is 25 s in
     assert not Path(box.workdir_file.read_text()).exists()
+
+
+def test_the_last_line_names_a_file_beside_the_frames_with_the_whole_output(box):
+    r = box.run(REEL, STUB_FRAMES="6")
+    assert r.returncode == 0, r.stderr
+    *body, last = r.stdout.rstrip("\n").splitlines()
+    assert last.startswith("Whole output: ")
+    whole = Path(last.removeprefix("Whole output: "))
+    assert whole.parent.parent == box.frames_dir
+    frames = sorted(whole.parent.glob("frame-*.jpg"))
+    assert len(frames) == 6
+    kept = whole.read_text()
+    assert "so this is how I cut my morning routine in half" in kept
+    assert all(str(f) in kept for f in frames)
+    assert kept.splitlines() == [ln for ln in body if not ln.startswith("Progress: ")]
+
+
+@pytest.mark.parametrize(
+    "seconds,minutes",
+    [
+        ("57", 5),  # 60 s to start + 3.8 x 57 s = 276.6 s
+        ("900", 58),  # the 15-minute cap: 60 s + 3.8 x 900 s = 3480 s
+    ],
+)
+def test_a_progress_line_with_the_run_s_limit_is_out_while_whisper_runs(
+    box, seconds, minutes
+):
+    # OpenClaw calls an exec with no output for 15 minutes stalled, so the line
+    # must leave while the run goes on, not with the rest at its end; the limit
+    # it names is the speech's need for a video this long.
+    p = subprocess.Popen(
+        [sys.executable, str(SKILL / "watch.py"), REEL],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        env=box.env(STUB_WHISPER="slow", STUB_SECONDS=seconds),
+        start_new_session=True,
+    )
+    try:
+        ready, _, _ = select.select([p.stdout], [], [], 30)
+        assert ready, "no output while whisper runs"
+        assert p.stdout.readline() == (
+            f"Progress: hearing the speech of {seconds} s; "
+            f"this run ends within {minutes} min.\n"
+        )
+        assert p.poll() is None
+    finally:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait(timeout=10)
 
 
 def test_a_reel_is_fetched_direct_with_the_caps_and_without_a_shell(box):
