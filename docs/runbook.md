@@ -5720,13 +5720,26 @@ reads a ref in the VPS clone.
 
 ## Deploy host lock
 
-`scripts/deploy.sh`, `scripts/deploy-openclaw.sh`, `scripts/deploy-project.sh` and
-`scripts/rehearse-openclaw-bump.sh` never run on the box at the same time. Each takes one host lock before it starts its work:
+`scripts/deploy.sh`, `scripts/deploy-openclaw.sh` and `scripts/deploy-project.sh`
+never run on the box at the same time. Each takes one host lock before it starts its work:
 `/var/lib/lifekit/deploy.lock` (`flock`, `scripts/lib/deploy-lock.sh`), held
 until the script exits. While one holds it, the other waits and logs
 `deploy lock: waiting up to 3600s for ..., held by <script> pid <pid> (run <id>) since <time>`.
 After `LIFEKIT_DEPLOY_LOCK_WAIT` seconds (default 3600) it exits 1 without
 starting, and a deploy ends red. A manual run on the box takes the lock too.
+
+`scripts/rehearse-openclaw-bump.sh` takes the same lock only while it reads the
+live state, which an OpenClaw deploy migrates in place: it builds its image
+first, then takes the lock, copies the state, and releases it (`copy taken;
+released the host deploy lock` in its log). A deploy that starts during a
+rehearsal waits for that copy, not for the rest of the run. On 2026-12-28, when
+the rehearsal still held the lock to its end, a pull request's rehearsal (run
+52396609718) kept main's Deploy run 52398988659 waiting 47 minutes, though its
+copy of the live state took about two minutes. `--lint-only`, which reads the live state to
+the end, and a run with `--image`, whose tag a deploy may move, hold the lock to
+the end. Rehearsals never overlap one another: each holds
+`/var/lib/lifekit/rehearsal.lock` for its whole run, since they share the
+`lifekit-openclaw:rehearse` tag.
 
 - The lock replaces a shared GitHub concurrency group. GitHub keeps one pending
   run per group and cancels it when another run queues, even with
@@ -5739,7 +5752,9 @@ starting, and a deploy ends red. A manual run on the box takes the lock too.
   deploy calls `deploy_lock_acquire` from `scripts/lib/deploy-lock.sh` instead.
 - To see who holds it: `cat /var/lib/lifekit/deploy.lock` names the last holder,
   and `fuser -v /var/lib/lifekit/deploy.lock` lists the processes holding it now
-  (`fuser` is in Debian's `psmisc` package). The lock ends when its holder exits,
+  (`fuser` is in Debian's `psmisc` package). `/proc/locks` names the pid of the
+  short `flock` process that took it, which has exited; the lock stays with the
+  script that opened fd 9, which `fuser` lists. The lock ends when its holder exits,
   so there is no file to delete after a crash.
 
 ## Per-project deploys
@@ -7380,9 +7395,9 @@ for `self-hosted`, which the deploy runner does not carry. `scripts/tests/test_r
 fails when a job a pull request starts asks for `lifekit-deploy`, or when a self-hosted job a
 main deploy waits on asks for anything else.
 
-The two runners run jobs at the same time, but every deploy script and the bump rehearsal
-still take the host lock (`scripts/lib/deploy-lock.sh`): a deploy never overlaps another
-deploy or a rehearsal, and one that starts while a rehearsal runs waits for it. Both runners
+The two runners run jobs at the same time, but every deploy script still takes the host lock
+(`scripts/lib/deploy-lock.sh`): a deploy never overlaps another deploy, and one that starts
+while a rehearsal copies the live state waits for that copy ("Deploy host lock"). Both runners
 run as `lifekit`, and an idle one uses 20 to 50 MiB. The "CI runners" row of
 [resource-budget.md](./resource-budget.md) counts both.
 

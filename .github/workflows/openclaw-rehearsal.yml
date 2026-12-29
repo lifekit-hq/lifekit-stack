@@ -32,8 +32,9 @@ permissions:
 # still waiting, and a run already going finishes. Never deploy.yml's group:
 # GitHub cancels a group's pending run when another queues, so a rehearsal
 # there dropped a pending Deploy of main (run 51739410984). Instead,
-# scripts/rehearse-openclaw-bump.sh takes the host deploy lock, so it never
-# runs on the box while a deploy does, whichever runner picks either up.
+# scripts/rehearse-openclaw-bump.sh takes the host deploy lock while it copies
+# the live state, so it never copies while a deploy migrates it, whichever
+# runner picks either up, and a deploy waits for that copy only.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false

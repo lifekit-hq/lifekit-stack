@@ -30,11 +30,17 @@ Rehearse `doctor --fix` for an OpenClaw image on a copy of the live state.
 
 Environment: ENV_FILE (OpenClaw's live env file, only its keys are read), REHEARSAL_ROOT
 (default ~/rehearsal), DOCKER_TIMEOUT (seconds per docker run, default 1800),
-LIFEKIT_DEPLOY_LOCK (the host deploy lock, default /var/lib/lifekit/deploy.lock)
-and LIFEKIT_DEPLOY_LOCK_WAIT (seconds to wait for it, default 3600).
+LIFEKIT_DEPLOY_LOCK (the host deploy lock, default /var/lib/lifekit/deploy.lock),
+LIFEKIT_REHEARSAL_LOCK (default rehearsal.lock beside it) and
+LIFEKIT_DEPLOY_LOCK_WAIT (seconds to wait for either lock, default 3600).
 
-Every mode first takes the host deploy lock (scripts/lib/deploy-lock.sh), so a
-rehearsal never runs while scripts/deploy.sh does, and a deploy waits for it.
+Every mode first takes the rehearsal lock, held to the end, so two rehearsals
+never share the rehearsal tag. After the image build it takes the host deploy
+lock (scripts/lib/deploy-lock.sh) before it reads the live state, which a
+deploy migrates. A full run with the default tag releases it once the copy is
+taken, so a deploy waits for the copy, not the whole rehearsal. --lint-only,
+which reads the live state to the end, and an --image tag, which a deploy may
+move, keep it to the end.
 
 A red run keeps the copy and names its path in the summary; an aborted run
 removes it. The rehearsal image tag is removed on every exit path. Copies older
@@ -609,8 +615,35 @@ run_lint() {
   [[ "${UNTOLERATED}" == "-" ]] || RED+=("lint-findings")
 }
 
+# Two rehearsals at once would share the one rehearsal tag: the second's build
+# moves it under the first, and the first's exit removes it from the second.
+# Taken before the host deploy lock and held to the end; no deploy takes it, so
+# the two locks never wait on each other in a circle.
+REHEARSAL_LOCK_FILE="${LIFEKIT_REHEARSAL_LOCK:-$(dirname "${DEPLOY_LOCK_FILE}")/rehearsal.lock}"
+rehearsal_lock_acquire() {
+  local wait="${LIFEKIT_DEPLOY_LOCK_WAIT:-3600}" holder
+  exec 8>>"${REHEARSAL_LOCK_FILE}" || die "rehearsal lock: cannot open ${REHEARSAL_LOCK_FILE} as $(id -un)"
+  if ! flock -n 8; then
+    holder="$(cat "${REHEARSAL_LOCK_FILE}" 2>/dev/null || true)"
+    say "rehearsal lock: waiting up to ${wait}s for ${REHEARSAL_LOCK_FILE}, held by ${holder:-another rehearsal}"
+    flock -w "${wait}" 8 || die "rehearsal lock: ${REHEARSAL_LOCK_FILE} stayed held for ${wait}s; this rehearsal did not start"
+  fi
+  printf 'rehearse-openclaw-bump.sh pid %s%s since %s\n' "$$" "${GITHUB_RUN_ID:+ (run ${GITHUB_RUN_ID})}" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"${REHEARSAL_LOCK_FILE}"
+}
+
+# Past the copy, a full run reads only the copy and its own tag, which no deploy
+# builds, moves or removes, so a waiting deploy goes ahead beside the rest of it.
+# A tag given with --image is one a deploy may move (lifekit-openclaw:local), so
+# that run keeps the lock to the end.
+release_deploy_lock_after_copy() {
+  ((BUILT)) || return 0
+  deploy_lock_release
+  say "copy taken; released the host deploy lock, so a deploy can run beside the rest"
+}
+
 # ---------------------------------------------------------------- main
-deploy_lock_acquire
+rehearsal_lock_acquire
 
 if ((!LINT_ONLY && DEFAULT_DEST)) && [[ -d "${ROOT}" ]]; then
   find "${ROOT}" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
@@ -636,6 +669,11 @@ if [[ "${IMAGE}" == "${REHEARSE_TAG}" ]]; then
   run_timeout docker build -t "${REHEARSE_TAG}" -f "${REPO}/compose/openclaw-gateway/Dockerfile" "${REPO}/compose/openclaw-gateway"
 fi
 
+# An OpenClaw deploy migrates the live state in place (doctor --fix, plugin
+# installs, the config patch); a copy taken partway through one is torn. The
+# build above reads no live state, so a bump's uncached build holds no deploy back.
+deploy_lock_acquire
+
 IMG_UID="$(run_timeout docker run --rm --entrypoint id "${IMAGE}" -u)"
 [[ "${IMG_UID}" == "$(id -u)" ]] || die "image runs as uid ${IMG_UID}, this account is $(id -u); the copy would end up with foreign ownership"
 CORE_VER="$(run_timeout docker run --rm --entrypoint openclaw "${IMAGE}" --version 2>/dev/null | awk '{print $2}' || true)"
@@ -652,6 +690,7 @@ fi
 say "copying state"
 copy_state
 cp "${DEST}/config/openclaw.json" "${DEST}/config.before.json" 2>/dev/null || true
+release_deploy_lock_after_copy
 match_token_to_auth_mode
 
 say "clearing the copied gateway ownership record"
@@ -665,7 +704,9 @@ oc_copy doctor --fix --non-interactive >"${DEST}/doctor-fix.log" 2>&1 || FIX_RC=
 if ((FIX_RC != 0)) && grep -qiE 'malformed|database is locked|SQLITE_BUSY' "${DEST}/doctor-fix.log"; then
   # The copy came from a running gateway; one re-copy for a torn snapshot.
   say "torn SQLite snapshot suspected; re-copying once"
+  deploy_lock_acquire
   copy_state
+  release_deploy_lock_after_copy
   LOCK_RC=0
   recover_copied_lock
   FIX_RC=0

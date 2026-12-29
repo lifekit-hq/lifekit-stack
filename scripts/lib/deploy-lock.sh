@@ -14,7 +14,10 @@
 # (scripts/tests/test_workflow_concurrency.py); this lock orders runs of
 # different workflows, and runs by hand on the box.
 #
-# The lock is an flock on one file, held on fd 9 until the process exits.
+# The lock is an flock on one file, held on fd 9 until the process exits or
+# calls deploy_lock_release. The deploy scripts hold it to the end. The bump
+# rehearsal releases it once it has copied the live state, so a deploy waits for
+# that copy, not for the whole rehearsal (an hour at its job's cap).
 # deploy.sh re-execs itself after its git pull: the fd survives the exec, and
 # LIFEKIT_DEPLOY_LOCK_HELD stops the second pass from waiting on its own lock.
 # A child inherits fd 9 as well, so a background process left running past the
@@ -44,4 +47,17 @@ deploy_lock_acquire() {
   printf '%s pid %s%s since %s\n' "${0##*/}" "$$" "${GITHUB_RUN_ID:+ (run ${GITHUB_RUN_ID})}" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"${DEPLOY_LOCK_FILE}"
   export LIFEKIT_DEPLOY_LOCK_HELD=1
+  DEPLOY_LOCK_TAKEN=1
+}
+
+# Releases only a lock this shell took. One it inherited through
+# LIFEKIT_DEPLOY_LOCK_HELD shares its parent's open file, so unlocking fd 9 here
+# would release the parent's lock while the parent still works. The unlock comes
+# before the close because a child started under the lock may still hold a copy
+# of fd 9, and the lock lasts until every copy is closed.
+deploy_lock_release() {
+  [[ -n "${DEPLOY_LOCK_TAKEN:-}" ]] || return 0
+  flock -u 9
+  exec 9>&-
+  unset LIFEKIT_DEPLOY_LOCK_HELD DEPLOY_LOCK_TAKEN
 }

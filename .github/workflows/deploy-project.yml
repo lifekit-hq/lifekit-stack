@@ -90,7 +90,8 @@ jobs:
     steps:
       # Same rule as deploy.yml: a run queued behind this group's current one
       # deploys a newer commit moments after, so deploying now is wasted work.
-      # GitHub reports a run blocked by the group as "queued". The run is then
+      # GitHub reports a run blocked by the group as "pending" and one waiting
+      # for a runner as "queued"; both count. The run is then
       # cancelled (job `superseded`) rather than left green: its commit was
       # never deployed, and a green run is what the next run diffs against.
       - name: Skip if superseded
@@ -100,8 +101,8 @@ jobs:
           WORKFLOW: ${{ inputs.workflow }}
         run: |
           newer=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow "${WORKFLOW}" \
-            --status queued --json databaseId \
-            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID})] | length")
+            --json databaseId,status \
+            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID} and (.status == \"pending\" or .status == \"queued\"))] | length")
           if [[ "${newer}" -gt 0 ]]; then
             echo "Superseded by a newer queued run for main; skipping deploy."
             echo "skip=true" >> "$GITHUB_OUTPUT"

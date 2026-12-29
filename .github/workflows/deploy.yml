@@ -48,16 +48,18 @@ jobs:
       # (cancel-in-progress: true), so instead: if a newer run is already
       # queued behind us, it will deploy a newer SHA moments after we finish -
       # deploying now is wasted work, skip it. GitHub reports a run blocked by
-      # this concurrency group as "queued" at the run level, which is what
-      # this checks.
+      # this concurrency group as "pending" at the run level and one waiting
+      # for a runner as "queued", so this counts both. It used to count
+      # "queued" alone, so Deploy OpenClaw run 52398988656 missed run
+      # 52406650579 pending behind it on 2026-12-28 and deployed anyway.
       - name: Skip if superseded
         id: superseded
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           newer=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow deploy.yml \
-            --status queued --json databaseId \
-            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID})] | length")
+            --json databaseId,status \
+            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID} and (.status == \"pending\" or .status == \"queued\"))] | length")
           if [[ "${newer}" -gt 0 ]]; then
             echo "Superseded by a newer queued run for main; skipping deploy."
             echo "skip=true" >> "$GITHUB_OUTPUT"

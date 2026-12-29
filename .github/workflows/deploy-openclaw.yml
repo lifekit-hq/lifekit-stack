@@ -54,16 +54,17 @@ jobs:
     steps:
       # Same rule as deploy.yml: a run queued behind this group's current one
       # deploys a newer commit moments after, so deploying now is wasted work.
-      # GitHub reports a run blocked by the group as "queued". The newer run
-      # diffs from the box's own mark, so this one's change is not lost.
+      # GitHub reports a run blocked by the group as "pending" and one waiting
+      # for a runner as "queued"; both count. The newer run diffs from the
+      # box's own mark, so this one's change is not lost.
       - name: Skip if superseded
         id: superseded
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           newer=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow deploy-openclaw.yml \
-            --status queued --json databaseId \
-            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID})] | length")
+            --json databaseId,status \
+            --jq "[.[] | select(.databaseId > ${GITHUB_RUN_ID} and (.status == \"pending\" or .status == \"queued\"))] | length")
           if [[ "${newer}" -gt 0 ]]; then
             echo "Superseded by a newer queued run for main; skipping deploy."
             echo "skip=true" >> "$GITHUB_OUTPUT"
