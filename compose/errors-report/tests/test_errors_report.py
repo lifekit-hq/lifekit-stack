@@ -75,7 +75,7 @@ def test_an_exception_arrives_with_its_release_and_no_value(tracker, monkeypatch
     assert errors_report.init("memory-mcp", dsn=tracker) is True
     log = logging.getLogger("memory-mcp")
     try:
-        secret_local = NOTE_BODY  # noqa: F841 - a local the SDK must not send
+        note_local = NOTE_BODY  # noqa: F841 - a local the SDK must not send
         raise ValueError(f"cannot send {NOTE_BODY}")
     except ValueError:
         log.exception("send_note failed for %s", NOTE_BODY)
@@ -87,7 +87,7 @@ def test_an_exception_arrives_with_its_release_and_no_value(tracker, monkeypatch
     assert event["exception"]["values"][0]["type"] == "ValueError"
     assert event["logentry"]["message"] == "send_note failed for %s"
     sent = b"".join(Ingest.received).decode("latin-1")
-    for fragment in ("GP appointment", "the clinic", "secret_local"):
+    for fragment in ("GP appointment", "the clinic", "note_local"):
         assert fragment not in sent
 
 
