@@ -32,6 +32,7 @@ fi
 # Avoids depending on a long-running openclaw-cli container.
 # `sudo -u lifekit` runs as the user that owns the compose dir + .env, so we
 # don't need to relax permissions on those for the admin user.
-# The openclaw-cli service's entrypoint is `node dist/index.js`, so we pass
-# subcommand args directly (no leading `openclaw`).
+# The openclaw-cli service's entrypoint is the image's `openclaw` (the door of
+# docs/runbook.md "Proof runs"), so we pass subcommand args directly (no
+# leading `openclaw`).
 exec ssh $TTY_FLAG "$VPS" "sudo -u lifekit bash -c 'cd $COMPOSE_DIR && docker compose -p openclaw --env-file $ENV_FILE --profile cli run --rm --no-deps openclaw-cli $(printf '%q ' "$@")'"

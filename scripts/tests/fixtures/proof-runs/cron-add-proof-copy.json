@@ -1,0 +1,45 @@
+{
+  "id": "7386858d-39da-4e05-a999-3532f0db3780",
+  "displayName": "Proof of Today brief",
+  "agentId": "kit",
+  "name": "proof-today-brief-20261228T094000Z",
+  "description": "A proof copy of today-brief, delivering nowhere; removed after its run (scripts/openclaw-proof.sh, lifekit-stack).",
+  "enabled": true,
+  "deleteAfterRun": false,
+  "createdAtMs": 1798450695598,
+  "schedule": {
+    "kind": "at",
+    "at": "2027-12-28T09:38:14.000Z"
+  },
+  "sessionTarget": "isolated",
+  "wakeMode": "now",
+  "payload": {
+    "kind": "agentTurn",
+    "message": "TOOL message {\"action\":\"send\",\"channel\":\"telegram\",\"target\":\"123456789\",\"message\":\"brief card from the row\"}",
+    "timeoutSeconds": 900,
+    "lightContext": true,
+    "toolsAllow": [
+      "*"
+    ]
+  },
+  "delivery": {
+    "mode": "none"
+  },
+  "failureAlert": false,
+  "scheduledToolPolicy": {
+    "version": 1,
+    "mode": "trusted"
+  },
+  "ownerProfileId": "gateway-owner",
+  "state": {
+    "nextRunAtMs": 1829986694000
+  },
+  "updatedAtMs": 1798450695598,
+  "configRevision": "sha256:9kkRH5BHs12ou6NSm9sf8-f9mqMQAhbsFSGWIis8mNc",
+  "reauthorizationRequired": false,
+  "nextRunAtMs": 1829986694000,
+  "deliveryPreview": {
+    "label": "not requested",
+    "detail": "not requested"
+  }
+}

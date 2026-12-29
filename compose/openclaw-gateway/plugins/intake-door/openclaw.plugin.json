@@ -1,7 +1,7 @@
 {
   "id": "intake-door",
   "name": "Intake door",
-  "description": "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list and the run's working notes out of that run's message; folds Kit's Telegram messages past their 10-line cap; ends a list before the line after it in rich Telegram messages",
+  "description": "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list and the run's working notes out of that run's message; folds Kit's Telegram messages past their 10-line cap; ends a list before the line after it in rich Telegram messages; stops every delivery of a proof run",
   "activation": {
     "onStartup": true
   },

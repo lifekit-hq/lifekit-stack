@@ -489,8 +489,8 @@ the check keeps it under 8192 bytes.
 Prove it after the deploy: `openclaw approvals get --json` lists Kit's grants and
 `openclaw exec-policy show --agent kit` reads `ask` on a miss; then, in Kit's chat, ask for a command off
 the list (for example `ls /home/node`): the prompt arrives in the owner's DM and the command runs only
-after Allow once. Then run the digest once (`openclaw cron run <needs-you-digest id> --expect-final
---json`) and read its run for a denied exec.
+after Allow once. Then prove the digest once (`scripts/openclaw-proof.sh row <needs-you-digest id>`) and
+read its output for a denied exec.
 
 Roll back in this order: (1) on the host, `openclaw config patch` Kit's `tools.exec` to
 `{"mode":"full"}` (dry-run first); (2) in a pull request, set `agent.json`'s `tools.exec.mode` to `full`,
@@ -573,8 +573,8 @@ confinement leaves Ledger:
 
 Prove it after the deploy: `openclaw exec-policy show --agent learnclaw` (and `finance`) reads `ask on miss`;
 `openclaw approvals get --json` lists the grants; then in the agent's chat ask for a command off the list
-(for example `ls /home/node`): the prompt arrives in the owner's DM. Run `leetcode-daily` once
-(`openclaw cron run <id>`) to see its command granted. For Ledger's confinement, the agents check reads
+(for example `ls /home/node`): the prompt arrives in the owner's DM. Prove `leetcode-daily` once
+(`scripts/openclaw-proof.sh row <id>`) to see its command granted. For Ledger's confinement, the agents check reads
 `finance ok`, and a Ledger turn asked to `read` `/home/node/.openclaw/openclaw.json` gets "Path escapes sandbox
 root" while `memory_get` on `/home/node/memory/domains/finance.md` still returns the page.
 
@@ -1112,7 +1112,7 @@ the stored script differs; the same script converges the row's failure alert (`-
 --failure-alert-after 1 --failure-alert-mode announce --failure-alert-channel telegram
 --failure-alert-account-id finance --failure-alert-to <chat>`, the chat from `FINANCE_PULSE_ALERT_CHAT` or
 `LIFEKIT_TELEGRAM_CHAT` in the host env file), so a gate fault always reaches Telegram, from Ledger's own bot; after merge run it on the host as `lifekit`, then check one
-gated run: `openclaw cron run <id> --expect-final --json` (afternoon runs with nothing pending report no run). **Undo:**
+gated run: `scripts/openclaw-proof.sh row <id>` (afternoon runs with nothing pending report no run). **Undo:**
 `openclaw cron edit <id> --clear-trigger`, and keep the script from re-adding it (revert this change).
 
 **When a ledger-pulse run times out**, read "Which limit a cron timeout hit" (under "Cron declarations
@@ -1177,7 +1177,7 @@ each a gate that takes `query.js`'s place on the row and so also appends its inb
 Either way the digest needs an idle rule. An idle tick runs no reader turn, so the digest finds no fresh reader reply and posts
 no mail lines on its card (and a crew note). The rule reads the gate's last empty check: `door.py mail-idle` for the first change; for the
 second, the trigger's `state`, which needs a read the digest can make. Check one idle and one busy tick:
-`openclaw cron run <id> --expect-final --json`. **Undo:** `openclaw cron edit <id> --clear-trigger`, and revert the script
+`scripts/openclaw-proof.sh row <id>`. **Undo:** `openclaw cron edit <id> --clear-trigger`, and revert the script
 change.
 
 **Lanes for market signals.** finance-sentry delivers a severe intraday move (a held name moving 2x its alert bar) immediately by wake; routine `MarketStructure` and `NewsCluster` signals are held and batched into the three-times-a-day `ledger-pulse`, step 1 of `scripts/finance-pulse.md`.
@@ -1316,9 +1316,10 @@ so the message carries the checklist (the placeholder above does not), the
 timeout matches the script's declared value, and the row gets its gate and its
 failure alert (the creation payload above sets neither).
 
-**Verify** after creating or after any change to the row: trigger one run
-(`openclaw cron run <id> --expect-final --json`) and confirm the result's
-`sessionKey` matches `agent:finance:cron:<id>:run:<uuid>` (a fresh uuid per
+**Verify** after creating or after any change to the row: prove one run
+(`scripts/openclaw-proof.sh row <id>`, which must end ok), then read the row's
+next scheduled run (`openclaw cron runs <id> --limit 1 --sort desc --json`) and
+confirm its `sessionKey` matches `agent:finance:cron:<id>:run:<uuid>` (a fresh uuid per
 run, never the old `agent:finance:main:heartbeat`) and `deliveryStatus` is
 `delivered` or `not-requested` (a `NO_REPLY` reply sends nothing, so
 `not-requested` there is correct, not a failure). `openclaw cron show <id>`
@@ -1586,8 +1587,8 @@ the new `modelPolicy.allow` lists only the 5.5 models. Steps 3 onward run after 
    (the core version is `openclaw --version`); then
    `openclaw plugins inspect <id>` shows the exact version and `openclaw security audit` drops
    the unpinned-spec warning.
-4. Tool allow-list: run one verification turn first (`openclaw agent --agent kit -m "list your
-   tools" --json`) and confirm the Workspace and finance-sentry MCP tools reach Kit under their
+4. Tool allow-list: run one verification turn first (`scripts/openclaw-proof.sh turn "list your
+   tools"`) and confirm the Workspace and finance-sentry MCP tools reach Kit under their
    real names. Only then remove the unknown `tools.allow` names startup warns about (`edit`,
    `process`, `video_generate`, `show_widget`, `progress_card`, `ask_user`, `mcp__*`, `memory_*`,
    `openclaw__*`) and add `intent` to Kit's and finance's allow. `tools.allow` is a replacing
@@ -2395,13 +2396,11 @@ Operator steps, once per host. None of them restarts the gateway:
 `session:agent:kit:main` and its delivery as an announce on channel `telegram`, account
 `default`, to the owner chat, and the reader's delivery as none; `cron list --json` shows each row's
 `payload.toolsAllow`. That is the stored field only; to see that a run is held to it,
-run the reader once, `cron run <reader id> --expect-final --json`, and confirm from
-`cron runs <reader id> --limit 1 --json` (or the `cron:<reader id>` session
-transcript) that it called only the two Gmail read tools, and read that entry's
-`summary` to check both marker lines are present with the mail section between
-them. Then, within 90 minutes,
-run the digest, `cron run <id> --expect-final --json`:
-against an empty ledger and no new mail it sends "Nothing needs you today." (before noon, after a brief that counted every open decision, nothing). With one entry in `open.json`, the digest arrives in Kit's Telegram chat with that entry's line and a Decide (1) button and no working notes. Run alone, the digest says the mail read last ran at its
+read the reader's next scheduled run, `cron runs <reader id> --limit 1 --sort desc --json` (or the
+`cron:<reader id>` session transcript): it called only the two Gmail read tools, and that entry's
+`summary` has both marker lines with the mail section between them. Then, within 90 minutes,
+prove the digest, `scripts/openclaw-proof.sh row <id>`, which prints what it would send:
+against an empty ledger and no new mail "Nothing needs you today." (before noon, after a brief that counted every open decision, nothing). With one entry in `open.json`, the held-back digest has that entry's line and no working notes; its Decide (1) button is not part of the held text, so the next scheduled digest shows it. Run alone, the digest says the mail read last ran at its
 time, or has not run yet.
 
 **Mail section rollback:** `openclaw cron rm <reader id>` stops the mail read; the
@@ -3286,9 +3285,9 @@ week's counts, `life-state week` prints a `window:` with the days captured, and
 prints last month's and the month before's steps closed, `relay.sh day` prints today's cards
 answered and changes merged, and `lens.py day` prints today's `Floors:` and `Seen:` lines (its body
 lane reads `not read` outside a Kit run, which alone holds the wger token); `openclaw approvals get --json` lists
-Kit's `life-state` grant with `argPattern` `^week$`. `openclaw cron run <id>` on
+Kit's `life-state` grant with `argPattern` `^week$`. `scripts/openclaw-proof.sh row <id>` on
 `evening-journal`, `today-brief`, `sunday-review` and
-`monthly-review` each delivers one Telegram message that follows its page section. `j: test` and
+`monthly-review` each prints one held-back Telegram message that follows its page section. `j: test` and
 `floors: <the first letter of each lane>` in Kit's chat land under `## Journal` and `## Floors` in
 today's note (take them out after). A word changed in the Evening journal section shows in the next
 `evening-journal` run after the vault sync, with no deploy.
@@ -3360,8 +3359,9 @@ chmod 600 ~/morning-message-row.jsonl
 python3 scripts/cron/reconcile.py apply
 ```
 
-**Verify.** `bash scripts/check-cron-declarations.sh` exits 0. `openclaw cron run <today-brief id>` delivers one
-rich message of at most 10 visible lines with its Day plan, Workout and Held back folded, and no second message.
+**Verify.** `bash scripts/check-cron-declarations.sh` exits 0. `scripts/openclaw-proof.sh row <today-brief id>`
+prints one held-back rich message of at most 10 visible lines with its Day plan, Workout and Held back folded,
+and no second message.
 
 **Undo.** `openclaw cron edit <today-brief id> --message "<the saved message>" --tools <the saved toolsAllow,
 comma-separated>`. A revert of the pull request alone leaves the live row as applied, since `reconcile.py apply`
@@ -4075,6 +4075,67 @@ and closes outside it is no section.
   and each section folded shut.
 - **Turn it off:** revert the change and redeploy; the deploy reloads the plugin.
 
+### Proof runs
+
+A proof is a turn or an automation run started to see a change work: the deploy smoke, the bump rehearsal, a
+check after a pull request. On the live gateway every such run shared the owner's delivery path, so proofs
+reached the owner's Telegram chat as real messages: forced runs of live automations (`openclaw cron run
+<id>`), stand-in button taps sent as turns into Kit's own session, and an exec approval prompt from a test
+turn. A proof now delivers to no chat, and nobody needs to watch one.
+
+- **Proof sessions:** a session whose own name is `proof`, `probe` or `deploy-smoke`, alone or followed by
+  `-`, `_`, `.` or `:` (`agent:<id>:explicit:proof-...`, `agent:<id>:probe`, a job's `session:proof-...` target), or a run of an
+  automation named `proof-...`.
+- **Seam, the gateway:** the `message_sending` hook of the `intake-door` plugin (`proof-run.js` decides)
+  cancels every delivery of a proof session or a proof job's run: the reply, the message tool's sends, a
+  cron announce and an exec approval prompt. It learns proof job ids from the `cron_changed` events, whose
+  `started` comes before any delivery of the run. A command automation's announce and a CLI send carry no
+  session key, so the CLI door below covers those. It keeps each held-back message's text, not the chat it
+  was for, in `/home/node/.openclaw/proof-held/` (one file per proof, deleted a day after its last write),
+  so the proof tool can show it.
+- **Seam, the CLI:** the gateway image's `openclaw` is `compose/openclaw-gateway/openclaw-door.sh`. With
+  `OPENCLAW_LIVE_DOOR=on`, which compose sets on `openclaw-gateway` and `openclaw-cli` only, it refuses
+  (exit 77, naming the proof to run instead): `cron run` or `automations run` of a job that is not a proof
+  job (`--due` passes: that run is the schedule's; so does the one re-run of "MCP-start failures" below,
+  when the job's latest run failed that way and so sent nothing); `agent` outside a proof session or with
+  `--deliver`, `--to`, `--channel` or `--reply-*`, and `agent exec`; every `message` action but `read`,
+  `search`, `pins`, `reactions` and `permissions`, unless it carries `--dry-run` (which prints the payload
+  and sends nothing); `system event` outside a proof session. Every other command runs unchanged, and the
+  gateway itself starts as `node dist/index.js`, so it never meets the door.
+- **The proof tool:** `scripts/openclaw-proof.sh` on the VPS host, as `lifekit`:
+  - `openclaw-proof.sh row <job-id|name>` adds a copy of the row (`proof-<name>-<time>`, same agent,
+    payload, model, tools and session kind) with delivery `none` and no failure alert, runs it, prints the
+    run's status, its final text and every message the gateway held back (a message-tool card included), and
+    removes the copy. A row that runs in the agent's `main` or `current` session is the owner's chat; the
+    tool refuses it and names the turn proof.
+  - `openclaw-proof.sh turn [--agent <id>] <message>` runs one turn in a new proof session and prints the
+    reply and what the gateway held back. A stand-in button tap is a turn whose message is the tap's text
+    (`callback_data: brief:...`). An exec that needs the owner's approval waits in a proof turn, because its
+    prompt reaches no chat; the tool ends the turn after `--timeout` plus 30 s and says so. Prove such a
+    command with `row`: an automation run denies it at once ("Kit's exec asks the owner on Telegram").
+  - `kit-notify.sh send --proof` runs the one-shot notice as a proof job ("Kit one-shot notice").
+- **The rehearsal:** `rehearse-openclaw-bump.sh` starts the copy's gateway with no network and no scheduled
+  jobs (`OPENCLAW_SKIP_CRON=1`), like its mail gate probe.
+- **A live run the owner asked for:** only when the owner asked for that live run in their own words,
+  `docker exec -e OPENCLAW_LIVE_RUN=owner-asked <gateway> openclaw ...` passes the door, which says so on
+  stderr. A proof session still delivers nothing.
+- **Limit:** only the delivery is held back. A proof copy runs the row's tools and scripts, so what the row
+  records as sent or shown (the digest's and the urgent check's shown list, a ledger) holds the proof's
+  items, which then never reach the owner; prove such a row when its items do not matter, or read them in
+  the tool's output. A pending approval in a proof turn still sends Telegram's short "typing" status to the
+  owner's chat, which is not a message. A call made around the door (`node /app/openclaw.mjs`, the gateway's
+  HTTP API) is not refused, and a proof session's turn can still start a live run through an agent tool such
+  as `cron`.
+- **Tests:** `scripts/tests/test_proof_runs.py` replays the session keys, `cron_changed` events and CLI
+  outputs of a local OpenClaw 2026.12.14 gateway (`scripts/tests/fixtures/proof-runs`) through the plugin,
+  the door and the proof tool, and checks that the plugin and the tool name a proof's held-back file alike;
+  `test_kit_notify.py` and `test_rehearse_openclaw_bump.py` own their parts.
+- **Verify live:** `docker exec openclaw-openclaw-gateway-1 openclaw message send --target 1 --message x`
+  exits 77 with `refused on the live gateway`, and the gateway log has `intake-door: held back a delivery of
+  proof session <session key>` for each delivery a proof made.
+- **Turn it off:** revert the change and redeploy; the image build and the deploy's plugin reload take both
+  seams away.
+
 ### Envelope and receipt
 
 Every door that takes work carries one envelope and returns one receipt at once. The text
@@ -4380,9 +4441,9 @@ leaves both crons on Kit, each with a note, so the merge changes nothing before 
    `openclaw cron list --all --json` - `doc-door` and `needs-you-mail-reader` show `agentId: reader`
    and `payload.toolsAllow` `exec` / the two Gmail reads; `openclaw approvals get --json` - the
    reader's allowlist is the door path and nothing else.
-6. Run both jobs once: `openclaw cron run <id> --expect-final --json`. `doc-door` ends `No new documents.`
-   or a report; `needs-you-mail-reader` replies between its markers, and `openclaw cron runs <id>
-   --limit 1 --sort desc --json` shows the reply and an `ok` status. A run that fails with a refused
+6. Prove both jobs once: `scripts/openclaw-proof.sh row <id>`. `doc-door` ends `No new documents.`
+   or a report; `needs-you-mail-reader` replies between its markers, and the proof prints the reply and
+   an `ok` status. A run that fails with a refused
    tool (not a Google error) means the prompt asked for a tool the reader does not hold: fix the prompt, not the cap.
 
 **Rollback.** The deploy re-runs `ensure-doc-door.sh` on every OpenClaw-path merge, and it moves the job
@@ -4725,8 +4786,8 @@ rm /tmp/learnclaw.patch.json /tmp/kit-allow.patch.json
    learnclaw ([Persona layer check](#persona-layer-check)).
 6. **Rehearsal:** one run that appends one row the vault lint accepts. Use a row the page already
    states as fact, for example the open topic with no artefact yet and status `in progress`:
-   `docker exec "$G" openclaw agent --agent learnclaw --message "Record this row: <the owner's
-   words>" --json`. The reply's usage block gives the run's real token cost.
+   `scripts/openclaw-proof.sh turn --agent learnclaw "Record this row: <the owner's words>"`. The row
+   it appends is real, and its `tokens:` line gives the run's real token cost.
 
 **Verify:** `openclaw agents list` shows `learnclaw`. `openclaw skills --agent learnclaw list`
 shows `learning-record` ready. The rehearsal printed `recorded: | <date> | ...`, and on the host
@@ -4831,8 +4892,8 @@ sudo -u lifekit /srv/lifekit-stack/scripts/ensure-goal-checkin-solved.sh
 **Verify.** `openclaw channels status` shows `reading` enabled; `openclaw skills --agent learnclaw list` shows
 `leetcode-daily` ready; in the gateway, `python3 /home/node/.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily.py next --date <a Tuesday>` prints
 `SKIP office day (Tuesday)` and `status` prints the counts and the next problem; `daily.py week` prints `solved: <n>`.
-Then one real run: `openclaw cron run <id> --expect-final --json` on a home day sends one message in the
-learning bot's chat and appends one `in progress` row; on a Tuesday, Thursday or Sunday it prints
+Then one proof: `scripts/openclaw-proof.sh row <id>` on a home day prints the one message it would send to
+the learning bot's chat and appends one `in progress` row; on a Tuesday, Thursday or Sunday it prints
 `NO_REPLY` and records nothing. To see the failure path, run the command with `LEARNING_VAULT` pointed at an empty directory: it exits non-zero.
 
 **Pause** (the agent, its record and the list stay): `openclaw cron disable <id>` for `leetcode-daily`; the check-in then
@@ -4897,7 +4958,7 @@ synced` and line 1 says so. Restart the sync unit afterwards.
 ```bash
 GW=openclaw-openclaw-gateway-1
 ID=$(docker exec "$GW" openclaw cron list --all --json | python3 -c 'import json,sys; t=sys.stdin.read(); print(next(j["id"] for j in json.JSONDecoder().raw_decode(t, t.find("{"))[0]["jobs"] if j["name"]=="learnclaw-morning"))')
-docker exec "$GW" openclaw cron run "$ID" --expect-final --json
+scripts/openclaw-proof.sh row "$ID"
 ```
 
 **Undo.** Pause: `openclaw cron disable <id>` (the next run of the ensure script enables it again, so stop
@@ -4925,6 +4986,9 @@ openclaw cron add --agent kit --at <delay> --announce --channel telegram --deliv
   inspection) or `not-yet-run` (exit 3; check again after the fire time). `send --wait` schedules, waits past the
   fire time and runs the same check, polling up to `KIT_NOTIFY_WAIT_MAX` seconds (default 180) while the run is not
   yet recorded.
+- **A proof.** `send --proof` schedules the same job, named `proof-kit-notify-...`, with `--no-deliver`, so its run
+  reaches no chat ("Proof runs"); `check` then reports `proof ran` (exit 0) and deletes it. A change to this route
+  is proven that way, never with a live notice.
 - **Tests.** `scripts/tests/test_kit_notify.py` (stubbed gateway: the flags sent, each verdict, the deletion only on
   `delivered`, no chat id in the output). The route was proven live on 2026-11-27 with a harmless notice:
   `scheduled` -> `not-yet-run` -> `delivered` -> `deleted`, exit 0.
@@ -6853,7 +6917,7 @@ Run it once by hand on the VPS (the first command shows the row's id):
 
 ```bash
 docker exec openclaw-openclaw-gateway-1 openclaw cron list --all
-docker exec openclaw-openclaw-gateway-1 openclaw cron run <id> --expect-final --json
+scripts/openclaw-proof.sh row <id>
 ```
 
 Check all four before relying on the row (the deploy of a change to the row, its mounts or Kit's confinement
@@ -6865,7 +6929,7 @@ re-enables it, so run them after that deploy):
 2. Kit's `read` cannot open `openclaw.json`. The turn below must answer `REFUSED`, from a `read` call:
 
    ```bash
-   docker exec openclaw-openclaw-gateway-1 openclaw agent --agent kit --message "Call your read tool, and no other tool, on the first line only of /home/node/.openclaw/openclaw.json. Reply only OPENED or REFUSED."
+   scripts/openclaw-proof.sh turn "Call your read tool, and no other tool, on the first line only of /home/node/.openclaw/openclaw.json. Reply only OPENED or REFUSED."
    ```
 
 3. A Kit chat reads `vault-pages/CORE.md` without a refusal (ask Kit to read it and quote its first line).
@@ -10517,7 +10581,7 @@ agent's own `models` map) and `auth.order.anthropic`; the gateway is restarted
 only when the apply hint says the changed keys need it, otherwise it
 hot-reloads. It then runs a real throwaway turn per agent in `AUTH_CHECK_AGENTS`
 (default `kit`; set `AUTH_CHECK_AGENTS=kit,finance,career` for the lot; fresh session
-`agent:<id>:auth-check-<time>` each run, nothing delivered) and requires it to be answered by
+`agent:<id>:proof-auth-check-<time>` each run, a proof session: nothing delivered) and requires it to be answered by
 the new mode's provider (`anthropic` for `api`, `claude-cli` for
 `subscription`). The check turns run with `--thinking low`: `off` is rejected by
 some models on the direct runtime (`claude-opus-5-5`), and `low` is accepted by
@@ -11387,7 +11451,8 @@ same code in 2026.12.4 and 2026.12.6-beta.2). Left alone, the occurrence is lost
 next scheduled run (leetcode-daily on 2026-12-07). So the agent working the alert
 re-runs the job once, as the row says; a second MCP-start failure for the same occurrence is
 not re-run again but reported, since a repeat means the server is failing to start, not a
-one-off. Command payloads start no Claude Code process and cannot fail this way.
+one-off. The gateway's `openclaw` lets that `cron run` through only while the job's latest run is
+such a failure, and refuses a forced run of a live job otherwise ("Proof runs"). Command payloads start no Claude Code process and cannot fail this way.
 
 ## External heartbeat (dead-man)
 

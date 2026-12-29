@@ -306,3 +306,41 @@ def test_refuses_when_two_gateways_match(tmp_path):
     assert r.returncode == 1
     assert "refusing to act" in r.stderr
     assert calls(tmp_path) == []
+
+
+# A proof of this script sends the owner nothing (docs/runbook.md, "Proof runs"):
+# the one-shot is a proof- job with no delivery, and its check passes on an ok
+# run. The run entry is a real one: `kit-notify.sh send --proof` on an OpenClaw
+# 2026.12.14 gateway (fixtures/proof-runs/cron-runs-kit-notify-proof.json); that
+# gateway names the job in a run entry only while the job is listed.
+PROOF_RUN = json.loads(
+    (
+        REPO / "scripts/tests/fixtures/proof-runs/cron-runs-kit-notify-proof.json"
+    ).read_text()
+)["entries"]
+
+
+def test_send_proof_schedules_a_proof_job_that_delivers_nowhere(tmp_path):
+    env = box(tmp_path, runs=[PROOF_RUN])
+    r = run(env, "send", "--proof", "--wait", "proof of the notice path")
+    assert r.returncode == 0, r.stdout + r.stderr
+    (add,) = [c for c in calls(tmp_path) if c[:2] == ["cron", "add"]]
+    assert add[add.index("--name") + 1].startswith("proof-kit-notify-")
+    assert "--no-deliver" in add
+    assert "--announce" not in add and "--delivery-target" not in add
+    assert "proof: delivers nowhere" in r.stdout
+    assert (
+        "proof ran: run finished 2026-12-28T09:36:50.043+00:00, delivered nowhere"
+        in r.stdout
+    )
+    assert "deleted: job job-1" in r.stdout and listed(tmp_path) == []
+
+
+def test_a_live_notice_whose_run_delivered_nothing_still_fails(tmp_path):
+    # The same ok, undelivered run on a job that is not a proof job.
+    env = box(
+        tmp_path, runs=[PROOF_RUN], jobs=[{"id": "job-1", "name": "kit-notify-x"}]
+    )
+    r = run(env, "check", "job-1")
+    assert r.returncode == 1
+    assert "failed: " in r.stderr and "delivery=not-requested" in r.stderr

@@ -192,7 +192,7 @@ cron_check_agrees "$JOB_NAME" "$job_id"
 
 echo "cron '$JOB_NAME' ($job_id) converged: $CRON_EXPR @ $CRON_TZ, agent:$AGENT isolated, model $MODEL, tools $JOB_TOOLS, announce -> telegram:$ACCOUNT (verified), failure alert after 1 via telegram:default"
 echo "verify: docker exec $GATEWAY openclaw cron show $job_id"
-echo "test:   docker exec $GATEWAY openclaw cron run $job_id --expect-final --json   # the brief in Kit's chat, or nothing"
+echo "test:   scripts/openclaw-proof.sh row $job_id   # the brief it would send, delivered nowhere"
 
 # Record the installed commit (issue 689; the release gauge reads it).
 bash "$(dirname "${BASH_SOURCE[0]}")/lib/install-stamp.sh" ai-brief

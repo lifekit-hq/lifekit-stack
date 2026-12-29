@@ -195,6 +195,11 @@ services:
       # process under compose's own restart policy.
       NODE_COMPILE_CACHE: /var/tmp/openclaw-compile-cache
       OPENCLAW_NO_RESPAWN: "1"
+      # `openclaw` in this container (docker exec) refuses a command that would
+      # put a test into the owner's chat (openclaw-gateway/openclaw-door.sh,
+      # docs/runbook.md "Proof runs"). Only this service and openclaw-cli set it:
+      # a rehearsal or canary container of the same image has no live chat.
+      OPENCLAW_LIVE_DOOR: "on"
       # V8 sized its old space at about 2 GB, and the gateway died of heap
       # exhaustion (exit 134) with most of the 6g limit unused
       # (lifekit-stack#775). A 3 GB heap leaves 3 GB of the 6g limit for the
@@ -456,6 +461,8 @@ services:
       OPENCLAW_HOOK_PATH: ${OPENCLAW_HOOK_PATH:-}
       OPENCLAW_FINANCE_CHAT: ${OPENCLAW_FINANCE_CHAT:-${LIFEKIT_TELEGRAM_CHAT:-}}
       LIFEKIT_TELEGRAM_CHAT: ${LIFEKIT_TELEGRAM_CHAT:-}
+      # The live gateway's door, as on the gateway service above.
+      OPENCLAW_LIVE_DOOR: "on"
       BROWSER: echo
       TZ: ${OPENCLAW_TZ:-UTC}
     volumes:
@@ -468,9 +475,10 @@ services:
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/domains/learning:/home/node/memory/domains/learning
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}/agents/kit/memory:/home/node/.openclaw/agents/kit/workspace/memory
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}:/home/node/.life-state
+    # The door (openclaw-gateway/openclaw-door.sh), which runs the CLI as
+    # /app/openclaw.mjs once a command passes.
     entrypoint:
-      - node
-      - dist/index.js
+      - /usr/local/bin/openclaw
 
 
   google-workspace-mcp:

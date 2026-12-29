@@ -214,7 +214,7 @@ docker exec "$GATEWAY" openclaw cron edit "$job_id" "${edit_args[@]}" >/dev/null
 [ "$current_gate" = "$wanted_gate" ] || echo "trigger script of '$JOB_NAME' ($job_id) set to $gate_script"
 [ "$current_alert" = "$wanted_alert" ] || echo "failure alert of '$JOB_NAME' ($job_id) set to announce on telegram:$ALERT_ACCOUNT"
 echo "verify: docker exec $GATEWAY openclaw cron show $job_id"
-echo "        docker exec $GATEWAY openclaw cron run $job_id --expect-final --json   # trigger a run"
+echo "test:   scripts/openclaw-proof.sh row $job_id   # a run whose message is delivered nowhere"
 
 # Record the installed commit (issue 689; the release gauge reads it).
 bash "$(dirname "${BASH_SOURCE[0]}")/lib/install-stamp.sh" finance-pulse

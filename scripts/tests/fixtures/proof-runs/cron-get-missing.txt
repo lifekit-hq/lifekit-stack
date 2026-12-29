@@ -1,0 +1,8 @@
+{
+  "ok": false,
+  "error": {
+    "type": "cli_error",
+    "message": "Automation not found: no-such-job. Run `openclaw cron list` to see recent automation ids."
+  }
+}
+OpenClaw couldn’t find the automation “no-such-job”. Run `openclaw cron list --all` to see IDs for enabled and disabled automations.

@@ -34,7 +34,7 @@
 # A switch is one `openclaw config patch` inside the gateway; the gateway is
 # restarted only when the apply hint says the changed keys need it. It is then
 # verified with a real throwaway turn per agent in AUTH_CHECK_AGENTS (default
-# "kit"; fresh session key agent:<id>:auth-check-<time>) that must be answered by the new
+# "kit"; fresh proof session agent:<id>:proof-auth-check-<time>) that must be answered by the new
 # mode's provider, and rolled back automatically when it is not. Idempotent. No
 # key value is ever read or printed; the probe and the SecretRef resolve inside
 # the gateway. Runbook: docs/runbook.md "OpenClaw auth mode".
@@ -392,7 +392,7 @@ verify_turns() {
   # and low is accepted by every model in both modes.
   stamp="$(date -u +%Y%m%dT%H%M%S)"
   for a in ${CHECK_AGENTS//,/ }; do
-    out="$(oc agent --agent "$a" --session-key "agent:$a:auth-check-$stamp" --message "Reply OK" \
+    out="$(oc agent --agent "$a" --session-key "agent:$a:proof-auth-check-$stamp" --message "Reply OK" \
       --thinking low --json --timeout 180 2> /dev/null || true)"
     status="$(jq -r '.status // "none"' <<< "$out" 2> /dev/null || echo none)"
     provider="$(jq -r '.result.meta.executionTrace.winnerProvider // "none"' <<< "$out" 2> /dev/null || echo none)"

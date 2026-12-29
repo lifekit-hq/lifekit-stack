@@ -17,14 +17,19 @@
 // scheduled runs"), folds what Kit sends on Telegram past its 10-line cap into
 // one closed section (card-shape.js; "Kit's line cap at the gateway"), and ends
 // a list before a line written after it in every rich Telegram message
-// (list-ends.js; "List ends in rich messages"). Its hooks only observe a tool
-// result and rewrite a message; a fault in them leaves the message as the agent
-// wrote it, never stops a call or a delivery.
+// (list-ends.js; "List ends in rich messages").
+//
+// It stops every delivery of a proof run, a turn or automation run started to
+// see it work (proof-run.js; "Proof runs"). Otherwise its hooks only observe a
+// tool result and rewrite a message; a fault in them leaves the message as the
+// agent wrote it and never stops a call or a delivery, so a fault in the proof
+// check lets that message through.
 
 import { foldPastCap, rendersDetails } from "./card-shape.js";
 import { count, file, retry } from "./door.js";
 import { cleanMessage, denialOf, intakeItem, isScheduledSession, label } from "./exec-denial.js";
 import { endLists } from "./list-ends.js";
+import { heldDir, keepHeld, proofJobs, proofReason } from "./proof-run.js";
 import { dropWorkingNotes } from "./working-notes.js";
 
 export const TOOL = "file_intake";
@@ -226,29 +231,65 @@ function registerHooks(api) {
     return ended;
   };
 
+  const jobs = proofJobs();
+  api.on("cron_changed", (event) => {
+    try {
+      jobs.note(event);
+    } catch (err) {
+      warn(`could not read an automation change: ${String(err)}`);
+    }
+  });
+
+  // What the owner would get: the scheduled-run rules, then on a rich message the
+  // cap, which counts what those rules left of the message, and the list ends,
+  // which cover the fold's own section too. A proof's delivery is shaped too, so
+  // the text kept of it is what would have been sent.
+  const shaped = (event, ctx, sessionKey) => {
+    let content = event.content;
+    if (isScheduledSession(sessionKey)) {
+      content = scheduled(content, sessionKey);
+      if (!content) return content;
+    }
+    if (rich(event, ctx)) {
+      content = capped(content, sessionKey, ctx);
+      content = listsEnded(content, sessionKey);
+    }
+    return content;
+  };
+
   // A cron announce and the message tool's sends go out under the run's session
   // key (agent:<id>:cron:<job>:run:<id>), the key after_tool_call saw; a chat
-  // reply under its chat's key.
+  // reply and an exec approval prompt under their session's key. A command
+  // automation's announce and a CLI send carry no key, so no proof is seen in them.
   api.on("message_sending", (event, ctx) => {
-    try {
-      const sessionKey = ctx?.sessionKey;
-      if (typeof event?.content !== "string") return undefined;
-      let content = event.content;
-      if (isScheduledSession(sessionKey)) {
-        content = scheduled(content, sessionKey);
-        if (!content) return { content };
+    const sessionKey = ctx?.sessionKey;
+    const isText = typeof event?.content === "string";
+    let content = event?.content;
+    if (isText) {
+      try {
+        content = shaped(event, ctx, sessionKey);
+      } catch (err) {
+        warn(`could not check a message of ${sessionKey}: ${String(err)}`);
+        content = event.content;
       }
-      if (rich(event, ctx)) {
-        // The cap counts what the scheduled-run rules left of the message, and
-        // the list ends cover the fold's own section too.
-        content = capped(content, sessionKey, ctx);
-        content = listsEnded(content, sessionKey);
-      }
-      return content === event.content ? undefined : { content };
-    } catch (err) {
-      warn(`could not check a message of ${ctx?.sessionKey}: ${String(err)}`);
-      return undefined;
     }
+    try {
+      const proof = proofReason(sessionKey, jobs);
+      if (proof) {
+        const channel = ctx?.channelId ?? event?.metadata?.channel ?? "a channel";
+        log(`held back a delivery of ${proof} ${sessionKey} to ${channel}`);
+        try {
+          keepHeld(heldDir(), sessionKey, { at: new Date().toISOString(), channel, content: isText ? content : null });
+        } catch (err) {
+          warn(`could not keep the held-back message of ${sessionKey}: ${String(err)}`);
+        }
+        return { cancel: true, cancelReason: `intake-door: ${proof}, nothing reaches a chat` };
+      }
+    } catch (err) {
+      warn(`could not check a message of ${sessionKey} for a proof run: ${String(err)}`);
+    }
+    if (!isText) return undefined;
+    return content === event.content ? undefined : { content };
   });
 }
 
@@ -256,6 +297,6 @@ export default {
   id: "intake-door",
   name: "Intake door",
   description:
-    "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list and the run's working notes out of that run's message; folds Kit's Telegram messages past their 10-line cap; ends a list before the line after it in rich Telegram messages",
+    "The file_intake tool: files to the Infinitary Inbox, spools and retries a failed hand-off; files a cron run's exec denial itself and keeps OpenClaw's fix list and the run's working notes out of that run's message; folds Kit's Telegram messages past their 10-line cap; ends a list before the line after it in rich Telegram messages; stops every delivery of a proof run",
   register,
 };

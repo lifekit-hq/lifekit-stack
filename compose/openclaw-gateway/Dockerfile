@@ -180,3 +180,18 @@ RUN mkdir /usr/lib/lifekit-gh \
 COPY --chmod=0755 gh-app-token.sh /usr/bin/gh
 USER node
 RUN gh --version | grep -q '^gh version'
+
+# `openclaw` on PATH is the door (openclaw-door.sh, docs/runbook.md "Proof
+# runs"): with OPENCLAW_LIVE_DOOR=on, which compose sets on the live gateway and
+# its cli service, it refuses a command that would put a test into the owner's
+# chat and runs every other one unchanged. The gateway itself starts as `node
+# dist/index.js` and calls itself by that path, so only commands typed or
+# scripted against `openclaw` meet the door. The upstream symlink is removed
+# first: a COPY onto it would write through to /app/openclaw.mjs.
+USER root
+RUN rm /usr/local/bin/openclaw
+COPY --chmod=0755 openclaw-door.sh /usr/local/bin/openclaw
+USER node
+RUN openclaw --version | grep -q '^OpenClaw ' \
+    && { OPENCLAW_LIVE_DOOR=on openclaw message send --target 123456789 --message door-check 2>&1 || true; } \
+       | grep -q 'refused on the live gateway'

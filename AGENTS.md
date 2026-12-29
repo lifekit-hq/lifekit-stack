@@ -102,6 +102,10 @@ No path holds a merge. Only a merge that runs a destructive migration waits for 
   DL3042) prints but does not block; revisit it rather than loosen the threshold.
 - lifekit-vps is production: no daemon restart, no data or volume deletion, and no pruning outside the
   installed prune timer.
+- A proof never reaches the owner's chat. Prove an automation or a turn on the live gateway with
+  `scripts/openclaw-proof.sh row|turn`, never a forced `cron run` of a live row or a turn in an agent's own
+  session; the gateway's `openclaw` refuses those (exit 77) and holds back every delivery of a proof
+  (runbook "Proof runs").
 - Green pull requests merge themselves, except one that runs a destructive migration: it waits for
   the owner's click. A red pull request never merges without the owner's explicit
   waiver. Dependabot bumps wait for a person: a major or a 0.x minor gets the label `major`, and

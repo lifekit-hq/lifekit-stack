@@ -1,0 +1,41 @@
+{
+  "entries": [
+    {
+      "ts": 1798450610043,
+      "jobId": "31d5fa82-72ea-4687-9c1e-5bc009cb65d0",
+      "action": "finished",
+      "status": "ok",
+      "completionStatus": "succeeded",
+      "summary": "Kit will tell you: proof of the notice path",
+      "runId": "cron:31d5fa82-72ea-4687-9c1e-5bc009cb65d0:1798450610024:cron-slot-v1.WyIvaG9tZS9ub2RlLy5vcGVuY2xhdy9jcm9uL2pvYnMuanNvbiIsIjMxZDVmYTgyLTcyZWEtNDY4Ny05YzFlLTViYzAwOWNiNjVkMCIsMTc5ODQ1MDYxMDAxN10",
+      "diagnostics": {
+        "summary": "Kit will tell you: proof of the notice path",
+        "entries": [
+          {
+            "ts": 1798450610042,
+            "source": "exec",
+            "severity": "info",
+            "message": "command ok: \"echo\" \"Kit will tell you: proof of the notice path\"",
+            "exitCode": 0
+          }
+        ]
+      },
+      "runAtMs": 1798450610024,
+      "durationMs": 19,
+      "deliveryStatus": "not-requested",
+      "delivery": {
+        "intended": {
+          "channel": "last",
+          "source": "explicit"
+        }
+      },
+      "tsIso": "2026-12-28T09:36:50.043+00:00",
+      "runAtIso": "2026-12-28T09:36:50.024+00:00"
+    }
+  ],
+  "total": 1,
+  "offset": 0,
+  "limit": 50,
+  "hasMore": false,
+  "nextOffset": null
+}

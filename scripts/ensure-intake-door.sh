@@ -44,7 +44,7 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/openclaw-gateway.sh"
 
 PLUGIN=intake-door
 TOOL=file_intake
-FILES="index.js door.js exec-denial.js working-notes.js card-shape.js list-ends.js spool.mjs openclaw.plugin.json package.json"
+FILES="index.js door.js exec-denial.js working-notes.js card-shape.js list-ends.js proof-run.js spool.mjs openclaw.plugin.json package.json"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 config_dir="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}"
 src="${repo_root}/compose/openclaw-gateway/plugins/${PLUGIN}"

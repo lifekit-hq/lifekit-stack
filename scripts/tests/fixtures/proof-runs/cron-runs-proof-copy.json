@@ -1,0 +1,45 @@
+{
+  "entries": [
+    {
+      "ts": 1798450698342,
+      "jobId": "7386858d-39da-4e05-a999-3532f0db3780",
+      "action": "finished",
+      "status": "ok",
+      "completionStatus": "succeeded",
+      "summary": "proof done",
+      "runId": "cron-request.5c908b55-e055-4496-abe0-97bda497d8a0",
+      "runAtMs": 1798450697553,
+      "durationMs": 789,
+      "nextRunAtMs": 1829986694000,
+      "model": "mock-1",
+      "provider": "mock",
+      "usage": {
+        "input_tokens": 20,
+        "output_tokens": 10,
+        "total_tokens": 30
+      },
+      "delivered": false,
+      "deliveryStatus": "not-requested",
+      "delivery": {
+        "intended": {
+          "channel": "last",
+          "to": null,
+          "source": "last"
+        },
+        "fallbackUsed": false,
+        "delivered": false
+      },
+      "sessionId": "90bf2187-0429-46df-b639-c8927f125be4",
+      "sessionKey": "agent:kit:cron:7386858d-39da-4e05-a999-3532f0db3780:run:90bf2187-0429-46df-b639-c8927f125be4",
+      "jobName": "proof-today-brief-20261228T094000Z",
+      "tsIso": "2026-12-28T09:38:18.342+00:00",
+      "runAtIso": "2026-12-28T09:38:17.553+00:00",
+      "nextRunAtIso": "2027-12-28T09:38:14.000+00:00"
+    }
+  ],
+  "total": 1,
+  "offset": 0,
+  "limit": 50,
+  "hasMore": false,
+  "nextOffset": null
+}

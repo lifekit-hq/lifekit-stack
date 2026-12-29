@@ -1,0 +1,43 @@
+{
+  "runId": "12ce3772-22e9-4aaa-a002-afa3ed71f631",
+  "status": "ok",
+  "summary": "completed",
+  "result": {
+    "payloads": [
+      {
+        "text": "proof done",
+        "mediaUrl": null
+      }
+    ],
+    "meta": {
+      "durationMs": 239,
+      "finalAssistantVisibleText": "proof done",
+      "stopReason": "stop",
+      "toolSummary": {
+        "calls": 1,
+        "tools": [
+          "message"
+        ],
+        "failures": 0
+      },
+      "agentMeta": {
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "usageReport": {
+            "state": "available"
+          },
+          "input": 10,
+          "output": 5,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "total": 15,
+          "cost": {
+            "total": 0
+          }
+        }
+      }
+    },
+    "sourceReplyDeliveryState": "missing"
+  }
+}
