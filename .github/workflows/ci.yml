@@ -127,7 +127,7 @@ jobs:
         run: >-
           python -m pytest -q -rs --durations=25
           compose/container-exporter/tests compose/learn-mcp/tests
-          compose/memory-mcp/tests compose/bugsink/tests
+          compose/memory-mcp/tests compose/errors-report/tests compose/bugsink/tests
           scripts/quota-share/tests scripts/ops-report/tests scripts/tests
 
   notify-relay-tests:
@@ -136,7 +136,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # notify-relay's renderer + route tests (node:test, no deps), run in the
+      # The error tracker's SDK, from the lockfile, for report.test.js (the image
+      # below runs with no network; scripts are off, as in the relay's own build).
+      - name: Install notify-relay dependencies
+        run: npm ci --ignore-scripts --prefix compose/notify-relay
+
+      # notify-relay's renderer + route tests (node:test), run in the
       # image the relay itself is built from, read from its Dockerfile's last
       # FROM, so a Dependabot bump of that base runs the tests in the new one;
       # --network none proves nothing reaches Telegram.

@@ -270,6 +270,7 @@ main() {
 
   say "git pull"
   deploy_pull_ref --forward-only
+  deploy_export_release .
   # Run the revision just pulled, as deploy.sh does.
   if [[ -z "${LIFEKIT_DEPLOY_REEXEC:-}" ]]; then
     say "re-executing deploy-project.sh at $(git rev-parse --short HEAD) (post-pull)"

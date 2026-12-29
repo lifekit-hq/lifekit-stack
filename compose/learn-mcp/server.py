@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 import context
+import errors_report
 import gate
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -206,6 +207,7 @@ def main() -> None:
     import uvicorn
 
     gate.configure_logging()
+    errors_report.init("learn-mcp")
     port = int(os.environ.get("LEARN_MCP_PORT", "8099"))
     if not os.environ.get("LEARN_MCP_TOKEN"):
         log.warning("no LEARN_MCP_TOKEN: every MCP request gets 401")

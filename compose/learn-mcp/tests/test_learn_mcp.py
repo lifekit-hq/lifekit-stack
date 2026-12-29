@@ -29,6 +29,7 @@ SERVICE = HERE.parent
 REPO = SERVICE.parents[1]
 sys.path.insert(0, str(SERVICE))
 sys.path.insert(0, str(REPO / "compose/mcp-gate"))
+sys.path.insert(0, str(REPO / "compose/errors-report"))
 
 import context  # noqa: E402
 import gate  # noqa: E402

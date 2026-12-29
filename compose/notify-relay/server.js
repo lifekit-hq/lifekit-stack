@@ -7,12 +7,13 @@
  *   TELEGRAM_BOT_TOKEN     — bot token (from @BotFather)
  *   LIFEKIT_TELEGRAM_CHAT  — chat id to send to
  *
- * No docker socket, no exec, no extra deps.
+ * No docker socket, no exec. Optional env ERRORS_DSN, ERRORS_RELEASE: the error tracker (report.js).
  */
 
 import { createServer } from "node:http";
 
 import { createApp } from "./app.js";
+import { initReporter } from "./report.js";
 
 const PORT = Number(process.env.NOTIFY_RELAY_PORT ?? 8090);
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? "";
@@ -33,10 +34,23 @@ if (!CHAT) {
   process.exit(1);
 }
 
+// `node server.js --selftest` reports one deliberate exception and exits (runbook,
+// "Error tracker and its door"); without it the relay starts as usual.
+const reporter = await initReporter("notify-relay");
+if (process.argv.includes("--selftest")) {
+  if (!reporter) {
+    log("error", "ERRORS_DSN is not set; nothing to test");
+    process.exit(1);
+  }
+  await reporter.selfTest();
+  process.exit(0);
+}
+
 const app = createApp({
   token: TOKEN,
   chat: CHAT,
   log,
+  onError: reporter?.onError,
 });
 const server = createServer(app.requestListener);
 

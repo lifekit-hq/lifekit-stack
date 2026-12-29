@@ -22,6 +22,7 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY --from=gate gate.py /app/gate.py
+COPY --from=errors errors_report.py /app/errors_report.py
 COPY memory_server.py vault.py /app/
 
 ENV PYTHONUNBUFFERED=1 \

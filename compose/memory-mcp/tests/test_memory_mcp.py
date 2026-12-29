@@ -27,6 +27,7 @@ SERVICE = HERE.parent
 REPO = SERVICE.parents[1]
 sys.path.insert(0, str(SERVICE))
 sys.path.insert(0, str(REPO / "compose/mcp-gate"))
+sys.path.insert(0, str(REPO / "compose/errors-report"))
 
 import memory_server as server  # noqa: E402
 import vault  # noqa: E402

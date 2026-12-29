@@ -109,3 +109,6 @@ compose/observability/grafana/provisioning/alerting/heartbeat.yml
 /.zprofile
 /.zshrc
 compose/observability/prometheus/bugsink-targets.json
+
+# notify-relay: the error tracker SDK, installed by `npm ci`
+compose/notify-relay/node_modules/

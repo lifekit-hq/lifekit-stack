@@ -118,6 +118,9 @@ services:
       lifekit.contract.ready: /ready
       lifekit.contract.metrics: /metrics
       lifekit.contract.ingress: internal
+      # The error path itself: the critical alert `error-door-silent` watches it,
+      # not a report to the tracker it feeds (platform contract, `errors`).
+      lifekit.contract.errors: watched
     networks:
       - default
       - lifekit-shared

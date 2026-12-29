@@ -24,6 +24,11 @@ facts about its endpoints live next to the code that serves them:
   lifekit.contract.service: finance-sentry-api # OTLP service.name (default: compose service)
   lifekit.contract.api: "true"                 # optional: the service answers an HTTP API, so
                                                #  it should serve a request-duration histogram
+  lifekit.contract.errors: ERRORS_DSN          # errors item: the environment variable that holds
+                                               #  the service's error tracker DSN; or `upstream`
+                                               #  (the image is not our code) or `watched` (the
+                                               #  service is the error path itself, an alert
+                                               #  watches it)
 
 The request-duration item is a warning, never a failure: a service that declares
 `api: "true"` and serves no `http_server_request_duration_seconds` histogram on its
@@ -42,6 +47,12 @@ Two modes, both read-only:
 The metrics item is "metrics reach Prometheus" (captain, 2026-09-16): a
 Prometheus target for the declared address and path is up. /metrics stays the
 default for our own products.
+
+The errors item (plan LIS-295): a `v1` service runs code we write and reports its errors to
+the shared tracker, so it names the environment variable that holds its DSN, and that
+variable is in the service's `environment`. It warns (the static run prints WARN and
+passes) until finance-sentry and basket report their errors; then ERRORS_ENFORCED flips,
+in the PR that lands the last of the two, and it fails like every other declaration item.
 
 Items with no platform piece behind them (traces: collector checks not decided;
 edge: no Traefik; topics: no broker) are SKIP with the reason until the PR that
@@ -125,6 +136,11 @@ TRACE_KEYS = re.compile(
     r"^(@tr|trace_?id|traceparent|trace\.id|otel\.trace_id)$", re.IGNORECASE
 )
 LABEL = "lifekit.contract"
+# The errors item fails a run only once finance-sentry and basket report their errors
+# (docs/platform-contract.md, "The errors item"); until then it prints WARN.
+ERRORS_ENFORCED = False
+# Values of `lifekit.contract.errors` that name no variable, each a class of service.
+ERRORS_CLASSES = ("upstream", "watched")
 INGRESS = ("edge", "internal")
 INSPECT_LISTED = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "lib", "docker-inspect-listed.sh"
@@ -136,6 +152,23 @@ def label(labels: dict, key: str = "") -> str:
 
 
 # ─── Static gate ─────────────────────────────────────────────────────────────
+
+
+def errors_findings(spec: dict) -> list[str]:
+    """The errors item for a `v1` service: its tracker DSN is named and present."""
+    declared = label(spec.get("labels") or {}, "errors")
+    if not declared:
+        return [
+            f"no {LABEL}.errors label (the environment variable holding its "
+            f"error tracker DSN, or one of {'|'.join(ERRORS_CLASSES)})"
+        ]
+    if declared in ERRORS_CLASSES:
+        return []
+    env = spec.get("environment") or {}
+    names = {e.split("=", 1)[0] for e in env} if isinstance(env, list) else set(env)
+    if declared not in names:
+        return [f"{LABEL}.errors={declared!r} is not in the service's environment"]
+    return []
 
 
 def static_findings(service: str, spec: dict) -> list[str]:
@@ -170,7 +203,16 @@ def static_findings(service: str, spec: dict) -> list[str]:
         out.append(f"{LABEL}.metrics.auth must be 'token'")
     if label(labels, "api") not in ("", "true"):
         out.append(f"{LABEL}.api must be 'true'")
+    if ERRORS_ENFORCED:
+        out += errors_findings(spec)
     return out
+
+
+def static_warnings(service: str, spec: dict) -> list[str]:
+    """Findings that do not fail the run yet: the errors item, until ERRORS_ENFORCED."""
+    if ERRORS_ENFORCED or label(spec.get("labels") or {}) != "v1":
+        return []
+    return errors_findings(spec)
 
 
 def run_static(source: str) -> int:
@@ -179,15 +221,26 @@ def run_static(source: str) -> int:
     else:
         with open(source) as fh:
             doc = json.load(fh)
-    failed = []
+    failed, warned = [], []
     for service, spec in sorted(doc.get("services", {}).items()):
         findings = static_findings(service, spec)
+        warnings = static_warnings(service, spec)
         verdict = "none" if label(spec.get("labels"), "") == "none" else "ok"
-        print(f"{service:28} {'FAIL' if findings else verdict}")
+        print(f"{service:28} {'FAIL' if findings else 'WARN' if warnings else verdict}")
         for f in findings:
             print(f"{'':28}   {f}")
             failed.append(f"{service}: {f}")
+        for w in warnings:
+            print(f"{'':28}   warning: {w}")
+            warned.append(f"{service}: {w}")
     project = doc.get("name", "?")
+    if warned:
+        print(
+            f"\nplatform contract (static, {project}): {len(warned)} errors-item "
+            "warning(s); they fail the run once finance-sentry and basket report"
+        )
+        for w in warned:
+            print(f"  - {w}")
     if failed:
         print(
             f"\nplatform contract (static, {project}): {len(failed)} declaration failure(s)"

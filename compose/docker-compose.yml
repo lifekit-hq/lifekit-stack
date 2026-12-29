@@ -388,10 +388,18 @@ services:
     # deploy.
     build:
       context: ./container-exporter
+      additional_contexts:
+        # The error reporter every Python service of the stack shares.
+        errors: ./errors-report
     image: container-exporter:local
     labels:
       lifekit.contract: "none"  # platform component, not a product (scripts/platform-contract.py)
     user: "65534:65534"
+    # The error tracker's DSN for this service and the release it reports under
+    # (the deployed commit); by name only. Empty turns reporting off.
+    environment:
+      ERRORS_DSN: ${CONTAINER_EXPORTER_ERRORS_DSN:-}
+      ERRORS_RELEASE: ${LIFEKIT_RELEASE:-}
     group_add:
       - "${DOCKER_GID:-990}"
     volumes:
@@ -443,6 +451,8 @@ services:
       lifekit.contract.ready: /ready
       lifekit.contract.metrics: /metrics
       lifekit.contract.ingress: internal
+      # The environment variable holding the tracker DSN (platform contract, `errors`).
+      lifekit.contract.errors: ERRORS_DSN
     # Cross-project seam: join the external lifekit-shared network so other
     # projects can reach us by service name at http://notify-relay:8090.
     # `default` keeps in-project DNS.
@@ -463,6 +473,10 @@ services:
       TELEGRAM_BOT_TOKEN: ${DEVCLAW_BOT_TOKEN:-${TELEGRAM_BOT_TOKEN:-}}
       LIFEKIT_TELEGRAM_CHAT: ${DEVCLAW_CHAT:-${LIFEKIT_TELEGRAM_CHAT:-}}
       TZ: ${OPENCLAW_TZ:-UTC}
+      # The error tracker's DSN for this service and the release it reports under
+      # (the deployed commit); by name only. Empty turns reporting off.
+      ERRORS_DSN: ${NOTIFY_RELAY_ERRORS_DSN:-}
+      ERRORS_RELEASE: ${LIFEKIT_RELEASE:-}
     expose:
       - "8090"
     healthcheck:

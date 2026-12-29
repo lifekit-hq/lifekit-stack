@@ -362,6 +362,17 @@ deploy_pull_ref() {
   git reset -q --hard "${ref}"
 }
 
+# deploy_export_release <path> [<path> ...]: LIFEKIT_RELEASE, the release every service
+# of this deploy names in its error reports (compose files read it as
+# ${LIFEKIT_RELEASE}): the newest commit that touched the paths. `.` gives the
+# commit the deploy runs; a deploy that runs on every merge (the platform) names
+# what its services are built from, so a merge that changes none of it does not
+# change their environment and so recreate them.
+deploy_export_release() {
+  LIFEKIT_RELEASE="$(git -C "${REPO_DIR}" log -1 --format=%H -- "$@")"
+  export LIFEKIT_RELEASE
+}
+
 # deploy_require_env_file <file> [<file> ...]: the env files this deploy reads.
 deploy_require_env_file() {
   local f missing=()

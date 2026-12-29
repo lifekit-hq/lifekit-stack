@@ -48,6 +48,8 @@ services:
         skills: ../../skills
         # The gate learn-mcp and memory-mcp share (compose/mcp-gate/gate.py).
         gate: ../mcp-gate
+        # The error reporter every Python service of the stack shares.
+        errors: ../errors-report
     image: learn-mcp:local
     # Contract: ingress `edge` means reached through the edge's Traefik, with
     # no published port. The edge routes it by file (learn-mcp.yml), not by
@@ -60,6 +62,8 @@ services:
       lifekit.contract.ready: /ready
       lifekit.contract.metrics: /metrics
       lifekit.contract.ingress: edge
+      # The environment variable holding the tracker DSN (platform contract, `errors`).
+      lifekit.contract.errors: ERRORS_DSN
       traefik.enable: "true"
     # lifekit-shared: the edge's Traefik finds the service there by name
     # (learn-mcp:8099), and so does Prometheus. Nothing else is reached.
@@ -85,6 +89,10 @@ services:
       # from anywhere else gets 403 before the bearer is checked.
       LEARN_MCP_ALLOW_CIDRS: ${LEARN_MCP_ALLOW_CIDRS:-160.79.104.0/21,153.61.208.0/20}
       LEARN_MCP_RATE_PER_MIN: ${LEARN_MCP_RATE_PER_MIN:-60}
+      # The error tracker's DSN for this service and the release it reports under
+      # (the deployed commit); by name only. Empty turns reporting off.
+      ERRORS_DSN: ${LEARN_MCP_ERRORS_DSN:-}
+      ERRORS_RELEASE: ${LIFEKIT_RELEASE:-}
       LEARNING_VAULT: /vault
       # Pinned here, never taken from a caller: the one page record.py writes.
       # Its directory is the one writable mount below; keep the two in step.

@@ -3,12 +3,15 @@
 #
 # Direct call to the Telegram Bot API (api.telegram.org/bot<TOKEN>/sendMessage).
 # No docker socket, no inter-container exec, no extra binaries.
-# Just Node + HTTP. The bot token comes from $TELEGRAM_BOT_TOKEN in the env.
+# Just Node + HTTP, and the error tracker's SDK (report.js). The bot token comes
+# from $TELEGRAM_BOT_TOKEN in the env.
 
 FROM node:22-trixie-slim
 
 WORKDIR /app
-COPY package.json server.js app.js render.js /app/
+COPY package.json package-lock.json /app/
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY server.js app.js render.js report.js /app/
 
 ENV NOTIFY_RELAY_PORT=8090
 

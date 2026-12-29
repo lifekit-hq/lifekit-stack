@@ -28,6 +28,7 @@ import os
 import subprocess
 from typing import Any
 
+import errors_report
 import gate
 import vault
 from mcp.server.mcpserver import MCPServer
@@ -212,6 +213,7 @@ def main() -> None:
     import uvicorn
 
     gate.configure_logging()
+    errors_report.init("memory-mcp")
     if not os.environ.get("MEMORY_MCP_TOKEN"):
         log.warning("no MEMORY_MCP_TOKEN: every MCP request gets 401")
     uvicorn.run(

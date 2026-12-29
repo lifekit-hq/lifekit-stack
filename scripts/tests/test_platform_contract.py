@@ -91,6 +91,68 @@ def test_run_static_exit_codes(tmp_path, capsys):
     assert "b: no lifekit.contract=v1|none label" in capsys.readouterr().out
 
 
+# ─── errors item (plan LIS-295, part stack-report) ───────────────────────────
+
+WITH_DSN = {
+    "labels": {**V1, "lifekit.contract.errors": "ERRORS_DSN"},
+    "environment": {"ERRORS_DSN": "", "TZ": "UTC"},
+}
+
+
+def test_errors_item_warns_and_passes_until_enforced(tmp_path, capsys):
+    doc = tmp_path / "c.json"
+    doc.write_text(json.dumps({"name": "p", "services": {"relay": {"labels": V1}}}))
+    assert pc.run_static(str(doc)) == 0
+    out = capsys.readouterr().out
+    assert "relay: no lifekit.contract.errors label" in out
+
+
+def test_errors_item_fails_a_service_without_a_dsn_once_enforced(
+    tmp_path, capsys, monkeypatch
+):
+    monkeypatch.setattr(pc, "ERRORS_ENFORCED", True)
+    doc = tmp_path / "c.json"
+    doc.write_text(
+        json.dumps({"name": "p", "services": {"relay": {"labels": V1}, "ok": WITH_DSN}})
+    )
+    assert pc.run_static(str(doc)) == 1
+    out = capsys.readouterr().out
+    assert "relay: no lifekit.contract.errors label" in out
+    assert "ok: no lifekit.contract.errors" not in out
+
+
+def test_errors_item_label_must_name_a_variable_the_service_has(monkeypatch):
+    monkeypatch.setattr(pc, "ERRORS_ENFORCED", True)
+    spec = {
+        "labels": {**V1, "lifekit.contract.errors": "ERRORS_DSN"},
+        "environment": {"TZ": "UTC"},
+    }
+    assert pc.static_findings("x", spec) == [
+        "lifekit.contract.errors='ERRORS_DSN' is not in the service's environment"
+    ]
+
+
+def test_errors_item_reads_a_list_environment(monkeypatch):
+    monkeypatch.setattr(pc, "ERRORS_ENFORCED", True)
+    spec = {"labels": WITH_DSN["labels"], "environment": ["TZ=UTC", "ERRORS_DSN="]}
+    assert pc.static_findings("x", spec) == []
+
+
+@pytest.mark.parametrize("cls", ["upstream", "watched"])
+def test_errors_item_class_values_need_no_variable(monkeypatch, cls):
+    monkeypatch.setattr(pc, "ERRORS_ENFORCED", True)
+    assert (
+        pc.static_findings("x", {"labels": {**V1, "lifekit.contract.errors": cls}})
+        == []
+    )
+
+
+def test_errors_item_leaves_none_services_alone(monkeypatch):
+    monkeypatch.setattr(pc, "ERRORS_ENFORCED", True)
+    assert pc.static_findings("db", {"labels": {"lifekit.contract": "none"}}) == []
+    assert pc.static_warnings("db", {"labels": {"lifekit.contract": "none"}}) == []
+
+
 # ─── logs ────────────────────────────────────────────────────────────────────
 
 

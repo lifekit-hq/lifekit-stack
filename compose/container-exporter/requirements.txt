@@ -1,0 +1,4 @@
+# container-exporter's runtime: the error tracker's SDK and what it needs (pip freeze of sentry-sdk 2.78.0, pure Python).
+certifi==2026.11.20
+sentry-sdk==2.78.0
+urllib3==2.8.1

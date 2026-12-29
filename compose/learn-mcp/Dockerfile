@@ -23,6 +23,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 COPY --from=skills learning-record/record.py /app/skills/learning-record/record.py
 COPY --from=skills leetcode-daily/daily.py leetcode-daily/problems.json /app/skills/leetcode-daily/
 COPY --from=gate gate.py /app/gate.py
+COPY --from=errors errors_report.py /app/errors_report.py
 COPY server.py context.py /app/
 
 ENV PYTHONUNBUFFERED=1 \

@@ -68,8 +68,10 @@ export async function fetchTransport(request) {
 /**
  * Build the relay. `transport(request)` is the only way bytes leave the
  * process; it must resolve to a Response-like object ({ok, status, json()}).
+ * `onError(err)` hears every exception a request handler did not catch (the
+ * error tracker, report.js); a failed Telegram send is not one.
  */
-export function createApp({ token, chat, transport = fetchTransport, log }) {
+export function createApp({ token, chat, transport = fetchTransport, log, onError = () => {} }) {
   if (!token) throw new Error("token is required");
   if (!chat) throw new Error("chat is required");
   if (!log) throw new Error("log is required");
@@ -267,6 +269,7 @@ export function createApp({ token, chat, transport = fetchTransport, log }) {
     try {
       await handle(req, res, reqLog, path);
     } catch (err) {
+      onError(err);
       reqLog("error", "unhandled", { error: err.message });
       if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "internal error" }));

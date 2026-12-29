@@ -115,6 +115,7 @@
       "files": [
         "compose/learn-mcp",
         "compose/mcp-gate",
+        "compose/errors-report",
         "skills/learning-record",
         "skills/leetcode-daily",
         ".github/workflows/deploy-learn-mcp.yml"
@@ -126,6 +127,7 @@
       "files": [
         "compose/memory-mcp",
         "compose/mcp-gate",
+        "compose/errors-report",
         "scripts/mcp-relay",
         ".github/workflows/deploy-memory-mcp.yml"
       ]
