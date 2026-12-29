@@ -152,9 +152,9 @@ groups:
               # one-shot that failed. Exit 0 is a stop, not an incident.
               # yamllint disable rule:line-length
               expr: >-
-                (1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"})
-                * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"})
-                * (docker_container_exit_code{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"} != bool 0)
+                (1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"})
+                * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"})
+                * (docker_container_exit_code{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"} != bool 0)
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
@@ -224,15 +224,15 @@ groups:
               # once, and that is target-down's alarm, not twenty of these.
               # yamllint disable rule:line-length
               expr: >-
-                ((1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"})
-                  * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}))
+                ((1 - docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"})
+                  * (1 - docker_container_restarting{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}))
                 or
                 label_replace(
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"} offset 30m)
+                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"} offset 30m)
                   unless
                   group by (project, service) (
-                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}),
+                    docker_container_running{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}),
                   "name", "$1", "service", "(.*)")
                 and on() (max(up{job="containers"}) == 1)
               # yamllint enable rule:line-length
@@ -294,7 +294,7 @@ groups:
               # (4211 restarts over three days, 2026-09-10..13, unreported).
               # yamllint disable rule:line-length
               expr: >-
-                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}[15m])
+                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}[15m])
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
@@ -348,7 +348,7 @@ groups:
               # every 24 minutes (lifekit-stack#775).
               # yamllint disable rule:line-length
               expr: >-
-                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}[3h])
+                increase(docker_container_restart_count{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}[3h])
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
@@ -404,7 +404,7 @@ groups:
               # declared-service matchers leave out.
               # yamllint disable rule:line-length
               expr: >-
-                docker_container_healthy{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}
+                docker_container_healthy{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
@@ -506,7 +506,7 @@ groups:
               # limit reads as the whole box (ls-177 audit §4.3).
               # yamllint disable rule:line-length
               expr: >-
-                docker_container_oom_killed{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp", oneoff="false", service!~"openclaw-cli"}
+                docker_container_oom_killed{project=~"compose|openclaw|finance-sentry|dashboard|backstage|basket|identity|edge|wger|learn-mcp|reminder-bot|memory-mcp|bugsink", oneoff="false", service!~"openclaw-cli"}
               # yamllint enable rule:line-length
               instant: true
               intervalMs: 1000
@@ -1668,6 +1668,70 @@ groups:
             coverage when Telegram itself or the box's egress is down. Check
             notify-relay's logs for the Telegram API error, then the bot
             token and chat id in the env file.
+
+  - orgId: 1
+    name: error-tracker
+    folder: lifekit
+    interval: 1m
+    rules:
+      - uid: error-door-silent
+        title: no error note has gone out for 26 hours
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Seconds since the relay last took a note from error-door, or
+              # since the door first started when none has gone out yet. The
+              # door's daily canary reports one new problem a day (about 06:00
+              # UTC), so a quiet day still sends one note; 26 hours is a day plus
+              # two for a late canary. A door that is down has no recent
+              # timestamp, and the `or` gives that case a huge age instead of no
+              # data, but only while Prometheus has an error-door scrape target:
+              # deploy-project.sh writes the target only when the project is up,
+              # so a tracker not yet set up pages nobody.
+              expr: >-
+                time() - max(error_door_last_note_sent_timestamp_seconds)
+                or (vector(1e9) and on() count(up{job="error-door"}))
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [93600]}
+        noDataState: OK
+        execErrState: Alerting
+        for: 5m
+        labels:
+          service: error-door
+          severity: critical
+        annotations:
+          summary: no error note has reached the Inbox for 26 hours
+          description: >-
+            error-door sends at least one note a day, because its canary reports
+            one test problem to Bugsink each day. None has gone out for 26 hours,
+            so a real error may be going unreported. The break is somewhere on
+            the path: Bugsink down or its alert webhook failing (its Alerting
+            settings page shows the last failure), error-door down or its spool
+            holding notes the relay refuses (`docker logs bugsink-error-door-1`,
+            `ls /srv/bugsink/door-spool/pending`), the relay key missing
+            (`install-errors-relay.sh --check`), or the Infinitary app closed.
+            docs/runbook.md "Error tracker and its door".
 
   - orgId: 1
     name: openclaw

@@ -1,7 +1,7 @@
 name: Deploy project
 
 # The one deploy workflow behind deploy-wger.yml, deploy-learn-mcp.yml,
-# deploy-memory-mcp.yml and deploy-reminder-bot.yml, each of which calls it
+# deploy-memory-mcp.yml, deploy-bugsink.yml and deploy-reminder-bot.yml, each of which calls it
 # with its project. Each caller is its own workflow with its own concurrency
 # group, so a project that fails to deploy turns that project's run red and
 # nothing else; deploy.yml (the platform, identity and edge) never sees it.

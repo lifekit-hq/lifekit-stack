@@ -1,4 +1,4 @@
-"""The four project deploy workflows and the script that decides whether one deploys.
+"""The project deploy workflows and the script that decides whether one deploys.
 
 Intent (the task that split wger, learn-mcp, memory-mcp and reminder-bot out of deploy.yml):
 "One reusable workflow, called by four thin workflows: after CI passes on main, a
@@ -28,7 +28,7 @@ from test_runner_lanes import DEPLOY_LANE  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github/workflows"
 LISTED = json.loads((REPO / "scripts/lib/deployed-projects.json").read_text())
-PROJECTS = ["wger", "learn-mcp", "memory-mcp", "reminder-bot"]
+PROJECTS = ["wger", "learn-mcp", "memory-mcp", "bugsink", "reminder-bot"]
 REUSABLE = yaml.safe_load((WORKFLOWS / "deploy-project.yml").read_text())
 PLATFORM = yaml.safe_load((WORKFLOWS / "deploy.yml").read_text())
 
@@ -62,7 +62,7 @@ def test_each_project_has_a_thin_workflow_of_its_own_calling_the_reusable_one(pr
     assert f".github/workflows/{name}" in LISTED["deploys"][project]["files"]
 
 
-def test_the_four_workflows_share_no_concurrency_group_and_none_with_the_platform():
+def test_the_workflows_share_no_concurrency_group_and_none_with_the_platform():
     group = REUSABLE["jobs"]["deploy"]["concurrency"]
     assert group["cancel-in-progress"] is False
     template = group["group"]

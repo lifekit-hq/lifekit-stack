@@ -95,6 +95,21 @@ scrape_configs:
         refresh_interval: 30s
     metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
 
+  # The error door's spool and last-note gauge (the 26-hour alert, docs/runbook.md
+  # "Error tracker and its door"). file_sd for the same reason as memory-mcp: the
+  # project is off until its secrets are placed.
+  - job_name: error-door
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ['/etc/prometheus/lifekit/bugsink-targets.json']
+        refresh_interval: 30s
+    # Kept: the name the error-door-silent alert reads (docs/metrics-census.md).
+    metric_relabel_configs:
+      - source_labels: [exported_job, exported_instance, __name__]
+        action: keep
+        regex: "[^;].*|;[^;].*|;;(?:\
+          error_door_last_note_sent_timestamp_seconds)"
+
   - job_name: learn-mcp
     metrics_path: /metrics
     file_sd_configs:

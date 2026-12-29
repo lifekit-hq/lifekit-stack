@@ -1,0 +1,41 @@
+# Route for the error tracker's browser ingest (docs/runbook.md "Error tracker
+# and its door"). Entrypoint `errors-ingest` (:18898) is published on 127.0.0.1
+# only; Tailscale Serve on a tailnet port maps to it, never a Funnel path
+# (compose/edge/funnel.json is unchanged). A browser reporter on a tailnet page
+# sends its events here; server-side SDKs reach bugsink:8000 directly.
+#
+# Only the two ingest paths of Sentry's protocol pass, and only to POST and the
+# CORS preflight: Bugsink's own pages, API and admin are not routed, so they
+# stay on its loopback port. No sign-in: a DSN's key is the credential, and a
+# browser cannot keep one secret (Bugsink checks it).
+#
+# passHostHeader: false makes Traefik send the backend's own name as Host, so
+# Bugsink's ALLOWED_HOSTS needs no tailnet name.
+#
+# Until the project runs, this route answers 502/503 from Traefik. Remove the
+# route, the entrypoint and the port to take it away.
+---
+http:
+  routers:
+    errors-ingest:
+      entryPoints: [errors-ingest]
+      rule: >-
+        PathRegexp(`^/api/[0-9]+/(envelope|store)/$`)
+        && (Method(`POST`) || Method(`OPTIONS`))
+      middlewares: [errors-ingest-no-identity]
+      service: errors-ingest
+
+  middlewares:
+    errors-ingest-no-identity:
+      headers:
+        customRequestHeaders:
+          X-Auth-Request-Email: ""
+          X-Openclaw-Scopes: ""
+
+  services:
+    errors-ingest:
+      loadBalancer:
+        passHostHeader: false
+        servers:
+          # The service's name on lifekit-shared (compose/bugsink/docker-compose.yml).
+          - url: http://bugsink:8000

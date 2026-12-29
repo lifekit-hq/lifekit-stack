@@ -28,6 +28,7 @@ Each directory under `compose/` is a Docker Compose project with its own file an
 | `reminder-bot` | The reminder bot. |
 | `learn-mcp`, `memory-mcp` | MCP connectors for the learning and memory tools. |
 | `wger` | A self-hosted workout manager. |
+| `bugsink` | The error tracker every kept project reports to, and the door that sends each new or returning problem to the Infinitary Inbox. |
 
 ## Install
 
@@ -59,7 +60,7 @@ Every merge to `main` deploys through jobs on the host's self-hosted runner: the
 
 ## Services
 
-Compose project `compose` ([`compose/docker-compose.yml`](./compose/docker-compose.yml)) defines these services. OpenClaw, identity and edge run as their own compose projects, and so do `wger`, `learn-mcp`, `memory-mcp` and `reminder-bot`, each deployed by its own workflow so one project's failed deploy never turns another's red; the reference lists them.
+Compose project `compose` ([`compose/docker-compose.yml`](./compose/docker-compose.yml)) defines these services. OpenClaw, identity and edge run as their own compose projects, and so do `wger`, `learn-mcp`, `memory-mcp`, `bugsink` and `reminder-bot`, each deployed by its own workflow so one project's failed deploy never turns another's red; the reference lists them.
 
 | Service | Role |
 | --- | --- |

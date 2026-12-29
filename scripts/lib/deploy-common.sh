@@ -28,6 +28,7 @@ EDGE_ENV_FILE="$(env_file_of edge)"
 WGER_ENV_FILE="$(env_file_of wger)"
 LEARN_MCP_ENV_FILE="$(env_file_of learn-mcp)"
 MEMORY_MCP_ENV_FILE="$(env_file_of memory-mcp)"
+BUGSINK_ENV_FILE="$(env_file_of bugsink)"
 REMINDER_BOT_ENV_FILE="$(env_file_of reminder-bot)"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}"
 # shellcheck disable=SC2034  # used by the scripts that source this file
@@ -287,6 +288,18 @@ MEMORY_MCP_COMPOSE_FILE="${REPO_DIR}/compose/memory-mcp/docker-compose.yml"
 MEMORY_MCP_TARGETS_FILE="${REPO_DIR}/compose/observability/prometheus/memory-mcp-targets.json"
 memory_mcp_compose() {
   docker compose -p "${MEMORY_MCP_PROJECT}" --env-file "${MEMORY_MCP_ENV_FILE}" -f "${MEMORY_MCP_COMPOSE_FILE}" "$@"
+}
+
+# The error tracker and its door (compose/bugsink/, docs/runbook.md "Error
+# tracker and its door"), compose project `bugsink`, brought up by
+# scripts/deploy-project.sh once BUGSINK_SECRET_KEY is in BUGSINK_ENV_FILE and
+# the door's relay key is installed. Until then the project is not touched.
+BUGSINK_PROJECT="bugsink"
+BUGSINK_COMPOSE_FILE="${REPO_DIR}/compose/bugsink/docker-compose.yml"
+# shellcheck disable=SC2034 # used by deploy-project.sh, which sources this file
+BUGSINK_TARGETS_FILE="${REPO_DIR}/compose/observability/prometheus/bugsink-targets.json"
+bugsink_compose() {
+  docker compose -p "${BUGSINK_PROJECT}" --env-file "${BUGSINK_ENV_FILE}" -f "${BUGSINK_COMPOSE_FILE}" "$@"
 }
 
 # CURRENT_STEP is read by the callers' EXIT traps.

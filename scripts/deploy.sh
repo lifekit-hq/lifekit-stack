@@ -2,7 +2,7 @@
 # deploy.sh — run on the VPS, after bootstrap-vps.sh has set up the host.
 #
 # Pulls the latest template and redeploys the platform, identity and edge. OpenClaw,
-# wger, learn-mcp, memory-mcp and reminder-bot each deploy in their own workflow.
+# wger, learn-mcp, memory-mcp, bugsink and reminder-bot each deploy in their own workflow.
 #
 # Prerequisites on the VPS:
 #   /srv/lifekit-stack/                  ← cloned by bootstrap-vps.sh
@@ -233,7 +233,7 @@ identity_compose config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
 edge_compose config --format json \
   | python3 "${REPO_DIR}/scripts/platform-contract.py" --static -
-# OpenClaw (scripts/deploy-openclaw.sh), wger, learn-mcp, memory-mcp and
+# OpenClaw (scripts/deploy-openclaw.sh), wger, learn-mcp, memory-mcp, bugsink and
 # reminder-bot declare theirs in their own deploy, so a broken one never stops this one.
 
 # ─── Build + start ───────────────────────────────────────────────────────────
@@ -360,7 +360,7 @@ else
   fi
 fi
 
-# ─── wger, learn-mcp, memory-mcp, reminder-bot: their own deploys ────────────
+# ─── wger, learn-mcp, memory-mcp, bugsink, reminder-bot: their own deploys ───
 #
 # scripts/deploy-project.sh <project>, run by one workflow each
 # (.github/workflows/deploy-<project>.yml), so a failure there is that

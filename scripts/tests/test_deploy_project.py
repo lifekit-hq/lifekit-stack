@@ -36,16 +36,18 @@ from test_deploy_openclaw import (
 )
 from test_env_files import write_env_files
 
-PROJECTS = ["wger", "learn-mcp", "memory-mcp", "reminder-bot"]
+PROJECTS = ["wger", "learn-mcp", "memory-mcp", "bugsink", "reminder-bot"]
 TOKEN_VAR = {
     "wger": "WGER_SECRET_KEY=k\nWGER_DB_PASSWORD=p\nWGER_SITE_URL=https://box.example.ts.net:8480\n",
     "learn-mcp": "LEARN_MCP_TOKEN=t\n",
     "memory-mcp": "MEMORY_MCP_TOKEN=t\n",
+    "bugsink": "BUGSINK_SECRET_KEY=k\nBUGSINK_CREATE_SUPERUSER=a@b.c:pw\n",
     "reminder-bot": "REMINDER_BOT_TOKEN=t\n",
 }
 TARGETS = {
     "learn-mcp": "compose/observability/prometheus/learn-mcp-targets.json",
     "memory-mcp": "compose/observability/prometheus/memory-mcp-targets.json",
+    "bugsink": "compose/observability/prometheus/bugsink-targets.json",
 }
 
 # Stand-in for scripts/reminder-bot/build-image.sh: --tag prints a fixed tag, --check
@@ -112,6 +114,10 @@ def project_deploy(
     stub(
         fake / "scripts/mcp-relay/install-mcp-relay.sh",
         "#!/bin/sh\nexit ${MCP_RELAY_RC:-0}\n",
+    )
+    stub(
+        fake / "scripts/errors-relay/install-errors-relay.sh",
+        "#!/bin/sh\nexit ${ERRORS_RELAY_RC:-0}\n",
     )
     stub(fake / "scripts/docker-builder-gc.sh", "#!/bin/sh\nexit 1\n")
     (fake / "compose/observability/prometheus").mkdir(parents=True, exist_ok=True)
@@ -571,3 +577,40 @@ def test_a_project_not_in_the_list_is_refused(env, tmp_path):
     r, trace, _ = project_deploy(env, tmp_path, "finance-sentry")
     assert r.returncode != 0
     assert trace == []
+
+
+# Intent (LIS-295 tracker-door): the tracker deploys as its own project and waits, without
+# turning the run red, until its two secrets and the door's relay key are in.
+def test_bugsink_waits_for_its_relay_key_without_turning_the_run_red(env, tmp_path):
+    target = tmp_path / "repo" / TARGETS["bugsink"]
+    target.parent.mkdir(parents=True)
+    target.write_text("[]")
+    r, trace, fake = project_deploy(
+        {**env, "ERRORS_RELAY_RC": "1"}, tmp_path, "bugsink", TOKEN_VAR["bugsink"]
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "the door's relay key is not installed" in r.stderr
+    assert not target.exists()
+    assert "up -d --build --wait --wait-timeout 180" not in compose_calls(
+        trace, "bugsink", fake
+    )
+
+
+def test_bugsink_waits_for_its_secrets_without_turning_the_run_red(env, tmp_path):
+    r, trace, fake = project_deploy(env, tmp_path, "bugsink", "BUGSINK_SECRET_KEY=k\n")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "BUGSINK_SECRET_KEY / BUGSINK_CREATE_SUPERUSER are not both" in r.stderr
+    assert not [c for c in compose_calls(trace, "bugsink", fake) if c.startswith("up ")]
+
+
+def test_bugsink_comes_up_and_the_door_is_scraped_once_secrets_and_relay_key_are_in(
+    env, tmp_path
+):
+    r, trace, fake = project_deploy(env, tmp_path, "bugsink", TOKEN_VAR["bugsink"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "up -d --build --wait --wait-timeout 180" in compose_calls(
+        trace, "bugsink", fake
+    )
+    assert json.loads((fake / TARGETS["bugsink"]).read_text()) == [
+        {"targets": ["error-door:8100"]}
+    ]

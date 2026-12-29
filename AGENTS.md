@@ -13,7 +13,7 @@ pre-1.0 (v0.x).
 ```bash
 pre-commit run --all-files                 # THE local gate: exactly what CI's lint job runs
 python3 -m venv .venv && .venv/bin/pip install --quiet -r requirements.txt
-.venv/bin/python -m pytest compose/container-exporter/tests compose/learn-mcp/tests compose/memory-mcp/tests scripts/quota-share/tests scripts/ops-report/tests scripts/tests   # the CI tests job
+.venv/bin/python -m pytest compose/container-exporter/tests compose/learn-mcp/tests compose/memory-mcp/tests compose/bugsink/tests scripts/quota-share/tests scripts/ops-report/tests scripts/tests   # the CI tests job
 (cd compose/notify-relay && node --test)   # notify-relay renderer + route tests (CI runs them in the image its Dockerfile names)
 (cd scripts/guard && node --test)          # guard hook + installer tests (CI runs them in node:22-trixie-slim)
 bash scripts/check-doc-drift.sh            # README <-> compose service-count parity
@@ -32,7 +32,7 @@ persona, cron, skill and agent declarations, persona layers, Kit's vault pages, 
 the contract check of the `openclaw` project) run on every merge, and its seven phases only when an
 OpenClaw path changed since OpenClaw's own last green deploy (`refs/lifekit/last-deployed`, path list
 `scripts/lib/openclaw-paths.sh`, runbook "Path-gated OpenClaw deploys"). So an OpenClaw failure turns
-only that run red. wger, learn-mcp, memory-mcp and reminder-bot each deploy in their own workflow
+only that run red. wger, learn-mcp, memory-mcp, bugsink (the error tracker and its door) and reminder-bot each deploy in their own workflow
 (`deploy-<project>.yml`, one reusable `deploy-project.yml`) through `scripts/deploy-project.sh
 <project>`: a GitHub-hosted job diffs the project's files (`scripts/lib/deployed-projects.json`,
 "deploys") against that workflow's last green run, and only a change starts the VPS job, so a failure

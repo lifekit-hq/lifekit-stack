@@ -112,10 +112,10 @@ def test_the_runbook_production_test_names_every_listed_project():
 # Intent: "Each project's compose file and file list come from LIS-304's
 # deployed-project list; learn-mcp's list includes skills/learning-record and
 # compose/mcp-gate, memory-mcp's the shared gate."
-DEPLOYED_ON_THEIR_OWN = ["wger", "learn-mcp", "memory-mcp", "reminder-bot"]
+DEPLOYED_ON_THEIR_OWN = ["wger", "learn-mcp", "memory-mcp", "reminder-bot", "bugsink"]
 
 
-def test_the_four_projects_each_have_a_deploy_entry():
+def test_every_project_deployed_on_its_own_has_a_deploy_entry():
     assert list(deployed_projects.deploys()) == DEPLOYED_ON_THEIR_OWN
 
 
@@ -160,7 +160,7 @@ def test_a_project_without_a_deploy_entry_is_refused_by_the_command_line():
 
 
 def test_every_library_the_deploy_scripts_source_is_a_deploy_common_file():
-    """A change to a sourced library must redeploy the four projects; the list is
+    """A change to a sourced library must redeploy every deployed project; the list is
     what the workflows diff against."""
     sourced = set()
     for script in ("scripts/lib/deploy-common.sh", "scripts/deploy-project.sh"):
