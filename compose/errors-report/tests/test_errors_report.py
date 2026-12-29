@@ -96,7 +96,11 @@ def test_the_selftest_is_one_issue_however_often_it_runs(tracker):
     errors_report.selftest("learn-mcp")
     errors_report.selftest("learn-mcp")
     first, second = events()
-    assert first["fingerprint"] == second["fingerprint"] == ["errors-selftest", "learn-mcp"]
+    assert (
+        first["fingerprint"]
+        == second["fingerprint"]
+        == ["errors-selftest", "learn-mcp"]
+    )
     assert first["exception"]["values"][0]["type"] == "SelfTestError"
 
 

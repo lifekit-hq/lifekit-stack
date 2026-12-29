@@ -46,9 +46,7 @@ def _scrub_exception(values: list[dict[str, Any]]) -> None:
         exc["value"] = ""
         frames = (exc.get("stacktrace") or {}).get("frames") or []
         exc["stacktrace"] = {
-            "frames": [
-                {k: f[k] for k in KEPT_FRAME_KEYS if k in f} for f in frames
-            ]
+            "frames": [{k: f[k] for k in KEPT_FRAME_KEYS if k in f} for f in frames]
         }
 
 
