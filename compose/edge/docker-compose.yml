@@ -1,11 +1,11 @@
 # Edge compose project (`edge`): the tailnet sign-in gate.
 #
 # One sign-in, against the org identity provider (compose/identity/), in front
-# of the lifekit dashboard and the OpenClaw gateway:
+# of the OpenClaw gateway:
 #   traefik       - the forward-auth proxy. One loopback entrypoint per gated
-#                   surface (:18890 dashboard, :18892 OpenClaw);
-#                   Tailscale Serve keeps the surfaces' tailnet ports (18790,
-#                   18789) and points them here instead of at the apps.
+#                   surface (:18892 OpenClaw);
+#                   Tailscale Serve keeps the surface's tailnet port (18789)
+#                   and points it here instead of at the app.
 #                   Every browser request is checked with oauth2-proxy before
 #                   it reaches the app. Routes: traefik/dynamic.yml and
 #                   traefik/openclaw.yml. One more entrypoint, :18893, is
@@ -84,7 +84,6 @@ services:
       # No access log: a query-string credential would be written into Loki.
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
-      - --entrypoints.dashboard.address=:18890
       - --entrypoints.openclaw.address=:18892
       - --entrypoints.openclaw-internal.address=:18893
       # learn-mcp's way in: loopback-published, /mcp only, to the learn-mcp
@@ -129,10 +128,6 @@ services:
       - --metrics.prometheus.addRoutersLabels=true
       - --metrics.prometheus.addServicesLabels=true
     environment:
-      # The proof the dashboard router adds, which the dashboard's relay
-      # endpoint requires (its RELAY_EDGE_PROOF): only a request that came
-      # through here carries it.
-      RELAY_EDGE_PROOF: ${RELAY_EDGE_PROOF:-}
       # The bearer OpenClaw's service clients already hold (Prometheus,
       # finance-sentry). The internal routers match it and send the caller on
       # as a service identity (traefik/openclaw.yml); the gateway itself
@@ -140,7 +135,6 @@ services:
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
       TZ: ${OPENCLAW_TZ:-UTC}
     ports:
-      - "127.0.0.1:18890:18890"
       - "127.0.0.1:18892:18892"
       - "127.0.0.1:18896:18896"
       - "127.0.0.1:18897:18897"
@@ -163,7 +157,6 @@ services:
           pids: 128
     networks:
       default: {}
-      # The app: lifekit-dashboard (compose project `dashboard`) joins it.
       # OpenClaw's service clients find the internal entrypoint here as
       # openclaw-edge.
       lifekit-shared:

@@ -27,8 +27,6 @@ groups:
             "name", "openclaw", "", ""))
           or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="finance-sentry", oneoff="false"}),
             "name", "finance-sentry", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="dashboard", oneoff="false"}),
-            "name", "lifekit-dashboard", "", ""))
           or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="backstage", oneoff="false"}),
             "name", "backstage", "", ""))
           or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="basket", oneoff="false"}),
@@ -47,7 +45,6 @@ groups:
               docker_container_memory_usage_bytes{project="compose", oneoff="false"}
               or docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff="false"}
               or docker_container_memory_usage_bytes{project="finance-sentry", oneoff="false"}
-              or docker_container_memory_usage_bytes{project="dashboard", oneoff="false"}
               or docker_container_memory_usage_bytes{project="backstage", oneoff="false"}
               or docker_container_memory_usage_bytes{project="basket", oneoff="false"}
               or docker_container_memory_usage_bytes{project=~"identity|edge", oneoff="false"}
@@ -72,7 +69,6 @@ groups:
           or label_replace(vector(536870912), "name", "wger", "", "")
           or label_replace(vector(268435456), "name", "basket", "", "")
           or label_replace(vector(268435456), "name", "backstage", "", "")
-          or label_replace(vector(268435456), "name", "lifekit-dashboard", "", "")
           or label_replace(vector(268435456), "name", "learn-mcp and reminder-bot", "", "")
           or label_replace(vector(268435456), "name", "memory-mcp", "", "")
           or label_replace(vector(536870912), "name", "bugsink", "", "")
@@ -85,7 +81,6 @@ groups:
           or label_replace(vector(6442450944), "group", "finance-sentry", "", "")
           or label_replace(vector(4294967296), "group", "wger", "", "")
           or label_replace(vector(3221225472), "group", "identity and edge", "", "")
-          or label_replace(vector(2147483648), "group", "lifekit-dashboard", "", "")
           or label_replace(vector(2147483648), "group", "backstage", "", "")
           or label_replace(vector(2147483648), "group", "basket", "", "")
           or label_replace(vector(2147483648), "group", "learn-mcp", "", "")

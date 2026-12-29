@@ -1,6 +1,5 @@
 """The edge's Traefik routes (compose/edge/traefik/dynamic.yml and
-openclaw.yml) and the compose environment they read: the dashboard gets the
-sign-in identity and the edge's proof, and the
+openclaw.yml) and the compose environment they read: the sign-in check, the
 OpenClaw gateway gets the identity from the sign-in, none from the phone app,
 a node host or the Windows desktop app, and a fixed service identity for each
 service client.
@@ -32,10 +31,6 @@ ROUTERS, MIDDLEWARES = HTTP["routers"], HTTP["middlewares"]
 COMPOSE = yaml.safe_load((REPO / "compose/edge/docker-compose.yml").read_text())
 
 
-def test_dashboard_router_runs_the_sign_in_check_then_adds_the_proof():
-    assert ROUTERS["dashboard"]["middlewares"] == ["sso", "dashboard-edge-proof"]
-
-
 def test_sso_forwards_only_the_signed_in_email():
     # authResponseHeaders copies these from oauth2-proxy's answer onto the
     # request, replacing any value the client sent; nothing else is forwarded.
@@ -48,22 +43,6 @@ def test_sso_check_itself_is_unchanged():
     fa = MIDDLEWARES["sso"]["forwardAuth"]
     assert fa["address"] == "http://oauth2-proxy:4180/"
     assert fa["trustForwardHeader"] is True
-
-
-def test_proof_middleware_sets_exactly_the_proof_header_from_the_environment():
-    # A headers middleware overwrites a client-sent copy of the same name.
-    assert MIDDLEWARES["dashboard-edge-proof"] == {
-        "headers": {
-            "customRequestHeaders": {
-                "X-Lifekit-Edge-Proof": '{{ env "RELAY_EDGE_PROOF" }}'
-            }
-        }
-    }
-
-
-def test_proof_value_reaches_traefik_from_the_rendered_env():
-    env = COMPOSE["services"]["traefik"]["environment"]
-    assert env["RELAY_EDGE_PROOF"] == "${RELAY_EDGE_PROOF:-}"
 
 
 def _strings(node):
@@ -83,71 +62,13 @@ def test_every_template_env_var_is_passed_to_traefik():
         for value in _strings(HTTP)
         for name in re.findall(r"\{\{\s*env\s+\"(\w+)\"\s*\}\}", value)
     }
-    assert {"RELAY_EDGE_PROOF", "OPENCLAW_GATEWAY_TOKEN"} <= used
+    assert {"OPENCLAW_GATEWAY_TOKEN"} <= used
     assert used <= set(COMPOSE["services"]["traefik"]["environment"])
 
 
 def test_oauth2_proxy_answers_the_check_with_the_email_header():
     env = COMPOSE["services"]["oauth2-proxy"]["environment"]
     assert env["OAUTH2_PROXY_SET_XAUTHREQUEST"] == "true"
-
-
-def test_the_proof_is_added_to_the_dashboard_only():
-    users = {
-        name
-        for name, r in ROUTERS.items()
-        if "dashboard-edge-proof" in r.get("middlewares", [])
-    }
-    assert users == {"dashboard"}
-
-
-FLEET_PATHS = ("/api/fleet", "/api/fleet/metrics", "/api/fleet/quota")
-
-
-def test_dashboard_machine_door_takes_a_get_with_a_bearer_on_the_three_fleet_paths_only():
-    r = ROUTERS["dashboard-machine"]
-    assert r["entryPoints"] == ["dashboard"]
-    rule = re.sub(r"\s+", " ", r["rule"])
-    assert "Method(`GET`)" in rule
-    assert "HeaderRegexp(`Authorization`, `^Bearer .+`)" in rule
-    # Exact paths: no prefix, so nothing under /api/fleet/ is added by accident.
-    assert sorted(re.findall(r"Path\(`([^`]+)`\)", rule)) == sorted(FLEET_PATHS)
-    assert "PathPrefix" not in rule
-    assert r["service"] == ROUTERS["dashboard"]["service"]
-
-
-def test_dashboard_machine_door_outranks_the_gate_and_skips_the_sign_in_check():
-    r = ROUTERS["dashboard-machine"]
-    assert r["priority"] > ROUTERS["dashboard"]["priority"]
-    assert "sso" not in r["middlewares"]
-    assert "dashboard-edge-proof" not in r["middlewares"]
-    assert r["middlewares"] == ["dashboard-machine-headers"]
-
-
-def test_dashboard_machine_door_strips_the_proof_and_the_email():
-    # An empty value removes the header, so a client cannot supply either.
-    assert MIDDLEWARES["dashboard-machine-headers"] == {
-        "headers": {
-            "customRequestHeaders": {
-                "X-Lifekit-Edge-Proof": "",
-                "X-Auth-Request-Email": "",
-            }
-        }
-    }
-
-
-def test_dashboard_machine_door_is_the_only_dashboard_route_without_the_gate():
-    open_routes = {
-        n
-        for n, r in _entrypoint_routers("dashboard").items()
-        if "sso" not in r.get("middlewares", [])
-    }
-    assert open_routes == {"dashboard-oauth2", "dashboard-machine"}
-
-
-def test_the_sign_in_routes_stay_outside_the_gate():
-    for name in ("dashboard-oauth2",):
-        assert "middlewares" not in ROUTERS[name]
 
 
 def test_no_name_is_defined_in_two_route_files():

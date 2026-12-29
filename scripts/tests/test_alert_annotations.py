@@ -99,7 +99,6 @@ BOX_CONTAINERS = [
     ("compose-otel-collector-1", "compose", "otel-collector"),
     ("compose-prometheus-1", "compose", "prometheus"),
     ("compose-tempo-1", "compose", "tempo"),
-    ("dashboard-lifekit-dashboard-1", "dashboard", "lifekit-dashboard"),
     ("edge-oauth2-proxy-1", "edge", "oauth2-proxy"),
     ("edge-traefik-1", "edge", "traefik"),
     ("finance-sentry-api", "finance-sentry", "api"),

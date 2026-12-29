@@ -11,11 +11,9 @@
 #            cannot be read: the gate must never boot unable to send a user
 #            back. Exit 0.
 #   check    report-only host facts: Tailscale Serve sends each gated surface's
-#            tailnet port to its edge entrypoint (18790 -> 127.0.0.1:18890,
-#            tailnet-only, NOT through Funnel);
-#            RELAY_EDGE_PROOF is set, or the dashboard's relay endpoint answers
-#            503 (it has no proof to check).
-#            Exit 0 when all hold, 1 otherwise; each line on stdout says which.
+#            tailnet port to its edge entrypoint (GATED_PORTS, tailnet-only,
+#            NOT through Funnel). Exit 0 when all hold, 1 otherwise; each line
+#            on stdout says which.
 #            What Funnel serves is scripts/funnel/install-funnel.sh --check's
 #            (compose/edge/funnel.json, docs/runbook.md "Public Funnel").
 #
@@ -24,8 +22,8 @@
 set -uo pipefail
 
 ENV_FILE="${ENV_FILE:-}"
-# surface tailnet port -> edge entrypoint loopback port
-GATED_PORTS="18790:18890"
+# surface tailnet port -> edge entrypoint loopback port (OpenClaw's surface)
+GATED_PORTS="18789:18892"
 
 env_value() {
   local name="$1" value="${!1:-}"
@@ -110,12 +108,6 @@ sys.exit(0 if ok else 1)
     status=1
   fi
 
-  if [[ -n "$(env_value RELAY_EDGE_PROOF)" ]]; then
-    echo "  dashboard relay proof: RELAY_EDGE_PROOF set"
-  else
-    echo "  dashboard relay proof: RELAY_EDGE_PROOF unset; the dashboard's relay endpoint answers 503"
-    status=1
-  fi
   return "${status}"
 }
 

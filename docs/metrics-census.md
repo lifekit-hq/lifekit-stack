@@ -77,8 +77,6 @@ Follow-ups outside this repo's deploy:
 
 - finance-sentry's deploy still copies its dashboard JSON to a host directory no
   provider loads; that copy step can go.
-- lifekit-dashboard's links page still links Grafana "Finance Sentry - health"
-  (`/d/fs-api-overview`), a dashboard no provider loads any more; remove that link.
 - The nine weekly numbers ruled on 2026-10-06 are produced outside this repo (the week
   sheet); whether the sheet produces them again from the ledger or their collection is
   dropped is a captain decision, raised separately.
@@ -143,7 +141,6 @@ zero opens while no open is unattributed: that census PR removes it.
 | `learn-mcp` | exporter | 16 | 16 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `memory-mcp` | exporter | 16 | 16 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `error-door` | exporter | 0 | 0 | 0 | `alert:target-down`, `alert:error-door-silent` | trim | The last-note-sent time feeds the error-door-silent alert; its counters have no reader. Added after the 2026-12-07 generation, so its counts fill in at the next `--live`. |
-| `lifekit-dashboard` | exporter | 577 | 577 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. Its page-hit evidence lives in its own route logs, not here. |
 | `backstage` | exporter | 626 | 626 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `basket` | exporter | 584 | 584 | 5 | `alert:target-down` | drop | No reader names any of its series; it stays scraped for the target-down alert and the platform contract's `scraped` item, and its relabelling drops every name. |
 | `containers` | exporter | 427 | 427 | 339 | `alert:target-down`, `alert:container-exited-abnormally`, `alert:container-near-memory-cap`, `alert:container-oom-killed`, `alert:container-restarting`, `alert:container-restarting-slow`, `alert:container-stopped-or-vanished`, `alert:container-unhealthy`, `alert:docker-exporter-scrape-errors`, `panel:lifekit-box#3`, `panel:lifekit-box#4`, `panel:lifekit-box#5`, `panel:lifekit-box#6`, `panel:lifekit-box#9`, `rule:lifekit:group_memory_bytes`, `panel:lifekit-box#38`, `panel:lifekit-box#41` | trim | Container state and memory gauges are what the box alerts and the health panels read; the exporter's own runtime series are not. |
