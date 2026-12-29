@@ -2914,8 +2914,9 @@ back on that date: OpenClaw loads daily notes only on a bare `/new` or `/reset` 
 `evening-plan-note` writes the next note's Open items from deadlines and open calls only, and
 `today-brief` reads only the note's Plan block. A Kit promise of 2026-12-27 to check for a reply by
 2027-01-03 lapsed that way, dropped from the next two notes with no row behind it. A row Kit makes in a
-conversation records that conversation's session key, so the cron declarations check lists it as a
-`note` and `apply` never edits it ("Cron declarations check"); the row removes itself once its run succeeds.
+conversation is saved on the cron model ("Cron model pin") and records that conversation's session key, so
+when it is on another model the cron declarations check lists it as a `note` and `apply` never edits it
+("Cron declarations check"); the row removes itself once its run succeeds.
 
 - **One source:** `defaults/agents/shared/receipts.md`, between its `lifekit:receipts` marker
   lines, spliced by the same `scripts/ensure-dev-problem-block.sh` as the two blocks above (all
