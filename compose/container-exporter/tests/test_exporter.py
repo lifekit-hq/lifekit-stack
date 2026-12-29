@@ -9,9 +9,11 @@ loop, and a healthy finance-sentry-api.
 
 import importlib.util
 import os
+import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "errors-report"))
 SPEC = importlib.util.spec_from_file_location(
     "exporter", os.path.join(os.path.dirname(HERE), "exporter.py")
 )

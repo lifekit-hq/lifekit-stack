@@ -2,8 +2,11 @@
   "name": "notify-relay",
   "private": true,
   "type": "module",
-  "description": "Renders message envelopes to Telegram HTML and posts them to the Bot API. No dependencies.",
+  "description": "Renders message envelopes to Telegram HTML and posts them to the Bot API. One dependency: the error tracker's SDK.",
   "scripts": {
     "test": "node --test"
+  },
+  "dependencies": {
+    "@sentry/node": "11.30.0"
   }
 }

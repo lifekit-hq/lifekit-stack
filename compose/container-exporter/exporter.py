@@ -54,6 +54,8 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import errors_report
+
 DOCKER_SOCKET = os.environ.get("DOCKER_SOCKET", "/var/run/docker.sock")
 PORT = int(os.environ.get("EXPORTER_PORT", "9417"))
 # The host's cgroup v2 tree, mounted read-only; the docker API has no swap figure.
@@ -318,6 +320,9 @@ class _Handler(BaseHTTPRequestHandler):
             body = render(collect())
         except Exception as exc:  # noqa: BLE001 - any failure to read the daemon is the signal
             print(f"scrape failed: {exc}", file=sys.stderr)
+            # A daemon that cannot be read is the alert rules' signal, not a defect.
+            if not isinstance(exc, (OSError, http.client.HTTPException)):
+                errors_report.capture(exc)
             self._reply(500, f"scrape failed: {exc}\n", "text/plain")
             return
         self._reply(200, body, "text/plain; version=0.0.4; charset=utf-8")
@@ -335,6 +340,7 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    errors_report.init("container-exporter")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), _Handler)
     print(
         f"container-exporter listening on :{PORT}, docker socket {DOCKER_SOCKET}",

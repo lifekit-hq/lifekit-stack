@@ -52,6 +52,8 @@ services:
       # The gate learn-mcp and memory-mcp share.
       additional_contexts:
         gate: ../mcp-gate
+        # The error reporter every Python service of the stack shares.
+        errors: ../errors-report
     image: memory-mcp:local
     # Contract: ingress `edge` means reached through the edge's Traefik, with
     # no published port. The edge routes it by file (memory-mcp.yml), not by
@@ -64,6 +66,8 @@ services:
       lifekit.contract.ready: /ready
       lifekit.contract.metrics: /metrics
       lifekit.contract.ingress: edge
+      # The environment variable holding the tracker DSN (platform contract, `errors`).
+      lifekit.contract.errors: ERRORS_DSN
       traefik.enable: "true"
     networks:
       - default
@@ -93,6 +97,11 @@ services:
       # chat app's ranges here when it joins.
       MEMORY_MCP_ALLOW_CIDRS: ${MEMORY_MCP_ALLOW_CIDRS:-160.79.104.0/21,153.61.208.0/20}
       MEMORY_MCP_RATE_PER_MIN: ${MEMORY_MCP_RATE_PER_MIN:-60}
+      # The error tracker's DSN for this service and the release it reports under
+      # (the deployed commit); by name only. Empty turns reporting off. A note's
+      # body never reaches the tracker (compose/errors-report/errors_report.py).
+      ERRORS_DSN: ${MEMORY_MCP_ERRORS_DSN:-}
+      ERRORS_RELEASE: ${LIFEKIT_RELEASE:-}
       MEMORY_VAULT: /vault
     volumes:
       # The vault, read-only and nothing writable: the two read tools open

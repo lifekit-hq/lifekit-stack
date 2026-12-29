@@ -10559,6 +10559,34 @@ warns and skips until step 1's relay key is installed, and then brings the proje
    sudo rm -r /srv/lifekit-secrets/fs-relay
    ```
 
+**This stack's own services report here too** (plan LIS-295, part stack-report). learn-mcp,
+memory-mcp, container-exporter (Python, `compose/errors-report/errors_report.py`) and
+notify-relay (Node, `report.js`) each send to their own Bugsink project, named for the service,
+with the release set to the deployed commit: `LIFEKIT_RELEASE`, which `deploy.sh` sets to the
+newest commit that touched the platform's build inputs and `deploy-project.sh` to the commit it
+deploys. An event keeps the exception's type, its stack and the log message's template; it drops
+the exception's message, local variables, request, user and breadcrumbs, so a note body or a
+learning row never leaves (the tests read the bytes that would). Only code defects reach the
+tracker: a Telegram send that fails or a Docker daemon that cannot be read is logged and alerted
+as before. To switch one on, per service, once the tracker runs (step 3 above):
+
+1. `scripts/errors/add-project.sh <service>` (service name: `learn-mcp`, `memory-mcp`,
+   `container-exporter`, `notify-relay`) prints the DSN; keep it as the service's secret
+   `LEARN_MCP_ERRORS_DSN`, `MEMORY_MCP_ERRORS_DSN`, `CONTAINER_EXPORTER_ERRORS_DSN` or
+   `NOTIFY_RELAY_ERRORS_DSN`, routed to the project's env file in `scripts/secrets/env-files.txt`.
+2. After the next deploy of that service, report the deliberate test exception from inside its
+   container; it shows as one tracker issue (a repeat joins it):
+
+   ```bash
+   docker exec learn-mcp-learn-mcp-1 python -c "import errors_report as e; e.selftest('learn-mcp')"
+   docker exec memory-mcp-memory-mcp-1 python -c "import errors_report as e; e.selftest('memory-mcp')"
+   docker exec compose-container-exporter-1 python -c "import errors_report as e; e.selftest('container-exporter')"
+   docker exec compose-notify-relay-1 node server.js --selftest
+   ```
+
+   (Container names are the compose project's; `docker ps` lists them.) The issue's note reaches
+   the Inbox as `err-<service>-<uuid>-new`; mark the issue resolved afterwards.
+
 **Failures.** The alert's description names them. A 403 in a project's alert log: the door's hook
 token changed (its spool file was lost), so the stored webhook URL is stale; re-run
 `add-project.sh <name>` for each project with its output discarded, which stores the current

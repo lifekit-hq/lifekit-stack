@@ -92,6 +92,8 @@ services:
       lifekit.contract.metrics.auth: token
       lifekit.contract.ingress: edge
       lifekit.contract.service: openclaw-gateway
+      # An upstream image: no code of ours runs in it (platform contract, `errors`).
+      lifekit.contract.errors: upstream
     # Cross-project seam (devclaw spec 005): join the external lifekit-shared
     # network so the gateway reaches finance-sentry-mcp, notify-relay and
     # otel-collector by service name. `default` keeps in-project DNS to

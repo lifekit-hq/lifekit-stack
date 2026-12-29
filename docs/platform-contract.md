@@ -73,6 +73,10 @@ Put service `labels:` in the product's own compose file:
   - `api: "true"`: the service answers an HTTP API. Its `/metrics` should then serve
     the request-duration histogram the service-level alerts read (`request-duration`
     below); without it the runtime check warns.
+- A `v1` service names its error tracker DSN with `lifekit.contract.errors`
+  (item `errors`, below): the name of an environment variable in the service's
+  own `environment`, or `upstream` (the image is not our code) or `watched` (the
+  service is the error path itself, which an alert watches).
 - A `v1` service whose code we write logs each request that carries a W3C
   `traceparent` header, health and ready probes included, with that header's
   trace id. The checker's health and ready probes carry one, so that line
@@ -114,6 +118,17 @@ The one earlier gap, devclaw-mcp, is stopped with devclaw (2026-12-17); its cont
 | traces | Reported only. The trace rule is decided when the collector work settles (Q8). | SKIP |
 | edge | `internal` means no host port is published. `edge` means `traefik.enable` is set and no host port is published. | SKIP until Traefik |
 | topics | Nothing to check yet. | SKIP until Redpanda |
+| errors | Static, on the compose declaration: a `v1` service that runs code we write has `lifekit.contract.errors` naming an environment variable the service declares, which holds its tracker DSN. `upstream` and `watched` name no variable. It prints a warning and passes until finance-sentry and basket report their errors; then `ERRORS_ENFORCED` in the script flips, in the PR that lands the last of the two, and a missing or unmatched declaration fails the deploy like any other. | warns, then yes |
+
+**The errors item** (plan LIS-295). Every kept project's service reports its own errors
+to the one shared tracker (docs/runbook.md, "Error tracker and its door") with Sentry's
+own SDKs, with the deployed commit as the release and no value of the running service
+in an event: the exception's type, its stack and the message template leave; the
+exception's message, local variables, request, user and breadcrumbs never do. The
+Python services (learn-mcp, memory-mcp, container-exporter) share
+`compose/errors-report/errors_report.py`; notify-relay has its Node twin,
+`compose/notify-relay/report.js`. The DSN is the service's own secret
+(`<SERVICE>_ERRORS_DSN`, docs/secrets.md); with it empty a service reports nothing.
 
 **Why `labels`:** Prometheus reserves `job` and `instance` for the scrape
 target. With `honor_labels` unset (correct here; leave it that way), a metric's

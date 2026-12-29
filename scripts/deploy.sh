@@ -93,6 +93,8 @@ deploy_lock_acquire
 
 say "git pull"
 deploy_pull_ref --exact
+# The release the platform's services name in their error reports: what they are built from.
+deploy_export_release compose/docker-compose.yml compose/container-exporter compose/notify-relay compose/errors-report
 
 # The `main` wrapper above stops THIS run from corrupting on the hard-reset,
 # but it was still parsed from whatever revision was on disk when the caller
