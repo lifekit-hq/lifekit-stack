@@ -2907,6 +2907,16 @@ the one go it still asks, an action that cannot be undone). The doors are the in
 itself in the intake store and never hands the item back to the owner. This is gap G1 of vault
 decision 0019, at the persona level.
 
+A reminder an agent keeps for itself stays a `for kit:` or `for me:` line in its daily note, unfiled.
+One with a date also gets a one-shot row from the agent's `automations` tool in the same turn, at 09:30
+that day in the owner's timezone, and the line names it: `(cron: <name>)`. The note alone never comes
+back on that date: OpenClaw loads daily notes only on a bare `/new` or `/reset` (its "Memory" docs),
+`evening-plan-note` writes the next note's Open items from deadlines and open calls only, and
+`today-brief` reads only the note's Plan block. A Kit promise of 2026-12-27 to check for a reply by
+2027-01-03 lapsed that way, dropped from the next two notes with no row behind it. A row Kit makes in a
+conversation records that conversation's session key, so the cron declarations check lists it as a
+`note` and `apply` never edits it ("Cron declarations check"); the row removes itself once its run succeeds.
+
 - **One source:** `defaults/agents/shared/receipts.md`, between its `lifekit:receipts` marker
   lines, spliced by the same `scripts/ensure-dev-problem-block.sh` as the two blocks above (all
   three in one pass; `ensure-agents.sh` re-applies them). Ledger's `ledger-persona.py check`
