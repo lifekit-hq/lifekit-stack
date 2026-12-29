@@ -124,7 +124,11 @@ def box(tmp_path):
             )
 
         def calls(self, tool):
-            rows = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+            rows = (
+                [json.loads(x) for x in log.read_text().splitlines()]
+                if log.exists()
+                else []
+            )
             return [r[1:] for r in rows if r[0] == tool]
 
     return Box()
@@ -156,7 +160,10 @@ def test_a_reel_is_fetched_direct_with_the_caps_and_without_a_shell(box):
     assert argv[argv.index("--format") + 1] == "b[height<=720]/b"
     assert argv[argv.index("--max-filesize") + 1] == "100M"
     assert argv[argv.index("--match-filter") + 1] == "duration<=?900"
-    assert argv[-2:] == ["--", CLEAN_REEL]  # the share code is dropped, and the link is one argument
+    assert argv[-2:] == [
+        "--",
+        CLEAN_REEL,
+    ]  # the share code is dropped, and the link is one argument
 
 
 def test_the_stills_are_every_5_s_at_most_12_and_512_wide(box):
@@ -193,7 +200,10 @@ def test_a_reel_instagram_hides_is_a_plain_answer_not_a_failure(box):
 def test_an_unexpected_fetch_error_fails_with_its_reason(box):
     r = box.run(REEL, STUB_MODE="boom")
     assert r.returncode == 1 and r.stdout == ""
-    assert "watch failed: ERROR: [Instagram] DPxyz12abCD: Unable to download webpage" in r.stderr
+    assert (
+        "watch failed: ERROR: [Instagram] DPxyz12abCD: Unable to download webpage"
+        in r.stderr
+    )
 
 
 def test_a_video_over_15_minutes_is_refused_without_a_download(box):
@@ -271,10 +281,22 @@ def test_frames_older_than_a_day_go_at_the_next_run_and_newer_stay(box):
     "arg,link",
     [
         (REEL, CLEAN_REEL),
-        ("https://instagram.com/reels/DPxyz12abCD", "https://www.instagram.com/reels/DPxyz12abCD/"),
-        ("http://m.instagram.com/p/DPxyz12abCD/", "https://www.instagram.com/p/DPxyz12abCD/"),
-        ("https://www.instagram.com/share/reel/BAbcdEFgh/", "https://www.instagram.com/reel/BAbcdEFgh/"),
-        ("https://www.instagram.com/tv/DPxyz12abCD/", "https://www.instagram.com/tv/DPxyz12abCD/"),
+        (
+            "https://instagram.com/reels/DPxyz12abCD",
+            "https://www.instagram.com/reels/DPxyz12abCD/",
+        ),
+        (
+            "http://m.instagram.com/p/DPxyz12abCD/",
+            "https://www.instagram.com/p/DPxyz12abCD/",
+        ),
+        (
+            "https://www.instagram.com/share/reel/BAbcdEFgh/",
+            "https://www.instagram.com/reel/BAbcdEFgh/",
+        ),
+        (
+            "https://www.instagram.com/tv/DPxyz12abCD/",
+            "https://www.instagram.com/tv/DPxyz12abCD/",
+        ),
     ],
 )
 def test_instagram_link_forms(arg, link):
@@ -299,7 +321,16 @@ def test_not_an_instagram_video_link(arg):
 def test_real_ffmpeg_cuts_12_stills_512_wide_from_a_90_s_video(box, tmp_path):
     clip = tmp_path / "clip.mp4"
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=720x1280:rate=2"]
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=720x1280:rate=2",
+        ]
         + ["-t", "90", "-pix_fmt", "yuv420p", str(clip)],
         check=True,
     )
@@ -313,7 +344,16 @@ def test_real_ffmpeg_cuts_12_stills_512_wide_from_a_90_s_video(box, tmp_path):
     frames = sorted(box.frames_dir.glob("*/frame-*.jpg"))
     assert len(frames) == 12
     size = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(frames[0])],
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0",
+            str(frames[0]),
+        ],
         capture_output=True,
         text=True,
         check=True,

@@ -975,9 +975,7 @@ def main(argv: list[str]) -> int:
                 index.read_text() if index.is_file() else "the index is empty", end=""
             )
             return 0
-        if (
-            cmd in ("idea", "link", "note", "repo", "index") or rest
-        ):
+        if cmd in ("idea", "link", "note", "repo", "index") or rest:
             print(USAGE, file=sys.stderr)
             return 2
         if parse_link(cmd) is None and not _media_file(Path(cmd.strip()).expanduser()):

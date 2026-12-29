@@ -46,7 +46,18 @@ MAX_FRAMES = 12
 FRAME_WIDTH = 512
 FRAMES_KEPT_SECONDS = 24 * 3600
 DEFAULT_WATCH_DIR = "/home/node/.openclaw/agents/kit/workspace/watch"
-MEDIA_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi", ".m4a", ".mp3", ".ogg", ".wav"}
+MEDIA_SUFFIXES = {
+    ".mp4",
+    ".mov",
+    ".webm",
+    ".mkv",
+    ".m4v",
+    ".avi",
+    ".m4a",
+    ".mp3",
+    ".ogg",
+    ".wav",
+}
 POST_KINDS = {"reel", "reels", "p", "tv"}
 SHORTCODE = re.compile(r"[A-Za-z0-9_-]{6,}")
 
@@ -108,7 +119,11 @@ def prune(root: Path, now: float) -> None:
     if not root.is_dir():
         return
     for d in root.iterdir():
-        if d.is_dir() and not d.is_symlink() and now - d.stat().st_mtime > FRAMES_KEPT_SECONDS:
+        if (
+            d.is_dir()
+            and not d.is_symlink()
+            and now - d.stat().st_mtime > FRAMES_KEPT_SECONDS
+        ):
             shutil.rmtree(d, ignore_errors=True)
 
 
@@ -149,10 +164,18 @@ def watch(path: Path, source: str, seconds: float | None, watch_dir: Path) -> in
     covered = len(frames) * FRAME_EVERY
     lines = [f"Source: {source}", f"Length: {length}"]
     if text:
-        lines += [f"Language: {lang}", "", "Speech (whisper, can mishear names and numbers):", text]
+        lines += [
+            f"Language: {lang}",
+            "",
+            "Speech (whisper, can mishear names and numbers):",
+            text,
+        ]
     else:
         lines += ["", "Speech: none heard (music or silence)"]
-    lines += ["", f"Frames (one every {FRAME_EVERY} s, deleted after a day), open them with read:"]
+    lines += [
+        "",
+        f"Frames (one every {FRAME_EVERY} s, deleted after a day), open them with read:",
+    ]
     for i, f in enumerate(frames):
         lines.append(f"{i * FRAME_EVERY:>4} s  {f}")
     if seconds and seconds > covered:
@@ -212,7 +235,10 @@ def main(argv: list[str]) -> int:
     path = saved_video(arg)
     if path:
         return watch_file(path, watch_dir)
-    print(f"not an Instagram or YouTube video link or a saved video file: {arg}", file=sys.stderr)
+    print(
+        f"not an Instagram or YouTube video link or a saved video file: {arg}",
+        file=sys.stderr,
+    )
     return 2
 
 
