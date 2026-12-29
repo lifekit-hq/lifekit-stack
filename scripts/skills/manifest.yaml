@@ -131,8 +131,9 @@ skills:
       digest.py: "0644"
 
   # Captions through the PC (docs/runbook.md, "YouTube transcripts through the
-  # PC") and watch.py, which hears and sees a video (runbook "Watching a video"), with the pinned yt-dlp zipapp beside it. The sum is the release's
-  # SHA2-256SUMS line for yt-dlp.
+  # PC") and watch.py, which hears and sees a video (runbook "Watching a video"),
+  # with the pinned yt-dlp zipapp beside it. The sum is the release's SHA2-256SUMS
+  # line for yt-dlp.
   - name: youtube-transcript
     agent: [kit, career, finance, reader]
     source: managed
