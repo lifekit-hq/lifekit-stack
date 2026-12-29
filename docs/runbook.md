@@ -3592,7 +3592,9 @@ holds `manage_event` at all ("Calendar writer deny").
   where the gate cannot see them); a recipient field with no address or one the gate cannot read
   whole; a call with no session; any send in a run that has no `ask_user` (a scheduled run, a
   subagent). A refused send is no outage: Kit asks, then sends.
-- **What it does not check:** the mail's text, and which calendar an event goes to. It holds who a mail goes to, not what it says.
+- **What it does not check:** the mail's text, its attachments (Kit's connector can attach any file
+  the owner sent Kit on Telegram, `docs/google-mcp-setup.md` "Attachments Kit can send"), and which
+  calendar an event goes to. It holds who a mail goes to, not what it says or carries.
   Answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
   them and Kit asks again.
 - **A Telegram Send tap:** the gate is keyed by agent and session, and Kit's Telegram chat is a primary

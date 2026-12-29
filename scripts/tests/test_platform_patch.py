@@ -412,6 +412,51 @@ def test_google_workspace_mcp_exposes_send_and_manage_event_as_its_only_write_to
     assert svc["image"] == "ghcr.io/taylorwilsdon/google_workspace_mcp:2.1.0"
 
 
+DEFAULT_REF = re.compile(r"\$\{\w+:-([^}]*)\}")
+# OpenClaw stages each inbound file under this folder of the agent's workspace
+# and hands the agent that absolute path ("Inbound attachments are staged into
+# media/inbound/*", docs/gateway/config-agents/sandbox.md in the gateway image).
+STAGING_DIR = "media/inbound"
+
+
+def host_path(service: str, container_path: str) -> tuple[str, list[str]]:
+    """Where a service's binds put container_path on the host, and that bind's
+    options. The deepest bind wins, as Docker mounts it last."""
+    best = None
+    for entry in volumes(service):
+        source, target, *options = DEFAULT_REF.sub(r"\1", entry).split(":")
+        if container_path != target and not container_path.startswith(target + "/"):
+            continue
+        if best is None or len(target) > len(best[1]):
+            best = (source, target, options)
+    assert best, f"{service} mounts nothing at {container_path}"
+    source, target, options = best
+    return source + container_path[len(target) :], options
+
+
+def test_kit_connector_reads_an_inbound_photo_at_the_path_kit_is_handed():
+    # Kit's send of a Telegram photo failed with "Path does not exist ... Paths
+    # resolve on the MCP server's filesystem": the gateway named the staged
+    # copy by its own path, which Kit's connector could not see. Upstream reads
+    # a `path` attachment only under its attachment store or ALLOWED_FILE_DIRS.
+    yaml = pytest.importorskip("yaml")
+    manifest = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())
+    (kit,) = [a for a in manifest["agents"] if a["name"] == "kit"]
+    # The path Kit was handed for that photo, as the gateway wrote it.
+    photo = (
+        f"{kit['workspace']}/{STAGING_DIR}/"
+        "openclaw-staged-2a3bcc11-c01d-45ea-8fd0-584836d996b6/"
+        "input-3d9a8424-c2f1-403d-ad75-0f0bd1ebdb21.jpg"
+    )
+    env = compose_services()["google-workspace-mcp"]["environment"]
+    allowed = env["ALLOWED_FILE_DIRS"].split(":")
+    assert [d for d in allowed if photo.startswith(d.rstrip("/") + "/")], allowed
+    gateway_file, _ = host_path("openclaw-gateway", photo)
+    connector_file, options = host_path("google-workspace-mcp", photo)
+    assert connector_file == gateway_file
+    assert "ro" in options
+
+
 def test_fleet_connector_is_drive_only_create_only_with_its_own_identity():
     services = compose_services()
     kit, svc = services["google-workspace-mcp"], services["google-workspace-mcp-fleet"]
@@ -450,7 +495,11 @@ def test_fleet_connector_is_drive_only_create_only_with_its_own_identity():
         assert env[key] == "${FLEET_" + key + ":-}"
     assert env["USER_GOOGLE_EMAIL"] == "${FLEET_GOOGLE_EMAIL:-}"
     (fleet_vol,) = svc["volumes"]
-    (kit_vol,) = kit["volumes"]
+    (kit_vol,) = [
+        v
+        for v in kit["volumes"]
+        if v.endswith(":/home/app/.google_workspace_mcp/credentials")
+    ]
     assert fleet_vol.split(":")[0] != kit_vol.split(":")[0]
     assert fleet_vol.split(":")[0] == "/srv/google-workspace-mcp-fleet/credentials"
     # Internal only, like Kit's connector.

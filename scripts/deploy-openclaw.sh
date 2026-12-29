@@ -258,6 +258,12 @@ fi
 if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
   mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages"
 fi
+# Kit's staged inbound media, which Kit's Google Workspace connector mounts
+# read-only to attach a Telegram photo to a mail; OpenClaw makes it on the first
+# inbound file, so a workspace that has had none lacks it.
+if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
+  mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/media/inbound"
+fi
 
 # ─── memory-audit: sync cron assets to the gateway workspace ─────────────────
 #

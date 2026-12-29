@@ -893,7 +893,7 @@ source {OPENCLAW}
     )
 
 
-def test_prepare_creates_the_scout_share_and_its_mountpoint(env, tmp_path):
+def test_prepare_creates_the_scout_share_and_kits_mountpoints(env, tmp_path):
     workspace = tmp_path / "no-config/agents/kit/workspace"
     workspace.mkdir(parents=True)
     r = run_phases(env, ["prepare"])
@@ -904,6 +904,10 @@ def test_prepare_creates_the_scout_share_and_its_mountpoint(env, tmp_path):
     # The mountpoint of the vault-page copies (issue 1096): made by the deploy
     # account, so Docker does not create it as root.
     assert (workspace / "vault-pages").is_dir()
+    # Kit's staged inbound media, which Kit's Workspace connector mounts to
+    # attach a Telegram photo to a mail: a workspace that never had an inbound
+    # file lacks it, and a root-owned one would stop OpenClaw staging files.
+    assert (workspace / "media/inbound").is_dir()
 
 
 def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path):
