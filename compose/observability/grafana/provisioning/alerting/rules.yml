@@ -3120,10 +3120,13 @@ groups:
             Either the app is closed, or it runs with its main process too busy to answer
             (`journalctl --user -u com.getinfinitary.infinitary.run.service` as the admin
             account shows `[ticker]` slow passes; `ps -o pid,etime,rss,pcpu -C infinitary`
-            its size and load). Restarting the app as the admin account
-            (`systemctl --user restart com.getinfinitary.infinitary.run.service`) frees the
-            door; the spooled notes then file on their next retry. Runbook: docs/runbook.md
-            "Infinitary door", line "app-door-unanswered".
+            its size and load). The keepalive (lifekit-app-watchdog.timer) starts a closed app
+            within 2 minutes and restarts a silent one once, 10 minutes in, which frees the
+            door; `journalctl -u lifekit-app-watchdog.service` says what it did, and the
+            spooled notes file on their next retry. Still firing after that restart, the
+            silence is a person's: as the admin account,
+            `systemctl --user restart com.getinfinitary.infinitary.run.service`. Runbook:
+            docs/runbook.md "Infinitary door", line "app-door-unanswered".
 
       - uid: openclaw-audit-critical
         title: OpenClaw's deep security audit shows an unsuppressed critical finding

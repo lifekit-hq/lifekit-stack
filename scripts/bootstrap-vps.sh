@@ -294,6 +294,15 @@ LIFEKIT_USER="$LIFEKIT_USER" bash "$REPO_DIR/scripts/rotate/install-memory-rotat
 say "Installing host gauge scripts + systemd units"
 ADMIN_USER="$ADMIN_USER" bash "$REPO_DIR/scripts/host-gauge/install-host-gauges.sh"
 
+# ─── Infinitary keepalive ─────────────────────────────────────────────────────
+# Starts the Infinitary app's own user unit when it is down, turns its boot link
+# back on, and restarts it when its local door stays silent, every 2 minutes as
+# the admin account. Nothing to do until the app is installed and has written
+# its unit. See docs/runbook.md "Infinitary keepalive".
+
+say "Installing the Infinitary keepalive timer"
+ADMIN_USER="$ADMIN_USER" bash "$REPO_DIR/scripts/app-watchdog/install-app-watchdog.sh"
+
 # ─── Weekly vault audit ───────────────────────────────────────────────────────
 # Sunday 03:30 London, runs the vault's bin/rotate.sh --apply, bin/index.sh and
 # bin/report.sh --log through scripts/memory-audit/ and tells the owner through

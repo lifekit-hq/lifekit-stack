@@ -2434,11 +2434,13 @@ one SSH key whose only power is a forced command on the host. It is a pipe: Kit 
 text into a file and runs one script; it never decides what to send. No words come back
 through it: firstmate's questions are cards in the Infinitary app, answered there. Kit's key
 also reads `steps`, two numbers a month for the monthly lens review, and `day`, two numbers a day
-for the evening journal's fleet lane.
+for the evening journal's fleet lane, and runs `app`, the app's status and the keepalive's
+start on demand.
 
 - **Host:** `scripts/kit-relay/kit-relay`, installed root-owned at
   `/usr/local/libexec/kit-relay` by `scripts/kit-relay/install-kit-relay.sh`, which pins the
-  `infinitary-axi` launcher (`INFINITARY_AXI`, default `/usr/bin/infinitary-axi`). Four verbs:
+  `infinitary-axi` launcher (`INFINITARY_AXI`, default `/usr/bin/infinitary-axi`) and the
+  keepalive's copy (`APP_WATCHDOG`, default `/usr/local/lib/lifekit/app_watchdog.py`). Five verbs:
   - `note <request-id>`, body on stdin (1 B to 32 KiB of UTF-8 without NUL, not only
     whitespace, refused whole otherwise, exit 65). Runs
     `infinitary-axi note --request-id <id> --source <sender> --json -- <words>` and prints
@@ -2476,6 +2478,17 @@ for the evening journal's fleet lane.
     ended has none), and `changes_merged` the work tasks closed as merged that day, as `steps` counts
     them. One fixed query over the two views, counts only; exit 64 for a date that is not one, 75
     as for `steps`, which shares its read of the record and so asks again after a cut the same way.
+  - `app [status|restart]`, Kit's key only: runs the keepalive ("Infinitary keepalive") as the
+    admin account under `env -i`. `status` (the default) prints `lifekit-app-status.v1` in
+    TOON: `unit`, `since`, `boot_start`, `last_exit`, `app` (the run's step, `stopped` or
+    `unknown`), `last_stop`, `door` (`answers`, `silent` or `unread`), `door_read` and
+    `door_silent_since`. `restart` starts a stopped app, turns its boot link on and restarts
+    one only while its door is silent, then prints `lifekit-app-restart.v1`: `steps[N]`,
+    `reason` and the status after. At most 60 `status` and 6 `restart` asks an hour, counted
+    as they start (markers under `~/.local/state/lifekit-kit-relay/app/`). Exit 69 when the
+    app ought to run and nothing the keepalive may do starts it (the answer says why), 75
+    when the keepalive is not installed, did not answer within 120 s or the hour's asks
+    are spent. The journal line names the ask, its exit and its steps.
 - **Refusals:** anything else exits 64, including the retired `hold` verb and a home word
   on `note` or `receipts` (there is one Inbox). At most 30 new notes per sender per rolling
   hour (exit 75); a replay is never limited. When the app is closed or its Inbox is off, the
@@ -2594,6 +2607,7 @@ printf 'relay smoke test - ignore\n' > /tmp/s.txt && docker cp /tmp/s.txt "$G":/
   && docker exec "$G" sh "$S" note /tmp/s.txt
 docker exec "$G" sh "$S" receipts
 docker exec "$G" sh "$S" steps   # kit-relay-steps.v1, last month and the month before
+docker exec "$G" sh "$S" app     # lifekit-app-status.v1: unit: active, door: answers
 docker exec "$G" ssh -F /run/lifekit/kit-relay/ssh_config relay 'id'   # refused, exit 64
 journalctl -t kit-relay --since -5min
 ```
@@ -2603,7 +2617,8 @@ journalctl -t kit-relay --since -5min
 `Permission denied (publickey)` (line removed, `from=` mismatch, key perms) and
 `Host key verification failed` (host key changed; update the pinned `known_hosts`) need
 the operator. Exit 75 is the app closed, the Inbox off or the hourly bucket; the stderr
-line says which.
+line says which. After a 75 that says Infinitary is not open or did not answer, Kit runs
+`relay.sh app restart` once and sends the same note again only when it started the app.
 
 **Rollback:** delete the authorized_keys line, `sudo rm -r /srv/lifekit-secrets/kit-relay`
 and `/usr/local/libexec/kit-relay`, re-apply Kit's old skills list, and remove the skill
@@ -3915,14 +3930,99 @@ every hand-off.
      grep -c libfast-spawn "/proc/$(systemctl --user show -p MainPID --value com.getinfinitary.infinitary.run.service)/maps"
      ```
 
-  2. When the door stays unanswered anyway, restart the app as the admin account. A fresh
-     process is small, so starts are cheap again. The restart ends the app's work in flight;
-     the spooled hand-offs file on the intake door's next retry, or at once with
-     `spool.mjs retry` ("Intake door").
+  2. When the door stays unanswered anyway, the keepalive ("Infinitary keepalive", below)
+     restarts the app once the gauge has read it silent for 10 minutes. A fresh process is
+     small, so starts are cheap again. The restart ends the app's work in flight; the
+     spooled hand-offs file on the intake door's next retry, or at once with
+     `spool.mjs retry` ("Intake door"). By hand, as the admin account, through its unit:
 
      ```bash
      systemctl --user restart com.getinfinitary.infinitary.run.service
      ```
+
+### Infinitary keepalive
+
+**Start Infinitary on lifekit-vps only through its enabled user unit, never by hand.** The
+app runs as the admin account from its own user unit, `com.getinfinitary.infinitary.run.service`
+in `~/.config/systemd/user`, which the app writes itself. That unit is the start systemd
+repeats after a failure, the one its boot link starts at boot, and the one the keepalive
+watches. A run started any other way (`infinitary run` in a shell, a `systemd-run` scope)
+holds the data folder outside the unit: systemd never starts it again, the next reboot ends
+it, and the keepalive will not start the unit beside it. Start, restart and boot start, as
+the admin account:
+
+```bash
+systemctl --user start com.getinfinitary.infinitary.run.service     # or restart
+systemctl --user enable com.getinfinitary.infinitary.run.service    # starts at boot
+```
+
+The boot link is the app's own Start at login switch. When the hypervisor powered the box
+off with that link off, the app stayed down after the box came back, for two and a half
+hours, until a person started it from another computer. The keepalive is the start that
+needs no link, no person and no other computer: the app on this box runs the first mate
+itself.
+
+- **Timer:** `lifekit-app-watchdog.timer` runs `lifekit-app-watchdog.service` a minute after
+  boot and every 2 minutes, as the admin account (`ADMIN_USER`), which runs root's copy
+  `/usr/local/lib/lifekit/app_watchdog.py check` (`scripts/app-watchdog/`). Each run:
+  - Boot link off: `systemctl --user enable`, so the app starts at boot again. A Start at
+    login switched off comes back on.
+  - Unit inactive or failed: `systemctl --user start`. Not after exit 65 (a data folder this
+    version refuses) or 78 (a settings file to fix), which the unit itself never restarts,
+    since a start meets the same refusal; and not while `infinitary status --json` says a
+    run holds the data folder outside the unit. Each of those exits 1 with its reason in the
+    journal, and two hours of them page through `host-timer-failed`.
+  - Unit active, door silent: `systemctl --user restart` once the app-door gauge ("Infinitary
+    door") has read the door unanswered for 10 minutes, the `app-door-unanswered` threshold,
+    in a run at least 30 minutes old whose silence began in that run. One silence gets one
+    restart; when the restarted app stays silent too, the alert keeps paging for a person.
+  - Unit gone (the app removed it: `infinitary start-at-boot --off`, its first mate moved to
+    another computer, or a reset): nothing.
+  - It writes nothing itself (`scripts/app-watchdog/data-contract.md`): the user manager
+    writes the boot link and starts the app, outside the unit's sandbox.
+  - `journalctl -u lifekit-app-watchdog.service` gets a line only for a step taken or a run
+    it may not start.
+- **Kit's `app` verb** ("Kit's relay to Infinitary"): `relay.sh app status` and
+  `relay.sh app restart` run the same copy as the admin account, at most 60 status reads and
+  6 restart asks an hour. A restart asked there starts a stopped app as the timer does, and
+  restarts a running one only when the gauge has read one unanswered read in a run at least
+  5 minutes old and the keepalive's own read of the door also gets no answer within 15
+  seconds. It never restarts an app that answers. Both print TOON.
+- **What a restart costs:** it ends the app's work in flight, every crew session included.
+  That is why a running app is restarted only on the door's evidence. It leaves Infinitary
+  Secrets as they were: they live in the admin account's keyring, which runs on outside the
+  app. After a reboot that keyring starts locked, so the app the keepalive starts then has
+  Secrets locked, and work that needs a kept secret, the GitHub sign-in among them, waits
+  until the owner unlocks them in the app. No secret is in the keepalive or the relay.
+- **A person's stop** (the app's own Stop, or `systemctl --user stop`) lasts until the next
+  run, at most 2 minutes. To keep the app stopped, stop the timer as well, until the next
+  boot (`sudo systemctl stop lifekit-app-watchdog.timer`), or remove the keepalive (below).
+  `infinitary start-at-boot --off` takes the unit away for good, which the keepalive leaves.
+
+**Install or re-install** (root; `bootstrap-vps.sh` runs it on a new box, and a merge that
+changes `scripts/app-watchdog/` shows as a pending host step). Re-install kit-relay after
+a merge that changes `scripts/kit-relay/` ("Kit's relay to Infinitary").
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/app-watchdog/install-app-watchdog.sh
+```
+
+**Undo:** `--remove` stops and removes the timer, its unit, the copy and the install stamp.
+The app's own unit and its boot link stay as they are, and Kit's `app` verb answers exit 75
+until the keepalive is back.
+
+```bash
+sudo bash /srv/lifekit-stack/scripts/app-watchdog/install-app-watchdog.sh --remove
+```
+
+**Verify:** the timer is listed, and as the admin account the status reads `unit: active`,
+`boot_start: on` and `door: answers`:
+
+```bash
+systemctl list-timers lifekit-app-watchdog.timer
+python3 -I /usr/local/lib/lifekit/app_watchdog.py status
+journalctl -u lifekit-app-watchdog.service --since -1h
+```
 
 ### Intake door
 
@@ -11468,7 +11568,7 @@ the rule, labels, what was done and the verification result:
 | `finance-job-consecutive-failures` (warning) | Grep the job in the API logs; a provider outage or rate limit is log-only; a code cause: ISSUE | An expired bank consent or API key | A credential cause: report. Failing over 24 h |
 | `unrouted-check-stale` (critical) | "Daily unrouted check": `unrouted.py --check` for the missed day, `systemctl status lifekit-unrouted.timer lifekit-unrouted.service`, `journalctl -u lifekit-unrouted.service -n 50`. A failed run whose cause is fixed (the gateway was down, a sign-in refreshed): `sudo systemctl start lifekit-unrouted.service` once; verify `unrouted.py --check` exits 0 | Re-installing the timer, a sign-in for `claude`, `gh` or the Infinitary app | First firing: owner captures wait unchecked |
 | `intake-spool-stuck` (critical) | "Intake door": read each spooled file's `last_reason`. With the cause fixed, `spool.mjs retry` once (the Inbox records a request id once, so a retry files nothing twice); verify `spool.mjs count` shows `pending` 0 | Opening the Infinitary app, switching its Inbox on, repairing the `oc-relay` key | First firing: an owner capture has reached no queue |
-| `app-door-unanswered` (critical) | "Infinitary door": `journalctl -t kit-relay -n 20` for the relay's refusals; as the admin account `systemctl --user status com.getinfinitary.infinitary.run.service`, `ps -o pid,etime,rss,pcpu -C infinitary` and the `[ticker]` lines of `journalctl --user -u com.getinfinitary.infinitary.run.service -n 200`; check the preload library is loaded. Verify the next read answers (`lifekit_app_door.prom` has no `unanswered_since` line) | Restarting the app (it ends the app's work in flight), installing or removing the preload library | First firing: no hand-off reaches the Inbox |
+| `app-door-unanswered` (critical) | "Infinitary door": `journalctl -t kit-relay -n 20` for the relay's refusals; as the admin account `systemctl --user status com.getinfinitary.infinitary.run.service`, `ps -o pid,etime,rss,pcpu -C infinitary` and the `[ticker]` lines of `journalctl --user -u com.getinfinitary.infinitary.run.service -n 200`; check the preload library is loaded. The keepalive ("Infinitary keepalive") starts a closed app within 2 minutes and restarts a silent one once, 10 minutes in: `journalctl -u lifekit-app-watchdog.service -n 20` says what it did. Verify the next read answers (`lifekit_app_door.prom` has no `unanswered_since` line) | A second restart in one silence (each ends the app's work in flight), installing or removing the preload library | First firing: no hand-off reaches the Inbox |
 | `service-not-ready` (critical) | "Readiness alert": `docker ps -a`, `docker logs --tail 100 <c>`, then `curl` the `lifekit.contract.ready` path on the container address; a service retired by a merge clears itself in 30 min | Production restart | First firing: R3 |
 | `grafana-notification-delivery-failing` (critical) | `docker logs compose-grafana-1 --since 30m \| grep -i notif` | Repairing the Telegram bot setup | R1: R4 (the phone path is blind) |
 | `grafana-rule-evaluation-failing` (critical) | Grafana's log names the rule uid; ISSUE: a fix PR to the rule file (the deploy reloads Grafana) | | R2, or over 2 h |

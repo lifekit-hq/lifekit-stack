@@ -1,6 +1,6 @@
 ---
 name: secondmate-relay
-description: Pipe the user's words, unchanged, to firstmate, who reads them in the Infinitary Inbox. Use only when the user explicitly asks to send something to firstmate, to answer or confirm a decision, or whether firstmate got a note, or when the user's own message asks for something only firstmate's fleet can do (the handoff in Kit's AGENTS.md - a logged-in site, a purchase or booking or the desktop - when the owner's PC is not connected or cannot do it), or when it is his reply or card answer to a pending ask Kit's AGENTS.md routes to firstmate (a relayed ask), or when he holds an item that names a task for firstmate or another owner for later (a held item), or when he says "remember this" or asks to remember something for the long term (a remember line), or when his ask needs a ClawHub skill that is not on the pinned list (a skill proposal).
+description: Pipe the user's words, unchanged, to firstmate, who reads them in the Infinitary Inbox. Use only when the user explicitly asks to send something to firstmate, to answer or confirm a decision, or whether firstmate got a note, or when the user's own message asks for something only firstmate's fleet can do (the handoff in Kit's AGENTS.md - a logged-in site, a purchase or booking or the desktop - when the owner's PC is not connected or cannot do it), or when it is his reply or card answer to a pending ask Kit's AGENTS.md routes to firstmate (a relayed ask), or when he holds an item that names a task for firstmate or another owner for later (a held item), or when he says "remember this" or asks to remember something for the long term (a remember line), or when his ask needs a ClawHub skill that is not on the pinned list (a skill proposal), or when he asks whether firstmate or Infinitary is running or to start or restart it.
 metadata: { "openclaw": { "requires": { "bins": ["ssh"] } } }
 ---
 
@@ -53,10 +53,18 @@ A read that sends nothing, so a cron may run it: the monthly lens review runs `s
 ## Day
 A read that sends nothing: the evening journal's prefill (lens.py day) runs `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh day` for the fleet floor, the cards the owner answered today and the fleet's changes merged today (`sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh day 2026-12-26` names another day). It prints one `kit-relay-day.v1` line. Never run it to answer a note or a card.
 
+## App
+Whether the Infinitary app firstmate runs in is up, and the host's keepalive on demand. Run it when he asks whether firstmate or Infinitary is running, or asks to start or restart it, and once after a call fails with exit 75 saying Infinitary is not open or did not answer.
+1. `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh app status` prints `lifekit-app-status.v1` in TOON, one `key: value` per line: `unit` (`active` is running; `gone` means the app took its service away), `since`, `boot_start` (`on`: it starts at boot), `app` (`connected` when ready, `stopped`), `door` (`answers`, `silent` since `door_silent_since`, or `unread`). Say in one line whether it runs and answers, and since when.
+2. `sh /home/node/.openclaw/agents/kit/workspace/skills/secondmate-relay/relay.sh app restart` starts a stopped app, turns its boot start back on, and restarts one only while its door is silent; it never restarts one that answers. It prints `lifekit-app-restart.v1`: `steps[N]:` (what it did: `enable`, `start`, `restart`; `steps[0]:` is nothing), `reason`, and the status after, indented under `status:`. Say what it did in one line, from `steps` and `reason`.
+3. A start or restart ends firstmate's work in flight, so say so after either. Never run `app restart` from a cron or heartbeat, or twice for one failure.
+4. After a failed note: when `steps` names `start` or `restart`, send the same note once more (a replay if it already arrived); otherwise report both answers.
+- exit 69: it ought to run and nothing the keepalive may do starts it; show `reason`, which needs him on the host.
+
 ## Failures
-Report a refused or failed call verbatim. Never retry it silently, and never route around a refusal.
+Report a refused or failed call verbatim. Never retry it silently, and never route around a refusal. The one retry is App's: once, after `app restart` started the app.
 - exit 255 with "Connection refused"/"timed out": "The VPS is unreachable; not sent." Retry only when the user asks; the same text re-sends safely.
 - "Permission denied (publickey)" or "Host key verification failed": say so verbatim and stop; do not retry.
 - exit 64 (refused: home word, usage): show the refusal line.
 - exit 65: show the refusal line (too long / empty / not UTF-8). For too long, offer to send it in parts the user splits.
-- exit 75: the Infinitary app is closed, its Inbox is off, or the rate limit was reached. Show the stderr line; nothing was sent, try later.
+- exit 75: the Infinitary app is closed, its Inbox is off, or the rate limit was reached. Show the stderr line; nothing was sent, try later. When it says Infinitary is not open or did not answer, run App's `app restart` first.

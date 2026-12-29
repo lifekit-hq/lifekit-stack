@@ -1,0 +1,27 @@
+[Unit]
+Description=Keep the Infinitary app running: start it, turn its boot link on, restart it when its door stays silent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The admin account (README "VPS users"): the app runs from its own user unit
+# there, and only that account's user manager starts, enables or restarts it.
+# install-app-watchdog.sh substitutes the placeholder at install time.
+User=__ADMIN_USER__
+# Root's copy (install-app-watchdog.sh), never the checkout the deploy account
+# can write, since kit-relay runs the same file for Kit's `app` verb.
+ExecStart=/usr/bin/python3 -I /usr/local/lib/lifekit/app_watchdog.py check
+# A start or restart waits for the user manager; each systemctl call has its own limit.
+TimeoutStartSec=5min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+# It writes nothing itself: the user manager writes the boot link that
+# `systemctl --user enable` asks for, and starts the app outside this sandbox.
+# Only the private /tmp is writable.
+ReadWritePaths=/tmp
+
+[Install]
+WantedBy=multi-user.target
