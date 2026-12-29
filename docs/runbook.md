@@ -6350,8 +6350,9 @@ sudo systemctl daemon-reload
 
 ## Crew container limits
 
-Containers no deployed project owns - crew builds, tests, rehearsals, testcontainers and
-one-off compose runs (`com.docker.compose.oneoff`) - run below every service: CPU weight 20
+Containers no deployed project owns as a service - crew builds, tests, rehearsals,
+testcontainers, one-off compose runs (`com.docker.compose.oneoff`) and `docker run`s of a
+service's image - run below every service: CPU weight 20
 (the gateway has 532, other services 100), at most 4 processors, 3 GiB of memory and 1 GiB
 of swap, keeping any lower limit the container already sets. Evidence, 2026-12-20 to 24:
 crew and CI containers used 2.4 cores on average, more than all services together, and 284
@@ -6368,11 +6369,15 @@ new crew container. It needs no daemon restart.
 **What it leaves alone.** A container with a compose project in
 `scripts/lib/deployed-projects.json` or named by
 `name:` in a `compose/*/docker-compose.yml` of the checkout (so a project deployed before the list
-names it is never limited), and not a one-off. The list is the budget part's,
-read on every decision: a project joins it in one place (`docs/resource-budget.md`, "A new
-project"), and one that is missing is limited until it is added. A list that cannot be
+names it is never limited), that compose created as a service
+(`com.docker.compose.oneoff=False`). The list is the budget part's, read on every decision:
+a project joins it in one place (`docs/resource-budget.md`, "A new project"), and one that
+is missing is limited until it is added. A list that cannot be
 read or is empty limits nothing. A one-off run of a deployed project, such as `openclaw-cli`,
-is crew and gets the limits.
+is crew and gets the limits. So is a `docker run` of an image compose built, such as a
+scratch gateway from `lifekit-openclaw:local`: compose stamps the project and service labels
+on the image, so the container carries them, but only compose sets the oneoff label. The
+paging container alerts and the memory budget rules use the same test.
 
 **Install, check, undo** (root; `bootstrap-vps.sh` runs the first):
 
@@ -6389,9 +6394,10 @@ as a report-only line. A successful install stamps the `crew-limits` component, 
 release gauge and the host-steps inbox file a later drift of the installed copy.
 
 **Proof.** CI's "Crew limits" job runs `scripts/crew-limits/prove.sh` on a hosted runner's own
-Docker and systemd: install twice, `--check`, containers inside and outside the list, lower
-limits kept, a container already running swept at service start, uninstall twice, `--check`
-failing, and a new container starting unlimited. It reads the cgroup weight, not
+Docker and systemd: install twice, `--check`, containers inside and outside the list, a
+one-off and a `docker run` carrying a listed project's labels limited, lower limits kept, a
+container already running swept at service start, uninstall twice, `--check` failing, and a
+new container starting unlimited. It reads the cgroup weight, not
 `docker inspect`: runc converts `--cpu-shares 126` to cgroup v2 weight 20.
 
 **Behaviour to know.**

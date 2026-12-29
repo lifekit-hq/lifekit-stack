@@ -58,8 +58,11 @@ def table_budgets(text: str, heading: str) -> dict[str, float]:
 
 
 def selector(group_projects: list[dict]) -> str:
-    """The container matcher of one memory group. Live containers only:
-    `docker compose run` leaves a one-off container that is not the service."""
+    """The container matcher of one memory group: the containers compose
+    created as its services. container-exporter's oneoff reads "true" for a
+    `docker compose run` and empty for a `docker run` of an image compose
+    built, which inherits the image's project and service labels; both are crew.
+    The paging container alerts and crew limits use the same test."""
     services = {tuple(p.get("memory_services", ())) for p in group_projects}
     if len(services) != 1:
         raise ValueError("projects of one group must share their service filter")
@@ -68,7 +71,7 @@ def selector(group_projects: list[dict]) -> str:
     (listed,) = services
     if listed:
         match += f', service=~"{"|".join(listed)}"'
-    return match + ', oneoff!="true"'
+    return f"{match}, {deployed_projects.SERVICE_ONEOFF}"
 
 
 def budget_vector(budgets: dict[str, float], label: str) -> str:
@@ -121,9 +124,11 @@ def render(text: str, projects: list[dict]) -> str:
 # One series per memory group (name label), so the host-memory-pressure alert
 # can name the top three consumers and memory-over-budget can compare each
 # group with its budget. Membership is by compose project, and for OpenClaw by
-# service; only live containers count (`oneoff`), so a `docker compose run` of
-# the gateway is a crew container. Crew containers are every container no group
-# claims, and crew sessions and crew containers have no budget and never alert.
+# service; only containers compose created as a service count (oneoff "false"),
+# so a `docker compose run` of the gateway (oneoff "true") and a `docker run` of
+# its image (oneoff empty, with the image's project and service labels) are crew
+# containers. Crew containers are every container no group claims, and crew
+# sessions and crew containers have no budget and never alert.
 # Host groups come from host_group_memory_bytes (scripts/host-gauge). All values
 # exclude reclaimable page cache. deploy.sh reloads this with the same SIGHUP as
 # prometheus.yml; nothing is recreated.

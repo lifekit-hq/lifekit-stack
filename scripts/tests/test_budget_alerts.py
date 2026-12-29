@@ -151,7 +151,7 @@ def test_memory_over_budget_judges_live_containers_against_the_budget_and_skips_
         _container("gw", "openclaw", "openclaw-gateway", "false", 3),
         _container("browser", "openclaw", "openclaw-browser", "false", 1),
         _container("gw-run", "openclaw", "openclaw-gateway", "true", 6),
-        _container("worker", "", "", "false", 9),
+        _container("worker", "", "", "", 9),
         (
             'host_group_memory_bytes{group="operator"}',
             f"{9 * GIB_BYTES}x{BUDGET_SERIES_MINUTES}",
@@ -162,6 +162,30 @@ def test_memory_over_budget_judges_live_containers_against_the_budget_and_skips_
         series,
         f"{BUDGET_SERIES_MINUTES - 1}m",
         [({"name": "openclaw"}, 4 / 3.5)],
+    )
+    assert code == 0, output
+
+
+def test_a_docker_run_of_the_gateway_image_counts_as_crew_not_openclaw():
+    # Intent (budgets draw the paging alerts' declared-service line): a scratch
+    # gateway is a `docker run` of lifekit-openclaw:local. It inherits the
+    # image's project and service labels, and container-exporter reads its
+    # oneoff empty, so its memory is the crew's, not the openclaw budget's.
+    series = [
+        _container(
+            "openclaw-openclaw-gateway-1", "openclaw", "openclaw-gateway", "false", 3
+        ),
+        _container("scratch-gw-1", "openclaw", "openclaw-gateway", "", 2),
+    ]
+    record = "lifekit:group_memory_bytes"
+    code, output = promtool_values(
+        record,
+        series,
+        f"{BUDGET_SERIES_MINUTES - 1}m",
+        [
+            ({"__name__": record, "name": "openclaw"}, 3 * GIB_BYTES),
+            ({"__name__": record, "name": "crew containers"}, 2 * GIB_BYTES),
+        ],
     )
     assert code == 0, output
 

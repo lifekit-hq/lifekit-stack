@@ -39,6 +39,11 @@ def project_regex(projects: list[dict] | None = None) -> str:
     return "|".join(project_names(projects))
 
 
+# container-exporter's `oneoff` on a container compose created as a service;
+# the paging container alerts and the memory budget rules both select on it.
+SERVICE_ONEOFF = 'oneoff="false"'
+
+
 def declared_service_selector(projects: list[dict] | None = None) -> str:
     """The label matchers every paging docker_container_* selector carries.
 
@@ -53,7 +58,7 @@ def declared_service_selector(projects: list[dict] | None = None) -> str:
     """
     projects = projects or load()
     on_demand = [s for p in projects for s in p.get("on_demand_services", [])]
-    matchers = [f'project=~"{project_regex(projects)}"', 'oneoff="false"']
+    matchers = [f'project=~"{project_regex(projects)}"', SERVICE_ONEOFF]
     if on_demand:
         matchers.append(f'service!~"{"|".join(on_demand)}"')
     return ", ".join(matchers)

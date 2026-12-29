@@ -100,13 +100,16 @@ start lower --memory 512m --cpus 2 --cpu-shares 50
 start service --label "${LABEL_PROJECT}=${PROJECT}" --label "${LABEL_ONEOFF}=False"
 start noswap --memory 512m --memory-swap 512m
 start oneoff --label "${LABEL_PROJECT}=${PROJECT}" --label "${LABEL_ONEOFF}=True"
+# A `docker run` of an image compose built: the image's project and service
+# labels, and no oneoff label, which only compose sets.
+start imagerun --label "${LABEL_PROJECT}=${PROJECT}" --label "com.docker.compose.service=svc"
 start high --memory 6g --cpu-shares 1024
 start quota --cpu-quota 800000
 start crew
 settle crew
 
 GIB=1073741824
-for c in crew oneoff; do
+for c in crew oneoff imagerun; do
   expect "${c} memory" "$(field "${c}" '{{.HostConfig.Memory}}')" "$((3 * GIB))"
   expect "${c} swap total" "$(field "${c}" '{{.HostConfig.MemorySwap}}')" "$((4 * GIB))"
   expect "${c} nano cpus" "$(field "${c}" '{{.HostConfig.NanoCpus}}')" 4000000000

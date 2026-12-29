@@ -11,8 +11,12 @@ any lower limit the container already sets.
 A container is a service, and left alone, when it carries a compose project
 label that is deployed - named in scripts/lib/deployed-projects.json or by
 `name:` in a compose/*/docker-compose.yml of the checkout (a project deployed
-before the list names it, as memory-mcp was, is deployed that way) - and is not a one-off
-(`com.docker.compose.oneoff=True`). Everything else is crew.
+before the list names it, as memory-mcp was, is deployed that way) - and
+compose created it as that project's service (`com.docker.compose.oneoff=False`).
+Everything else is crew: a `docker compose run` one-off (oneoff True), and a
+`docker run` of an image compose built, which inherits the image's project and
+service labels but has no oneoff label. The paging container alerts and the
+memory budget rules draw the same line.
 
 Modes:
   watch    sweep the running containers, then `docker update` each container
@@ -81,10 +85,17 @@ def load_projects(path: Path) -> set[str]:
 
 
 def is_crew(info: dict, projects: set[str]) -> bool:
+    """Crew unless compose created it as a service of a deployed project.
+
+    Compose stamps its project and service labels on every image it builds, so
+    a `docker run` of such an image (a scratch gateway) carries a deployed
+    project's label too. Only compose's own oneoff label, "False" on a
+    service's container and absent on a `docker run`, tells the two apart.
+    """
     labels = (info.get("Config") or {}).get("Labels") or {}
-    if labels.get(ONEOFF_LABEL) == "True":
-        return True
-    return labels.get(PROJECT_LABEL) not in projects
+    return not (
+        labels.get(PROJECT_LABEL) in projects and labels.get(ONEOFF_LABEL) == "False"
+    )
 
 
 def plan(info: dict, *, usage: int | None = None) -> list[list[str]]:

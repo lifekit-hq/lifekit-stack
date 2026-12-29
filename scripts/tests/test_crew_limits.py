@@ -66,6 +66,18 @@ def test_a_one_off_run_of_a_deployed_project_is_crew():
     assert crew.is_crew(container(labels=labels), PROJECTS)
 
 
+def test_a_docker_run_of_a_compose_built_image_is_crew():
+    # Intent (crew limits draw the paging alerts' declared-service line): a
+    # scratch gateway is a `docker run` of lifekit-openclaw:local, which carries
+    # the image's compose labels, as read on lifekit-vps, and no oneoff label.
+    labels = {
+        "com.docker.compose.project": "openclaw",
+        "com.docker.compose.service": "openclaw-gateway",
+        "com.docker.compose.version": "5.5.1",
+    }
+    assert crew.is_crew(container(labels=labels), PROJECTS)
+
+
 def test_an_unlabelled_container_and_an_unlisted_project_are_crew():
     assert crew.is_crew(container(), PROJECTS)
     assert crew.is_crew(
