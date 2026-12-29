@@ -19,7 +19,7 @@ days, a failed copy of the candidates and a launch message notify-relay did not 
 | --- | --- |
 | `scout-fetch.sh` | the run: lens pages -> feed2exec -> candidates file -> the 14-day copy; alerts through kit-relay |
 | `scout_echo.py` | feed2exec output plugin: the echo plugin's line plus the item's feed, date, feed summary and first category |
-| `scout_launch.py` | the launch message: finds launches in the last 3 days of candidates, posts one envelope to notify-relay, keeps the sent links; `dry-run` prints the envelope |
+| `scout_launch.py` | the launch message: finds lab launches and labs' agent repositories trending on GitHub in the last 3 days of candidates, posts one envelope to notify-relay, keeps the sent links; `dry-run` prints the envelope |
 | `scout_order.py` | which feeds are new (to catch up), and each lens's order and cap |
 | `lifekit-scout.service` / `.timer` | oneshot unit, daily 05:30 Europe/London, `Persistent=true` |
 | `install-scout.sh` | `apt-get install feed2exec`, installs the fetch unit and timer, writes `SCOUT_LENS_DIR` to `/etc/lifekit/scout.env` when set and drops the retired `FM_INBOX_*` and judge entries and units. **Does not enable the timer.** |
@@ -101,17 +101,28 @@ small one. A later same-day run gets what is left of the cap.
 ## Launch message
 
 After the fetch and the copy, `scout_launch.py send` looks at the candidates files of the run's
-UTC day and the two days before it (the retry window). A **launch** is a candidate line with
-source tag `web:openai-news` and category `Product` or `Release` (the feed's first category), or
-source tag `web:openai-news` or `web:claude-articles` and a title starting `Introducing` or
-`Meet`. Launches whose link is not in `launches-sent.txt` go out as **one** envelope
-(`docs/message-format.md`: level `info`, source `scout`, subject `launches`) through
-`compose/notify-relay` to the owner's Telegram:
+UTC day and the two days before it (the retry window). A **launch** is a candidate line with:
 
-- headline: `new launch: <title>` or `<N> new launches: <title>; <title>` (more than 10 are
-  counted as `and N more`);
+- source tag `web:openai-news` and category `Product` or `Release` (the feed's first category);
+- source tag `web:openai-news`, `web:claude-articles`, `web:google-deepmind` or `web:google-ai`
+  and a title starting `Introducing` or `Meet`; or
+- source tag `gh:trending` (a repository on GitHub's trending page that day) whose owner is one
+  of `LAB_ORGS` in `scout_launch.py`, the GitHub organizations of the labs the scout contract's
+  lab rule names (`system/ideas-scout.md` in the vault), and whose title or feed summary names
+  agents, agentic work, computer use, MCP, LLMs, coding or skills. A lab repository about
+  something else (a simulation or optimization library) is not one; it and every other trending
+  line still reach the Monday brief, which judges them by the lens pages.
+
+A source tag the lens pages do not carry yet sends nothing. Launches whose link is not
+in `launches-sent.txt` go out as **one** envelope (`docs/message-format.md`: level `info`,
+source `scout`, subject `launches`) through `compose/notify-relay` to the owner's Telegram:
+
+- headline: `new from the labs: <title>` or `<N> new from the labs: <title>; <title>` (more
+  than 10 are counted as `and N more`); "from the labs", because a trending repository may be
+  years old;
 - body: one bullet per launch, `• <title>: <feed summary>`, at most 150 characters (the title
-  alone when the feed gave no summary);
+  alone when the feed gave no summary); a trending repository's title is followed by
+  `, trending on GitHub`;
 - links: the first 3 launches' links.
 
 No model turn runs: the message is built from the candidate lines. A run with no new launch

@@ -13,22 +13,27 @@
         and reads or writes no state.
 
 A launch is a candidate line whose source tag is web:openai-news and whose
-category is Product or Release, or whose source tag is web:openai-news or
-web:claude-articles and whose title starts with "Introducing" or "Meet". The
-envelope follows docs/message-format.md (level info, source scout) and goes
-through scripts/ledger-persona/drift-alert.py's transport (docker exec into
-notify-relay); DOCKER overrides the docker binary (tests).
+category is Product or Release; or whose source tag is one of LAB_NEWS_TAGS
+(OpenAI, Anthropic and Google news) and whose title starts with "Introducing" or
+"Meet"; or whose source tag is gh:trending (a repository on GitHub's trending
+page that day) when the repository belongs to one of LAB_ORGS and its title or
+feed summary names agents, computer use, MCP, LLMs, coding or skills
+(AGENT_WORDS). The envelope follows docs/message-format.md (level info, source
+scout) and goes through scripts/ledger-persona/drift-alert.py's transport
+(docker exec into notify-relay); DOCKER overrides the docker binary (tests).
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shlex
 import subprocess
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 WINDOW_DAYS = 3  # today plus the two days before: how long a failed send is retried
@@ -38,6 +43,46 @@ LAUNCHES_MAX = 10  # more than this are named in the headline's count only
 HEADLINE_MAX = 300  # the relay refuses 800; a lock screen shows far less
 PRODUCT_CATEGORIES = {"product", "release"}
 LAUNCH_PREFIXES = ("introducing", "meet")
+LAB_NEWS_TAGS = (
+    "web:openai-news",
+    "web:claude-articles",
+    "web:google-deepmind",
+    "web:google-ai",
+)
+TRENDING_TAG = "gh:trending"
+# The GitHub organizations of the labs the scout contract's lab rule names
+# (system/ideas-scout.md in the vault): keep the two lists the same. Lowercase,
+# because GitHub owner names are case-insensitive.
+LAB_ORGS = frozenset(
+    {
+        "openai",
+        "anthropics",
+        "google",
+        "google-deepmind",
+        "google-gemini",
+        "google-research",
+        "googlecloudplatform",
+        "xai-org",
+        "nvidia",
+        "nvlabs",
+        "nvidia-nemo",
+        "nvidia-ai-blueprints",
+        "microsoft",
+        "facebookresearch",
+        "meta-llama",
+        "huggingface",
+        "mistralai",
+        "deepseek-ai",
+        "qwenlm",
+    }
+)
+# A lab repository trends for many reasons (NVIDIA's simulation framework,
+# Google's optimization tools); only one whose own words are about the agent
+# work the fleet does is worth a same-morning message. Every other trending line
+# still reaches the Monday brief, which judges it by the lens pages.
+AGENT_WORDS = re.compile(
+    r"\b(agents?|agentic|computer[- ]use|mcp|llms?|coding|skills?)\b", re.IGNORECASE
+)
 
 
 def parse(line: str) -> dict | None:
@@ -64,13 +109,30 @@ def parse(line: str) -> dict | None:
     return item
 
 
+def github_owner(link: str) -> str:
+    """The lowercase owner of a github.com/<owner>/<repo> link, or "" for any other link."""
+    parts = urlsplit(link)
+    path = [part for part in parts.path.split("/") if part]
+    if parts.hostname not in ("github.com", "www.github.com") or len(path) < 2:
+        return ""
+    return path[0].lower()
+
+
+def is_trending(item: dict) -> bool:
+    return item["tag"] == TRENDING_TAG
+
+
 def is_launch(item: dict) -> bool:
     tag, title = item["tag"], item["title"].lower()
     if tag == "web:openai-news" and item["category"].lower() in PRODUCT_CATEGORIES:
         return True
-    return tag in ("web:openai-news", "web:claude-articles") and title.startswith(
-        LAUNCH_PREFIXES
-    )
+    if tag in LAB_NEWS_TAGS:
+        return title.startswith(LAUNCH_PREFIXES)
+    if is_trending(item):
+        return github_owner(item["link"]) in LAB_ORGS and bool(
+            AGENT_WORDS.search(f"{item['title']} {item['summary']}")
+        )
+    return False
 
 
 def launches(text: str) -> list[dict]:
@@ -97,7 +159,10 @@ def clip(text: str, limit: int, quoted: bool = False) -> str:
 
 
 def bullet(item: dict) -> str:
-    text = f"{item['title']}: {item['summary']}" if item["summary"] else item["title"]
+    title = item["title"]
+    if is_trending(item):
+        title += ", trending on GitHub"
+    text = f"{title}: {item['summary']}" if item["summary"] else title
     return "• " + clip(text, BULLET_MAX)
 
 
@@ -106,7 +171,12 @@ def envelope(found: list[dict]) -> dict:
     titles = "; ".join(item["title"] for item in shown)
     if len(found) > len(shown):
         titles += f"; and {len(found) - len(shown)} more"
-    head = "new launch: " if len(found) == 1 else f"{len(found)} new launches: "
+    # "from the labs", not "launch": a trending lab repository may be years old
+    head = (
+        "new from the labs: "
+        if len(found) == 1
+        else f"{len(found)} new from the labs: "
+    )
     return {
         "level": "info",
         "source": "scout",

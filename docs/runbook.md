@@ -7004,8 +7004,11 @@ lens skipped as broken (`scout-broken-<lens>-<date>`), a feed with no new item f
 (`scout-launch-failed-<date>`). Each is sent once per breakage. `scripts/scout/README.md` has the
 details.
 
-**Launch message.** A launch is an OpenAI news item in category Product or Release, or a
-`web:openai-news` or `web:claude-articles` title starting `Introducing` or `Meet`. After the fetch,
+**Launch message.** A launch is an OpenAI news item in category Product or Release, a
+`web:openai-news`, `web:claude-articles`, `web:google-deepmind` or `web:google-ai` title starting
+`Introducing` or `Meet`, or a `gh:trending` repository of a lab's GitHub organization whose title or
+summary names agent work (agents, computer use, MCP, LLMs, coding, skills; `scripts/scout/README.md`
+has the list). After the fetch,
 `scripts/scout/scout_launch.py` posts one `info` envelope (source `scout`, `docs/message-format.md`)
 to notify-relay with `docker exec`, no model turn: a headline naming the launches, one bullet per
 launch from its feed summary (at most 150 characters) and up to 3 links. A run with no new launch
