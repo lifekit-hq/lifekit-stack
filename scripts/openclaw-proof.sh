@@ -18,9 +18,13 @@
 #       does the row's work: what the row records as sent or shown stays recorded.
 #   openclaw-proof.sh turn [--agent <id>] [--timeout <s>] <message>
 #       One turn in a new proof session (proof-<agent>-<time>), on the agent's own
-#       model. Prints the reply, the tools it called and its tokens.
-#       A stand-in button tap is a turn whose message is the tap's text, such as
-#       "callback_data: brief:...". The exit code is the CLI's.
+#       model. Prints the reply, the tools it called and its tokens. A command the
+#       turn left running whose exit wakes the session (an exec handed back as a
+#       handle) gets its later turn waited for, and that turn's reply is printed
+#       too. A stand-in button tap is a turn whose message is the tap's text, such
+#       as "callback_data: brief:...". The exit code is the CLI's, or 1 when the
+#       session could not be read or a woken turn had not ended by the wait's
+#       limit.
 #
 # Exit 2 is a usage error; any other failure exits 1 with a plain reason.
 #
@@ -29,6 +33,11 @@
 #
 # Env overrides:
 #   OPENCLAW_PROOF_WAIT   how long `row` waits for its run (default: 15m)
+#   OPENCLAW_PROOF_FOLLOW seconds `turn` waits, at most, for the turns its
+#                         commands' exit wakes (default: the commands' own time
+#                         limit plus --timeout)
+#   OPENCLAW_PROOF_POLL   seconds between reads of the session while it waits
+#                         (default: 10)
 #   OPENCLAW_PROOF_HELD   the plugin's held-back dir inside the gateway
 #                         (default: /home/node/.openclaw/proof-held)
 set -euo pipefail
@@ -38,6 +47,8 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/openclaw-gateway.sh"
 
 DOCKER="${DOCKER:-docker}"
 WAIT="${OPENCLAW_PROOF_WAIT:-15m}"
+FOLLOW="${OPENCLAW_PROOF_FOLLOW:-}"
+POLL="${OPENCLAW_PROOF_POLL:-10}"
 HELD="${OPENCLAW_PROOF_HELD:-/home/node/.openclaw/proof-held}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
@@ -168,6 +179,149 @@ for m in held:
     print(text if text is not None else "(no text)")' <<<"$lines"
 }
 
+# follow_woken KEY SESSION TIMEOUT: wait for the turns that the exit of a command
+# the proof's turn left running wakes in its session, and print their replies.
+# An exec still going when its wait ends returns a handle, and the agent answers
+# in the turn its exit starts (docs/runbook.md, "Watching a video"), after the
+# CLI has returned. The handles are in chat.history, which also reads a Claude
+# CLI transcript; the exit notices only in sessions.get, the gateway's own
+# transcript, which chat.history hides them from.
+follow_woken() {
+  python3 - "$DOCKER" "$GATEWAY" "$1" "$2" "$3" "$FOLLOW" "$POLL" <<'PY'
+import json, re, subprocess, sys, time
+
+docker, gateway, key, session, turn_timeout, follow, poll = sys.argv[1:8]
+# OpenClaw 2026.12.14's exec result for a handle whose exit wakes the
+# conversation, and its exit notice, labelled with the handle's first 8
+# characters (dist bash-tools.exec-support and bash-tools.exec-notify).
+RUNNING = re.compile(
+    r"Command still running \(session ([^,()\s]+), pid [^)]*\)"
+    r"(?:, times out in ((?:\d+[dhms])+))?\. Its exit wakes this conversation"
+)
+NOTICE = re.compile(r"^Exec [a-z ]+ \(([^,()\n]+), [^()\n]*\)", re.M)
+UNITS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+# tools.exec.timeoutSeconds' default, for a handle that names no time limit.
+EXEC_DEFAULT_S = 1800
+
+
+def read(method, params):
+    r = subprocess.run(
+        [docker, "exec", gateway, "openclaw", "gateway", "call", method,
+         "--params", json.dumps(params), "--json"],
+        capture_output=True, text=True,
+    )
+    dec, text, i = json.JSONDecoder(), r.stdout, 0
+    while (i := text.find("{", i)) != -1:
+        try:
+            obj, end = dec.raw_decode(text, i)
+        except ValueError:
+            i += 1
+            continue
+        if isinstance(obj, dict) and "messages" in obj:
+            return obj
+        i = end
+    lines = (r.stderr or r.stdout).strip().splitlines()
+    raise RuntimeError(f"{method}: {lines[-1] if lines else 'no reply'}")
+
+
+def texts(content):
+    if isinstance(content, str):
+        yield content
+        return
+    for part in content or []:
+        if part.get("type") == "text":
+            yield part.get("text") or ""
+        elif part.get("type") == "tool_result":
+            yield from texts(part.get("content"))
+
+
+def results(messages):
+    # A Claude CLI turn keeps a tool's result as a tool_result part; the
+    # gateway's own runtime as a toolResult message.
+    for m in messages:
+        if m.get("role") == "toolResult":
+            yield from texts(m.get("content"))
+        elif isinstance(m.get("content"), list):
+            for part in m["content"]:
+                if part.get("type") == "tool_result":
+                    yield from texts(part.get("content"))
+
+
+def handles(history):
+    for text in results(history["messages"]):
+        yield from RUNNING.findall(text)
+
+
+def woken(messages):
+    # Each exit notice, the run that started its commands, and the last reply
+    # after it.
+    turns = []
+    for m in messages:
+        provenance = m.get("provenance") or {}
+        if provenance.get("sourceTool") == "exec":
+            body = "\n".join(texts(m.get("content")))
+            turns.append({"notices": [x.group(0) for x in NOTICE.finditer(body)],
+                          "labels": NOTICE.findall(body),
+                          "launcher": provenance.get("runId"), "reply": None})
+        elif turns and m.get("role") == "assistant":
+            text = "\n".join(t for t in texts(m.get("content")) if t.strip())
+            if text:
+                turns[-1]["reply"] = text
+    return turns
+
+
+start = time.monotonic()
+limits = {}
+try:
+    history = read("chat.history", {"sessionKey": key, "limit": 200})
+except RuntimeError as e:
+    sys.exit(f"openclaw-proof: could not read the proof session, so no reply a command's exit wakes is shown: {e}")
+while True:
+    for handle, left in handles(history):
+        if handle in limits:
+            continue
+        exec_s = sum(int(n) * UNITS[u] for n, u in re.findall(r"(\d+)([dhms])", left)) or EXEC_DEFAULT_S
+        limits[handle] = int(time.monotonic() - start) + exec_s + int(turn_timeout)
+        limit = int(follow) if follow else max(limits.values())
+        print(f"still running: {handle}, whose exit wakes the session; "
+              f"waiting for that turn, at most {limit} s", flush=True)
+    if not limits:
+        sys.exit(0)
+    limit = int(follow) if follow else max(limits.values())
+    try:
+        # The transcript before the session's state: a woken turn whose notice
+        # the transcript shows has ended once the later state says so.
+        turns = woken(read("sessions.get", {"key": key, "limit": 200})["messages"])
+        history = read("chat.history", {"sessionKey": key, "limit": 200})
+        error = None
+    except RuntimeError as e:
+        turns, error = [], e
+    exited = {label for t in turns for label in t["labels"]}
+    pending = [h for h in limits if h[:8] not in exited]
+    info = history.get("sessionInfo") or {}
+    # A woken turn may leave a command of its own running, whose exit wakes
+    # another.
+    if (not error and not pending and turns and not info.get("hasActiveRun")
+            and info.get("lastRunId") != turns[-1]["launcher"]
+            and all(h in limits for h, _ in handles(history))):
+        # Its reply may have come after the transcript was read.
+        try:
+            turns = woken(read("sessions.get", {"key": key, "limit": 200})["messages"])
+        except RuntimeError:
+            pass
+        for t in turns:
+            print("woken by: " + "; ".join(t["notices"]))
+            print("reply:")
+            print(t["reply"] or "(no reply text)")
+        sys.exit(0)
+    if time.monotonic() - start >= limit:
+        why = f" ({error})" if error else ""
+        sys.exit(f"openclaw-proof: no turn woken by the exit of {', '.join(pending or limits)} "
+                 f"had ended in {limit} s; its reply will be in session {session}{why}")
+    time.sleep(float(poll))
+PY
+}
+
 COPY_ID=""
 remove_copy() {
   [ -n "$COPY_ID" ] || return 0
@@ -268,6 +422,8 @@ if total is not None:
     parts = [f"{name} {usage.get(key, 0)}" for name, key in
              (("input", "input"), ("output", "output"), ("cache read", "cacheRead"), ("cache write", "cacheWrite"))]
     print("tokens: " + ", ".join(parts) + f"; total {total}")' || tail -n 20 <<<"$out"
+  # The gateway keys an explicit session id lowercased.
+  follow_woken "agent:${agent}:explicit:${session,,}" "$session" "$timeout" || rc=$?
   show_held "session-$session"
   return "$rc"
 }

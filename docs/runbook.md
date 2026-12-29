@@ -3504,10 +3504,11 @@ LIS-683): every message reaches Kit, which runs `watch.py` of the `youtube-trans
   in to Instagram.
 - **Bump yt-dlp:** edit the `fetch` entry of `youtube-transcript` in `scripts/skills/manifest.yaml`.
 - **Verify:** `docker exec "$G" python3 /home/node/.openclaw/skills/youtube-transcript/watch.py <public reel>`
-  prints the speech and frame paths. A proof turn (`scripts/openclaw-proof.sh turn`) prints only
-  Kit's first reply; the answer comes in the turn the exit wakes in the same proof session, after
-  the script has returned. Read it in Kit's Claude CLI session file, the newest one naming the reel
-  under `/home/node/.claude/projects/-home-node--openclaw-agents-kit-workspace/` in the gateway.
+  prints the speech and frame paths. A proof turn (`scripts/openclaw-proof.sh turn "Watch this
+  Instagram reel and tell me what it says and what you see: <public reel>"`) prints Kit's note,
+  waits for the run's exit, and prints the reply of the turn that exit wakes, which carries the
+  answer. An empty `watch-work` folder afterwards is the download deleted as designed, not a run
+  that died.
 
 ### Mail gate
 
@@ -4210,6 +4211,14 @@ turn. A proof now delivers to no chat, and nobody needs to watch one.
     (`callback_data: brief:...`). An exec that needs the owner's approval waits in a proof turn, because its
     prompt reaches no chat; the tool ends the turn after `--timeout` plus 30 s and says so. Prove such a
     command with `row`: an automation run denies it at once ("Kit's exec asks the owner on Telegram").
+  - A command still running when its exec's wait ended (`Command still running (session ...)`, as a
+    reel watch past two minutes is) wakes the session when it exits, and the agent answers in that
+    later turn. `turn` then names the command, waits for that turn to end and prints its reply under
+    `woken by: Exec completed (...)`, so read the answer there, not in the first reply. It waits at
+    most the command's own time limit plus `--timeout` (`OPENCLAW_PROOF_FOLLOW` sets another, in
+    seconds), and past it exits 1 naming the session that will hold the reply. It reads the session
+    with `openclaw gateway call chat.history` (the command's handle) and `sessions.get` (its exit
+    notice, which chat.history hides).
   - `kit-notify.sh send --proof` runs the one-shot notice as a proof job ("Kit one-shot notice").
 - **The rehearsal:** `rehearse-openclaw-bump.sh` starts the copy's gateway with no network and no scheduled
   jobs (`OPENCLAW_SKIP_CRON=1`), like its mail gate probe.
@@ -4226,6 +4235,7 @@ turn. A proof now delivers to no chat, and nobody needs to watch one.
 - **Tests:** `scripts/tests/test_proof_runs.py` replays the session keys, `cron_changed` events and CLI
   outputs of a local OpenClaw 2026.12.14 gateway (`scripts/tests/fixtures/proof-runs`) through the plugin,
   the door and the proof tool, and checks that the plugin and the tool name a proof's held-back file alike;
+  its reel and open-issues session readings come from proof turns on the live gateway;
   `test_kit_notify.py` and `test_rehearse_openclaw_bump.py` own their parts.
 - **Verify live:** `docker exec openclaw-openclaw-gateway-1 openclaw message send --target 1 --message x`
   exits 77 with `refused on the live gateway`, and the gateway log has `intake-door: held back a delivery of

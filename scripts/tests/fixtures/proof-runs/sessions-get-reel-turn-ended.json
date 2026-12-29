@@ -1,0 +1,48 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Watch this Instagram reel and tell me what it says and what you see: https://www.instagram.com/reel/DfWzUuNAeGd/",
+      "timestamp": 1798578529386
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "I'll read the video-eval skill first."
+        }
+      ],
+      "timestamp": 1798578537777,
+      "__openclaw": {
+        "runId": "7509a1de-1915-4585-8e40-d64e3c948364"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Watching the reel now."
+        }
+      ],
+      "timestamp": 1798578543059,
+      "__openclaw": {
+        "runId": "7509a1de-1915-4585-8e40-d64e3c948364"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "I'm watching the reel now. When it finishes I'll send you what it says and what's on screen."
+        }
+      ],
+      "timestamp": 1798578667658,
+      "__openclaw": {
+        "runId": "7509a1de-1915-4585-8e40-d64e3c948364"
+      }
+    }
+  ]
+}
