@@ -60,7 +60,9 @@ def check(repo: Path, vault: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--repo", default=str(REPO))
-    ap.add_argument("--vault", help="a vault checkout (default: clone dsdevq/memory main)")
+    ap.add_argument(
+        "--vault", help="a vault checkout (default: clone dsdevq/memory main)"
+    )
     ap.add_argument("--map", help="the vault's system/system-map.md; its vault is read")
     args = ap.parse_args(argv)
     repo = Path(args.repo).resolve()
@@ -72,16 +74,30 @@ def main(argv: list[str] | None = None) -> int:
         else:
             try:
                 subprocess.run(
-                    ["git", "clone", "--quiet", "--depth", "1", "--branch", "main", VAULT_URL, tmp],
+                    [
+                        "git",
+                        "clone",
+                        "--quiet",
+                        "--depth",
+                        "1",
+                        "--branch",
+                        "main",
+                        VAULT_URL,
+                        tmp,
+                    ],
                     check=True,
                     timeout=120,
                 )
             except (OSError, subprocess.SubprocessError) as err:
-                print(f"vault-paths: FAIL - cannot read the vault: {err}", file=sys.stderr)
+                print(
+                    f"vault-paths: FAIL - cannot read the vault: {err}", file=sys.stderr
+                )
                 return 2
             vault = Path(tmp)
         if not (vault / "CORE.md").is_file():
-            print(f"vault-paths: FAIL - {vault} is not a vault checkout", file=sys.stderr)
+            print(
+                f"vault-paths: FAIL - {vault} is not a vault checkout", file=sys.stderr
+            )
             return 2
         findings = check(repo, vault)
     for line in findings:

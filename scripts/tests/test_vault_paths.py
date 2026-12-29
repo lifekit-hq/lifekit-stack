@@ -40,7 +40,9 @@ def run(tmp_path: Path, pointer: str, vault_files: list[str]):
 def test_a_page_the_vault_removed_fails(tmp_path):
     r = run(tmp_path, OLD_LINE, ["domains/career.md"])
     assert r.returncode == 1
-    assert "defaults/workspace-pointers/MEMORY.md:1: ~/memory/bin/subjects.txt" in r.stdout
+    assert (
+        "defaults/workspace-pointers/MEMORY.md:1: ~/memory/bin/subjects.txt" in r.stdout
+    )
     assert "career.md" not in r.stdout
 
 
@@ -51,7 +53,9 @@ def test_the_same_files_pass_once_every_named_page_exists(tmp_path):
 
 def test_a_vault_change_that_deletes_a_named_page_fails(tmp_path):
     pointer = "Read `~/memory/index.md`, then `~/memory/domains/career.md`.\n"
-    assert run(tmp_path / "a", pointer, ["index.md", "domains/career.md"]).returncode == 0
+    assert (
+        run(tmp_path / "a", pointer, ["index.md", "domains/career.md"]).returncode == 0
+    )
     r = run(tmp_path / "b", pointer, ["index.md"])
     assert r.returncode == 1
     assert "~/memory/domains/career.md" in r.stdout
@@ -67,14 +71,20 @@ def test_placeholders_and_folders_are_not_pages(tmp_path):
 
 def test_this_repos_defaults_pass_against_the_vault_pages_they_name(tmp_path):
     pages = [
-        "CORE.md", "README.md", "index.md", "domains/career.md",
-        "domains/learning/learning.md", "system/decisions/0010-learnclaw-shape.md",
+        "CORE.md",
+        "README.md",
+        "index.md",
+        "domains/career.md",
+        "domains/learning/learning.md",
+        "system/decisions/0010-learnclaw-shape.md",
     ]
     repo = tmp_path / "vault"
     for rel in pages:
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text("x\n")
     r = subprocess.run(
-        [sys.executable, str(SCRIPT), "--vault", str(repo)], capture_output=True, text=True
+        [sys.executable, str(SCRIPT), "--vault", str(repo)],
+        capture_output=True,
+        text=True,
     )
     assert "bin/subjects.txt" not in r.stdout
