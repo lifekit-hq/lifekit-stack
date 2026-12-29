@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import errors_report  # noqa: E402
 
 # A note body of the kind memory-mcp relays and a learning row learn-mcp records.
-NOTE_BODY = "Remember: my GP appointment is on 3 March, account 4400-1234-5678"
+NOTE_BODY = "Remember: my GP appointment is on 3 March at the clinic"
 RELEASE = "6808758448a4e4342ae267bf86c25cc354e4fb0a"
 
 
@@ -87,7 +87,7 @@ def test_an_exception_arrives_with_its_release_and_no_value(tracker, monkeypatch
     assert event["exception"]["values"][0]["type"] == "ValueError"
     assert event["logentry"]["message"] == "send_note failed for %s"
     sent = b"".join(Ingest.received).decode("latin-1")
-    for fragment in ("GP appointment", "4400-1234", "secret_local"):
+    for fragment in ("GP appointment", "the clinic", "secret_local"):
         assert fragment not in sent
 
 

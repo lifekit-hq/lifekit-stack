@@ -12,7 +12,7 @@ import { initReporter, scrub } from "../report.js";
 
 const RELEASE = "6808758448a4e4342ae267bf86c25cc354e4fb0a";
 // A message body of the kind the relay carries to the owner's Telegram.
-const BODY = "Your GP appointment is on 3 March, account 4400-1234-5678";
+const BODY = "Your GP appointment is on 3 March at the clinic";
 
 const received = [];
 let ingest;
