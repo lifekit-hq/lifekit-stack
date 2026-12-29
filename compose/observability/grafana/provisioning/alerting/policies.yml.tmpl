@@ -31,6 +31,14 @@ policies:
     repeat_interval: 4h
     routes:
 __HEARTBEAT_ROUTES__
+      # Service-level burn-rate alerts (rules.yml, group service-levels) are Inbox notes
+      # for the crew, never Telegram: one note when an alert starts firing; the note's own
+      # id (the minute it began) makes a repeat a replay, so the repeat interval is a year.
+      - receiver: errors-door
+        object_matchers:
+          - ["inbox", "=", "errors"]
+        group_by: ['alertname', 'job']
+        repeat_interval: 8760h
       # The budget alerts (docs/resource-budget.md) tell the owner once: a repeat
       # interval of a year, so the start and the resolution are the only messages.
       - receiver: telegram-lifekit

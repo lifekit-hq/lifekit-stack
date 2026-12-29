@@ -3287,3 +3287,223 @@ groups:
             gauge's journal line names each one (code, file and path; never a value):
             `journalctl -u lifekit-gauges.service | grep 'not accepted'`.
             Runbook: docs/runbook.md "OpenClaw audit gauge", line "openclaw-audit-plaintext".
+
+  # Service levels (plan LIHG-88, S6): 99.5% of an API's requests without a 5xx and 95%
+  # within 0.5 s, each over 30 days. The multiwindow burn rate of the Google SRE workbook:
+  # the fast pair (1h and 5m at 14.4 times the budget) spends 2% of a 30-day budget in an
+  # hour, the slow pair (6h and 30m at 6 times) 5% in six hours. Both windows of a pair
+  # must exceed the rate, so a spike that has ended cannot fire, and the long window must
+  # hold at least 20 requests, so a quiet service cannot burn a budget on three answers.
+  # The inputs are the recording rules of prometheus/rules-service-levels.yml; one alert
+  # per API job. Delivery: the `inbox: errors` label sends them to the errors-door contact
+  # point (policies.yml.tmpl), an Inbox note for the crew to triage, never Telegram.
+  - orgId: 1
+    name: service-levels
+    folder: lifekit
+    interval: 1m
+    rules:
+      - uid: api-availability-fast-burn
+        title: api availability fast burn
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Passes only a job whose both windows burn above the rate and whose long
+              # window has 20 requests; the value is the long window's ratio.
+              expr: >-
+                (lifekit:api_5xx_ratio:rate1h > 0.072)
+                and (lifekit:api_5xx_ratio:rate5m > 0.072)
+                and (lifekit:api_requests:rate1h * 3600 >= 20)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Alerting
+        for: 1m
+        labels:
+          severity: warning
+          inbox: errors
+          slo: availability
+          burn: fast
+        annotations:
+          summary: an API is answering 5xx 14.4 times faster than its budget allows (fast burn)
+          description: >-
+            An API's share of 5xx answers is over 7.2% (14.4 times the 0.5% budget of a 99.5%
+            objective) in both the last 1h and the last 5m, with at least 20 requests in the last
+            1h. At this rate 2% of the 30-day budget is gone in an hour. The `job` label names the
+            API. Read its logs and the 5xx routes, reproduce, and fix the defect.
+          runbook: docs/runbook.md Alert remedies, api-availability-fast-burn (fix-a-defect skill)
+
+      - uid: api-availability-slow-burn
+        title: api availability slow burn
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Passes only a job whose both windows burn above the rate and whose long
+              # window has 20 requests; the value is the long window's ratio.
+              expr: >-
+                (lifekit:api_5xx_ratio:rate6h > 0.03)
+                and (lifekit:api_5xx_ratio:rate30m > 0.03)
+                and (lifekit:api_requests:rate6h * 21600 >= 20)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Alerting
+        for: 1m
+        labels:
+          severity: warning
+          inbox: errors
+          slo: availability
+          burn: slow
+        annotations:
+          summary: an API is answering 5xx 6 times faster than its budget allows (slow burn)
+          description: >-
+            An API's share of 5xx answers is over 3% (6 times the 0.5% budget of a 99.5%
+            objective) in both the last 6h and the last 30m, with at least 20 requests in the last
+            6h. At this rate 5% of the 30-day budget is gone in six hours. The `job` label names
+            the API. Read its logs and the 5xx routes, reproduce, and fix the defect.
+          runbook: docs/runbook.md Alert remedies, api-availability-slow-burn (fix-a-defect skill)
+
+      - uid: api-latency-fast-burn
+        title: api latency fast burn
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Passes only a job whose both windows burn above the rate and whose long
+              # window has 20 requests; the value is the long window's ratio.
+              expr: >-
+                ((1 - lifekit:api_within_500ms_ratio:rate1h) > 0.72)
+                and ((1 - lifekit:api_within_500ms_ratio:rate5m) > 0.72)
+                and (lifekit:api_requests:rate1h * 3600 >= 20)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Alerting
+        for: 1m
+        labels:
+          severity: warning
+          inbox: errors
+          slo: latency
+          burn: fast
+        annotations:
+          summary: an API is answering slower than 0.5 s 14.4 times faster than its budget allows (fast burn)
+          description: >-
+            More than 72% of an API's requests took over 0.5 s (14.4 times the 5% budget of a
+            95%-within-0.5-s objective) in both the last 1h and the last 5m, with at least 20
+            requests in the last 1h. At this rate 2% of the 30-day budget is gone in an hour. The
+            `job` label names the API. Find the slow route (the http_route label), reproduce, and
+            fix the defect.
+          runbook: docs/runbook.md Alert remedies, api-latency-fast-burn (fix-a-defect skill)
+
+      - uid: api-latency-slow-burn
+        title: api latency slow burn
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Passes only a job whose both windows burn above the rate and whose long
+              # window has 20 requests; the value is the long window's ratio.
+              expr: >-
+                ((1 - lifekit:api_within_500ms_ratio:rate6h) > 0.3)
+                and ((1 - lifekit:api_within_500ms_ratio:rate30m) > 0.3)
+                and (lifekit:api_requests:rate6h * 21600 >= 20)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Alerting
+        for: 1m
+        labels:
+          severity: warning
+          inbox: errors
+          slo: latency
+          burn: slow
+        annotations:
+          summary: an API is answering slower than 0.5 s 6 times faster than its budget allows (slow burn)
+          description: >-
+            More than 30% of an API's requests took over 0.5 s (6 times the 5% budget of a
+            95%-within-0.5-s objective) in both the last 6h and the last 30m, with at least 20
+            requests in the last 6h. At this rate 5% of the 30-day budget is gone in six hours.
+            The `job` label names the API. Find the slow route (the http_route label), reproduce,
+            and fix the defect.
+          runbook: docs/runbook.md Alert remedies, api-latency-slow-burn (fix-a-defect skill)

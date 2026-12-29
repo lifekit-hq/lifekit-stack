@@ -213,7 +213,7 @@ def fake(tmp_path, monkeypatch):
         "CENSUS": tmp_path / "docs/metrics-census.md",
         "RUNBOOK": tmp_path / "docs/runbook.md",
         "PROM_YML": obs / "prometheus/prometheus.yml",
-        "PROM_RULES": obs / "prometheus/rules.yml",
+        "PROM_RULE_FILES": [obs / "prometheus/rules.yml"],
         "ALERTING": obs / "grafana/provisioning/alerting",
         "DASHBOARDS": obs / "grafana/provisioning/dashboards/lifekit",
         "SCRIPTS": tmp_path / "scripts",

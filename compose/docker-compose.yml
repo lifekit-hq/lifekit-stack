@@ -366,6 +366,8 @@ services:
       - default
       # Reaches Logto's token and userinfo endpoints (identity project).
       - identity-oidc
+      # Reaches error-door, which turns service-level alerts into Inbox notes.
+      - lifekit-shared
 
   container-exporter:
     <<: *policy

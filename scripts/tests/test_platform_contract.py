@@ -243,6 +243,7 @@ def test_conforming_container_passes(box):
         "traces": "SKIP",
         "edge": "PASS",
         "topics": "SKIP",
+        "request-duration": "SKIP",
     }
 
 
@@ -514,3 +515,47 @@ def test_any_other_inspect_error_still_fails_the_run(docker, capsys):
     with pytest.raises(subprocess.CalledProcessError):
         pc.run_runtime([], ["compose"], False)
     assert DAEMON_GONE in capsys.readouterr().err
+
+
+# ─── request-duration (plan LIHG-88 S6: warn when an API serves no histogram) ──
+
+API = {**V1, "lifekit.contract.api": "true"}
+HISTOGRAM = (
+    "# TYPE http_server_request_duration_seconds histogram\n"
+    'http_server_request_duration_seconds_bucket{http_route="/api/x",le="0.5"} 3\n'
+)
+
+
+def test_an_api_serving_the_request_duration_histogram_passes(box, monkeypatch):
+    monkeypatch.setattr(pc, "metrics_text", lambda url: HISTOGRAM)
+    r = pc.check(container(API), [target("notify-relay:8090")])
+    assert r["request-duration"][0] == "PASS"
+
+
+def test_an_api_serving_no_request_duration_histogram_warns_and_does_not_fail(
+    box, monkeypatch, capsys
+):
+    monkeypatch.setattr(pc, "metrics_text", lambda url: "# TYPE up gauge\nup 1\n")
+    r = pc.check(container(API), [target("notify-relay:8090")])
+    assert r["request-duration"] == (
+        "WARN",
+        f"api declared but {pc.DURATION_HISTOGRAM} is not served on /metrics",
+    )
+    # A warning is not a failure: the run's verdict reads FAIL only.
+    monkeypatch.setattr(pc, "prometheus_targets", lambda: [target("notify-relay:8090")])
+    monkeypatch.setattr(pc, "containers", lambda projects: [container(API)])
+    assert pc.run_runtime([], [], False) == 0
+    assert "request-duration WARN" in capsys.readouterr().out
+
+
+def test_a_service_that_declares_no_api_is_not_asked_for_a_histogram(box, monkeypatch):
+    monkeypatch.setattr(pc, "metrics_text", lambda url: "")
+    r = pc.check(container(V1), [target("notify-relay:8090")])
+    assert r["request-duration"] == ("SKIP", "no api declared")
+
+
+def test_static_api_label_must_be_true():
+    assert pc.static_findings(
+        "x", {"labels": {**V1, "lifekit.contract.api": "yes"}}
+    ) == ["lifekit.contract.api must be 'true'"]
+    assert pc.static_findings("x", {"labels": API}) == []

@@ -10,6 +10,7 @@ global:
 
 rule_files:
   - /etc/prometheus/lifekit/rules.yml
+  - /etc/prometheus/lifekit/rules-service-levels.yml
 
 # honor_labels stays unset on purpose: an app's own `job`/`instance` label is
 # renamed exported_* here, and the platform contract's `labels` rule
@@ -32,13 +33,19 @@ scrape_configs:
     static_configs:
       - targets: ['finance-sentry-api:5000']
     # Kept: the names a reader uses (docs/metrics-census.md); the rest go at scrape.
+    # The request-duration histogram's bucket and count series are the service-level
+    # recording rules' input (rules-service-levels.yml, plan LIHG-88 S6). An API job
+    # added later keeps the same two names; its method label stays unless the census
+    # row shows it adds more than 1,000 series.
     metric_relabel_configs:
       - source_labels: [exported_job, exported_instance, __name__]
         action: keep
         regex: "[^;].*|;[^;].*|;;(?:\
           finance_backup_last_verified_age_seconds|\
           finance_job_consecutive_failures|\
-          finance_retention_last_run_age_seconds)"
+          finance_retention_last_run_age_seconds|\
+          http_server_request_duration_seconds_bucket|\
+          http_server_request_duration_seconds_count)"
 
   # finance-sentry's YARP gateway already serves /metrics; it is on
   # compose_default like the api. The platform contract counts metrics only
@@ -132,7 +139,14 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ['basket-app:3310']
-    metric_relabel_configs: *unread  # no reader (docs/metrics-census.md)
+    # Kept: the request-duration histogram's bucket and count series, the
+    # service-level recording rules' input (as for finance-sentry-api above).
+    metric_relabel_configs:
+      - source_labels: [exported_job, exported_instance, __name__]
+        action: keep
+        regex: "[^;].*|;[^;].*|;;(?:\
+          http_server_request_duration_seconds_bucket|\
+          http_server_request_duration_seconds_count)"
 
   # Every container on the box, from the daemon itself (compose/container-
   # exporter): running, restart count, health, exit code, memory. The `box`

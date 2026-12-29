@@ -1,5 +1,8 @@
 """The error door: Bugsink's custom webhook in, one Infinitary Inbox note out.
 
+Grafana's service-level alerts (docs/runbook.md "Service levels") come in the same way,
+at /grafana/<token>: one note err-<service>-slo-<alert>-<start> per alert that starts firing.
+
 Bugsink posts one JSON body per new or returning problem (alert_reason NEW or
 REGRESSED, TEST for its Test button). The door keeps names, places and counts,
 drops every event value, and sends note err-<project>-<issue>-<reason>[-<n>] through
@@ -124,6 +127,37 @@ def build_note(payload: dict, today: dt.date) -> tuple[str, str] | None:
             1, "This is the daily check of the error door; nothing needs fixing."
         )
     return rid, "\n".join(lines) + "\n"
+
+
+def build_alert_notes(payload: dict) -> list[tuple[str, str]]:
+    """(request id, body) for each alert of a Grafana webhook that is firing.
+
+    The id carries the minute the alert began firing, which Grafana keeps through every
+    repeat of the same episode: a repeat is a replay in the Inbox, a later episode of the
+    same alert is a new note. Resolved alerts make no note (nothing to triage).
+    Only labels and the rule's own annotations are kept, never a query value."""
+    notes = []
+    for alert in payload["alerts"]:
+        if alert.get("status") != "firing":
+            continue
+        labels = alert.get("labels") or {}
+        annotations = alert.get("annotations") or {}
+        service = slug(labels.get("job") or labels.get("service") or "")
+        title = slug(labels.get("alertname") or "")
+        started = re.sub(r"\D", "", str(alert.get("startsAt") or ""))[:12]
+        if not started:
+            raise ValueError("alert has no start time")
+        rid = f"err-{service}-slo-{title}-{started}"
+        lines = [
+            f"Service level alert: {flat(labels.get('alertname') or 'unnamed')} for {service}",
+            f"project: {service}",
+            f"alert: {title}",
+            f"summary: {flat(annotations.get('summary') or 'not recorded')}",
+            f"started: {flat(alert.get('startsAt') or 'unknown', 40)}",
+            f"what to do: {flat(annotations.get('runbook') or 'docs/runbook.md Alert remedies', 200)}",
+        ]
+        notes.append((rid, "\n".join(lines) + "\n"))
+    return notes
 
 
 def hook_token() -> str:
@@ -370,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         prefix, _, given = self.path.rpartition("/")
-        if prefix != "/hook":
+        if prefix not in ("/hook", "/grafana"):
             self.reply(404, "not found\n")
             return
         if not hmac.compare_digest(given.encode(), hook_token().encode()):
@@ -382,22 +416,26 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             payload = json.loads(self.rfile.read(size))
-            note = build_note(payload, dt.datetime.now(dt.timezone.utc).date())
-        except (ValueError, KeyError, TypeError):
+            if prefix == "/grafana":
+                notes = build_alert_notes(payload)
+            else:
+                note = build_note(payload, dt.datetime.now(dt.timezone.utc).date())
+                notes = [note] if note else []
+        except (ValueError, KeyError, TypeError, AttributeError):
             with _lock:
                 _counts["invalid"] += 1
-            self.reply(400, "not a Bugsink alert\n")
+            self.reply(400, "not an alert\n")
             return
-        if note is None:
+        if not notes:
             with _lock:
                 _counts["ignored"] += 1
             self.reply(200, "ignored\n")
             return
-        rid, body = note
         with _lock:
-            spool_note(rid, body)
-            _counts["received"] += 1
-        self.reply(200, f"queued {rid}\n")
+            for rid, body in notes:
+                spool_note(rid, body)
+                _counts["received"] += 1
+        self.reply(200, "queued " + " ".join(rid for rid, _ in notes) + "\n")
         wake.set()
 
 
