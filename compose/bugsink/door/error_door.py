@@ -158,8 +158,13 @@ def mark_started() -> None:
         marker.write_text(str(int(time.time())))
 
 
+def spool_file_name(rid: str) -> str:
+    """A request id as one flat file name, whatever built it (no separators, no dots)."""
+    return re.sub(r"[^A-Za-z0-9_-]", "-", rid)
+
+
 def spool_path(rid: str) -> Path:
-    return SPOOL / "pending" / rid
+    return SPOOL / "pending" / spool_file_name(rid)
 
 
 def spool_note(rid: str, body: str) -> None:
@@ -170,7 +175,7 @@ def spool_note(rid: str, body: str) -> None:
         log.error("spool over %d notes; dropping %s", SPOOL_LIMIT, old.name)
         old.unlink(missing_ok=True)
         _counts["dropped"] += 1
-    tmp = pending / f".{rid}.tmp"
+    tmp = pending / f".{spool_file_name(rid)}.tmp"
     tmp.write_text(body)
     os.replace(tmp, spool_path(rid))
 

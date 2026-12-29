@@ -288,6 +288,17 @@ def test_a_note_spooled_before_a_restart_is_still_sent_after_it(relay):
     assert relay.spooled() == []
 
 
+@pytest.mark.parametrize("rid", ["../../escaped", "a/b", "..", ".hidden"])
+def test_a_request_id_never_names_a_file_outside_the_spool(relay, rid):
+    """CodeQL's path-expression alerts on the spool (PR #1425): the id reaches the disk
+    only as one flat file name inside pending/."""
+    door.spool_note(rid, "body\n")
+    pending = door.SPOOL / "pending"
+    assert [p.parent for p in pending.rglob("*") if p.is_file()] == [pending]
+    assert not (door.SPOOL.parent / "escaped").exists()
+    assert not any(p.name.startswith("..") for p in pending.iterdir())
+
+
 @pytest.mark.parametrize("code", [64, 65])
 def test_a_note_the_relay_refuses_for_good_is_dropped_not_retried_forever(
     server, relay, code
