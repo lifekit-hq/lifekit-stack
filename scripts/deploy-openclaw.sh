@@ -591,17 +591,10 @@ openclaw_phase_configure() {
 
 # ─── Wait for the gateway to finish starting ─────────────────────────────────
 #
-# The up phase may have just recreated the gateway (a new image, a changed
-# compose file or mounted config), and every step below calls into it. On the
-# deploy of 042a669 the mail gate check's `plugins list` ran 16s after such a
-# recreate and met the gateway's own startup maintenance ("OpenClaw state is
-# undergoing offline maintenance ... retry when it finishes"). Each step that
-# needs the gateway reads GATEWAY_STARTED; a recreate below sets it again.
-GATEWAY_STARTED=0
-if openclaw_gateway_running; then
-  say "waiting for the gateway to finish starting (up to 120s)"
-  openclaw_wait_gateway_started && GATEWAY_STARTED=1
-fi
+# Every step below calls into the gateway, which the up phase may have just
+# recreated (on the deploy of 042a669 the mail gate check met its startup
+# maintenance). Each reads GATEWAY_STARTED; a recreate below sets it again.
+openclaw_await_gateway_started
 
 # ─── mail gate plugins ───────────────────────────────────
 #
@@ -744,8 +737,7 @@ else
     fail_later "openclaw platform config: openclaw-gateway is not running; ${PLATFORM_PATCH#"${REPO_DIR}/"} not applied"
   else
     # `config patch` is refused while the gateway is still starting (the
-    # deploy of PR 867), so a gateway the up phase recreated is waited for at
-    # the top of this phase, before the dry run and the apply.
+    # deploy of PR 867); the top of this phase waited for it to start.
     if [[ "${GATEWAY_STARTED}" -ne 1 ]]; then
       fail_later "openclaw platform config: openclaw-gateway did not finish starting (/startupz) within 120s; ${PLATFORM_PATCH#"${REPO_DIR}/"} not applied"
     else
@@ -788,13 +780,8 @@ if [[ "${STATE_PLUGINS_INSTALLED}" -eq 1 && "${GATEWAY_RECREATED}" -ne 1 ]]; the
   openclaw_compose up -d --no-deps --force-recreate openclaw-gateway
   GATEWAY_RECREATED=1
 fi
-# A recreate above starts the gateway again, and the plugin checks and the
-# secrets reload below need it started, as every step above did.
-if [[ "${GATEWAY_RECREATED}" -eq 1 ]]; then
-  say "waiting for the recreated gateway to finish starting (up to 120s)"
-  GATEWAY_STARTED=0
-  openclaw_wait_gateway_started && GATEWAY_STARTED=1
-fi
+# A recreate above starts the gateway again; the checks and reload below need it started.
+if [[ "${GATEWAY_RECREATED}" -eq 1 ]]; then openclaw_await_gateway_started; fi
 "${REPO_DIR}/scripts/ensure-mail-gate.sh" --check || fail_later "mail gate is not running in the gateway; Gmail sends are not held (output above; runbook \"Mail gate\")"
 "${REPO_DIR}/scripts/ensure-exec-single.sh" --check || fail_later "exec single-command rule is not running in the gateway; scheduled runs are not told to send one command per call (output above; runbook \"Exec single-command rule\")"
 "${REPO_DIR}/scripts/ensure-lobster-gate.sh" --check || fail_later "Lobster gate is not running in the gateway; add lobster to tools.allow only after this passes (output above; runbook \"Lobster gate\")"
@@ -826,9 +813,8 @@ fi
 # does not take --allow-exec (OpenClaw 2026.9.5: "does not recognize option
 # --allow-exec"); `secrets audit` does, for the same reason the config patch dry
 # run above does.
-# The reload runs only once the gateway has started (GATEWAY_STARTED, set at
-# the top of this phase and after a recreate above): one sent during startup
-# fails (openclaw_wait_gateway_started, lib/deploy-common.sh).
+# A reload sent while the gateway is still starting fails, so it runs only once
+# GATEWAY_STARTED (openclaw_await_gateway_started, lib/deploy-common.sh).
 if [[ "${GATEWAY_STARTED}" -ne 1 ]]; then
   fail_later "openclaw-gateway is not running or did not finish starting (/startupz) within 120s; secrets reload skipped"
 else
