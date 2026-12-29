@@ -214,12 +214,19 @@ def test_a_list_line_that_is_not_a_whole_address_trusts_nothing(line):
     assert refused(play(before(send(to="owner@example.com")), listed=line)[0])
 
 
+# The connector takes an attachment as a path, a url or base64 content (docs/google-mcp-setup.md).
 ATTACHED = [
     {"attachment_path": "/home/node/.openclaw/media/lease.pdf"},
     {"attachments": [{"filename": "lease.pdf", "mime_type": "application/pdf"}]},
     {"attachments": ["lease.pdf"]},
+    {"attachments": [{"url": "https://files.example/lease.pdf"}]},
+    {
+        "attachments": [
+            {"path": "/home/node/.openclaw/media/lease.pdf", "content": "JVBERi0x"}
+        ]
+    },
 ]
-ATTACHED_IDS = ["path-field", "object-list", "name-list"]
+ATTACHED_IDS = ["path-field", "object-list", "name-list", "url", "path-with-bytes"]
 
 
 @pytest.mark.parametrize("attachment", ATTACHED, ids=ATTACHED_IDS)
@@ -240,6 +247,21 @@ def test_a_send_ask_that_names_the_attachment_lets_the_mail_through(attachment):
         before(send(to="owner@example.com", **attachment)),
     )
     assert got[1] is None
+
+
+@needs_node
+def test_an_inline_attachment_with_no_name_always_asks():
+    question = "Send lease.pdf to owner@example.com? (call reply-18f3a0b1c2d3e4f5)"
+    got = play(
+        after(ask("Send", question=question)),
+        before(send(to="owner@example.com", attachments=[{"content": "JVBERi0x"}])),
+    )
+    assert refused(got[1])
+
+
+@needs_node
+def test_an_empty_attachment_list_is_no_attachment():
+    assert play(before(send(to="owner@example.com", attachments=[])))[0] is None
 
 
 @needs_node

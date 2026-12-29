@@ -110,8 +110,13 @@ export function recipients(params) {
 // The send fields the gate reads as text. Any other field that reads as a file, or
 // any structured field, is taken as an attachment and must be named by the Send ask.
 const KNOWN_SEND_PARAMS = new Set(["user_google_email", "to", "cc", "bcc", "subject", "body", "body_format", "thread_id", "reply_all"]);
-const ATTACHMENT_KEY = /attach|file|path|document|upload|blob|content/i;
-const NOT_A_NAME_KEY = /mime|type|size/i;
+// The connector takes an attachment as a path, a url or base64 content (docs/google-mcp-setup.md).
+const ATTACHMENT_KEY = /attach|file|path|url|document|upload|blob|content/i;
+// Metadata and the inline bytes of a file are not its name.
+const NOT_A_NAME_KEY = /mime|type|size|content|data|base64/i;
+// Stands for an attachment with no name the ask could show (inline bytes only): no
+// Send ask can name it, so such a send always asks, and the refusal says why.
+const UNNAMED_ATTACHMENT = "\u0000unnamed attachment";
 
 function namesIn(value, out) {
   if (typeof value === "string") {
@@ -132,7 +137,12 @@ export function attachmentsOf(params) {
   const out = [];
   for (const [key, value] of Object.entries(p)) {
     if (KNOWN_SEND_PARAMS.has(key) || value === undefined || value === null) continue;
-    if (ATTACHMENT_KEY.test(key) || typeof value === "object") namesIn(value, out);
+    const structured = typeof value === "object";
+    if (!structured && !ATTACHMENT_KEY.test(key)) continue;
+    if (structured && Object.keys(value).length === 0) continue;
+    const names = namesIn(value, []);
+    if (structured && names.length === 0) out.push(UNNAMED_ATTACHMENT);
+    else out.push(...names);
   }
   return [...new Set(out)];
 }
