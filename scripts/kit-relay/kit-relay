@@ -47,10 +47,11 @@
 # flight (up to AXI_TIMEOUT) they are on the command line, which every local
 # account can read in /proc.
 #
-# One script, six keys and three local senders. authorized_keys names the sender as the command's
+# One script, five keys and four keyless local senders (the finance-sentry
+# sender below has had no key since its problem reports were dropped). authorized_keys names the sender as the command's
 # argument: no argument or "kit" is Kit's key (request ids kit-*); "dashboard"
-# is the dashboard's key (dash-*); "finance-sentry" is finance-sentry's key
-# (fs-*); "openclaw" is the gateway's own key (oc-*);
+# is the dashboard's key (dash-*); "finance-sentry" is the retired key of
+# finance-sentry (fs-*); "openclaw" is the gateway's own key (oc-*);
 # "connector" is memory-mcp's key (cn-*), the
 # chat apps' one door into the Inbox; "errors" is the error tracker's door (err-*),
 # one note per new or returning problem; "expiry" has no key: the host's

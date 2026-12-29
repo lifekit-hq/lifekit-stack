@@ -2,7 +2,7 @@
 
 Bugsink posts one JSON body per new or returning problem (alert_reason NEW or
 REGRESSED, TEST for its Test button). The door keeps names, places and counts,
-drops every event value, and sends note err-<project>-<issue>-<reason> through
+drops every event value, and sends note err-<project>-<issue>-<reason>[-<n>] through
 kit-relay's `errors` sender (docs/runbook.md, "Error tracker and its door").
 
 A note is written to the spool before the webhook is answered, and a sender
@@ -22,7 +22,9 @@ import datetime as dt
 import json
 import logging
 import os
+import hmac
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -36,6 +38,7 @@ log = logging.getLogger("error-door")
 
 REASONS = {"NEW": "new", "REGRESSED": "regressed", "TEST": "test"}
 MAX_BODY = 262144  # a payload holds no event data; this only bounds a hostile caller
+MAX_FIELD = 200  # one kept field; a longer value is cut
 RETRY_SECONDS = 60
 SPOOL_LIMIT = 500  # notes kept waiting; past it the oldest is dropped, loudly
 
@@ -71,8 +74,21 @@ def exception_type(payload: dict) -> str:
     return re.sub(r"[^\w.:<> -]", "", kind)[:80] or "unknown exception"
 
 
+def flat(value: object, limit: int = MAX_FIELD) -> str:
+    """One line: any sender with a DSN sets the culprit, and a line break in it
+    would add lines (a false reason, the daily check's line) to a real note."""
+    return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(value))).strip()[
+        :limit
+    ]
+
+
 def build_note(payload: dict, today: dt.date) -> tuple[str, str] | None:
-    """(request id, body) for a webhook payload, or None for a reason the door ignores."""
+    """(request id, body) for a webhook payload, or None for a reason the door ignores.
+
+    The Inbox records a request id once, forever, so the id must differ for every
+    note that should be seen: the issue's own UUID (a project recreated under the
+    same name restarts Bugsink's counter at 1) and, for a regression, the event
+    count at the time (an issue can return more than once)."""
     reason = REASONS.get(str(payload.get("alert_reason")))
     if reason is None:
         return None
@@ -81,28 +97,58 @@ def build_note(payload: dict, today: dt.date) -> tuple[str, str] | None:
         # Bugsink's test payload is always issue 1: the date keeps one test a day apart.
         issue = f"{today:%Y%m%d}"
     else:
-        issue = str(int(payload["digest_order"]))
+        issue = slug(payload["id"])
     rid = f"err-{project}-{issue}-{reason}"
+    if reason == "regressed":
+        rid += f"-{int(payload.get('digested_event_count') or 0)}"
     kind = exception_type(payload)
-    culprit = str(payload.get("transaction") or "not recorded")[:200]
+    culprit = flat(payload.get("transaction") or "not recorded")
     lines = [
         f"Error tracker: {reason} problem in {project}: {kind}",
         f"project: {project}",
-        f"issue: {issue}",
+        f"issue: {int(payload['digest_order'])}",
         f"title: {kind}",
         f"culprit: {culprit}",
         f"reason: {reason}",
         f"events: {int(payload.get('digested_event_count') or 0)} seen, "
         f"{int(payload.get('stored_event_count') or 0)} stored",
-        f"first seen: {payload.get('first_seen', 'unknown')}",
-        f"last seen: {payload.get('last_seen', 'unknown')}",
-        f"link: {payload.get('url', 'unknown')}",
+        f"first seen: {flat(payload.get('first_seen', 'unknown'), 40)}",
+        f"last seen: {flat(payload.get('last_seen', 'unknown'), 40)}",
+        f"link: {flat(payload.get('url', 'unknown'), 300)}",
     ]
-    if reason == "test":
+    if reason == "test" or project == "canary":
         lines.insert(
             1, "This is the daily check of the error door; nothing needs fixing."
         )
     return rid, "\n".join(lines) + "\n"
+
+
+def hook_token() -> str:
+    """The secret path segment Bugsink's webhook URL carries. Any container on
+    lifekit-shared can reach the door; only Bugsink is given the token
+    (scripts/errors/add-project.sh reads it from the spool)."""
+    path = SPOOL / "hook-token"
+    try:
+        token = path.read_text().strip()
+    except OSError:
+        token = ""
+    if not token:
+        SPOOL.mkdir(parents=True, exist_ok=True)
+        token = secrets.token_urlsafe(24)
+        tmp = SPOOL / ".hook-token.tmp"
+        tmp.write_text(token)
+        tmp.chmod(0o600)
+        os.replace(tmp, path)
+    return token
+
+
+def mark_started() -> None:
+    """The first start is the alert's floor: a door that has not yet had a note to
+    send is not silent for longer than it has existed."""
+    marker = SPOOL / "last-sent"
+    if not marker.exists():
+        SPOOL.mkdir(parents=True, exist_ok=True)
+        marker.write_text(str(int(time.time())))
 
 
 def spool_path(rid: str) -> Path:
@@ -256,7 +302,7 @@ def metrics_text() -> str:
         else 0
     )
     out = [
-        "# HELP error_door_last_note_sent_timestamp_seconds When the relay last took a note (0: never).",
+        "# HELP error_door_last_note_sent_timestamp_seconds When the relay last took a note, or the door first started if none yet (0: not started).",
         "# TYPE error_door_last_note_sent_timestamp_seconds gauge",
         f"error_door_last_note_sent_timestamp_seconds {last_sent()}",
         "# HELP error_door_notes_waiting Notes in the spool.",
@@ -299,8 +345,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, "not found\n")
 
     def do_POST(self) -> None:
-        if self.path != "/hook":
+        prefix, _, given = self.path.rpartition("/")
+        if prefix != "/hook":
             self.reply(404, "not found\n")
+            return
+        if not hmac.compare_digest(given.encode(), hook_token().encode()):
+            self.reply(403, "forbidden\n")
             return
         size = int(self.headers.get("Content-Length") or 0)
         if size <= 0 or size > MAX_BODY:
@@ -331,6 +381,8 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
+    mark_started()
+    hook_token()
     stop = threading.Event()
     threading.Thread(target=sender_loop, args=(stop,), daemon=True).start()
     dsn = os.environ.get("ERRORS_CANARY_DSN", "")

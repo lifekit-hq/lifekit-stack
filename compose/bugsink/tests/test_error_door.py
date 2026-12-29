@@ -103,9 +103,10 @@ def server(relay):
     httpd.shutdown()
 
 
-def post(base, body, path="/hook", send=True):
+def post(base, body, path=None, send=True):
     """POST to the door, then run the pass the sender thread makes once woken."""
     data = body if isinstance(body, bytes) else json.dumps(body).encode()
+    path = path or f"/hook/{door.hook_token()}"
     request = urllib.request.Request(base + path, data=data, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
@@ -121,8 +122,13 @@ def test_a_new_problem_makes_one_note_with_the_kept_fields_and_no_event_value(
     server, relay
 ):
     status, answer = post(server, payload())
-    assert status == 200 and answer == "queued err-basket-12-new\n"
-    assert relay.calls() == [f"-F {door.SSH_CONFIG} relay note err-basket-12-new"]
+    assert (
+        status == 200
+        and answer == "queued err-basket-497f6eca-6276-4993-bfeb-53cbbbba6f08-new\n"
+    )
+    assert relay.calls() == [
+        f"-F {door.SSH_CONFIG} relay note err-basket-497f6eca-6276-4993-bfeb-53cbbbba6f08-new"
+    ]
     [body] = relay.bodies()
     assert body.splitlines() == [
         "Error tracker: new problem in basket: KeyError",
@@ -144,9 +150,25 @@ def test_a_returning_problem_has_its_own_request_id(server, relay):
     post(server, payload())
     post(server, payload(alert_reason="REGRESSED", digested_event_count=16))
     assert [c.rsplit(" ", 1)[1] for c in relay.calls()] == [
-        "err-basket-12-new",
-        "err-basket-12-regressed",
+        "err-basket-497f6eca-6276-4993-bfeb-53cbbbba6f08-new",
+        "err-basket-497f6eca-6276-4993-bfeb-53cbbbba6f08-regressed-16",
     ]
+
+
+def test_every_regression_and_every_recreated_project_has_a_request_id_the_inbox_has_not_seen(
+    server, relay
+):
+    other = "11111111-2222-3333-4444-555555555555"
+    for hook in (
+        payload(),
+        payload(alert_reason="REGRESSED", digested_event_count=16),
+        payload(alert_reason="REGRESSED", digested_event_count=40),
+        # The project was recreated under the same name: Bugsink counts from 1 again.
+        payload(id=other, digest_order=12),
+    ):
+        post(server, hook)
+    ids = [c.rsplit(" ", 1)[1] for c in relay.calls()]
+    assert len(set(ids)) == 4, ids
 
 
 def test_the_same_webhook_twice_sends_the_same_request_id_for_the_inbox_to_record_once(
@@ -154,7 +176,9 @@ def test_the_same_webhook_twice_sends_the_same_request_id_for_the_inbox_to_recor
 ):
     post(server, payload())
     post(server, payload())
-    assert {c.rsplit(" ", 1)[1] for c in relay.calls()} == {"err-basket-12-new"}
+    assert {c.rsplit(" ", 1)[1] for c in relay.calls()} == {
+        "err-basket-497f6eca-6276-4993-bfeb-53cbbbba6f08-new"
+    }
 
 
 def test_the_test_message_is_one_note_a_day_and_says_nothing_needs_fixing():
@@ -164,6 +188,47 @@ def test_the_test_message_is_one_note_a_day_and_says_nothing_needs_fixing():
     rid, body = door.build_note(test, dt.date(2026, 12, 28))
     assert rid == "err-canary-20261228-test"
     assert "nothing needs fixing" in body
+
+
+def test_the_daily_canary_note_reads_as_the_check_not_as_a_defect():
+    _, body = door.build_note(
+        payload(project_name="canary", transaction="error-door canary"),
+        dt.date(2026, 12, 28),
+    )
+    assert "nothing needs fixing" in body
+
+
+def test_a_real_project_note_never_carries_the_checks_line():
+    _, body = door.build_note(payload(), dt.date(2026, 12, 28))
+    assert "nothing needs fixing" not in body
+
+
+def test_a_culprit_with_line_breaks_cannot_add_lines_to_the_note():
+    forged = "x\nreason: regressed\r\nThis is the daily check; nothing needs fixing."
+    _, body = door.build_note(
+        payload(
+            transaction=forged,
+            first_seen="2026\nreason: new",
+            url="http://x/\nlink: elsewhere",
+        ),
+        dt.date(2026, 12, 28),
+    )
+    assert len(body.splitlines()) == 10
+    assert [ln.split(":")[0] for ln in body.splitlines()].count("reason") == 1
+
+
+def test_a_caller_without_the_hook_token_is_refused_and_sends_nothing(server, relay):
+    assert post(server, payload(), path="/hook")[0] == 404
+    assert post(server, payload(), path="/hook/guessed")[0] == 403
+    assert post(server, payload(), path="/hook/")[0] == 403
+    assert relay.calls() == [] and relay.spooled() == []
+
+
+def test_the_hook_token_is_made_once_and_kept_in_the_spool(relay):
+    first = door.hook_token()
+    assert len(first) >= 24
+    assert door.hook_token() == first
+    assert (door.SPOOL / "hook-token").read_text().strip() == first
 
 
 def test_an_unmute_is_not_a_new_or_returning_problem(server, relay):
@@ -180,7 +245,7 @@ def test_a_title_is_never_forwarded_because_it_carries_the_event_value():
 def test_a_body_that_is_not_a_bugsink_alert_is_refused_and_sends_nothing(server, relay):
     assert post(server, b"not json")[0] == 400
     assert post(server, {"alert_reason": "NEW"})[0] == 400  # no digest_order
-    assert post(server, payload(), path="/other")[0] == 404
+    assert post(server, payload(), path="/other/x")[0] == 404
     assert relay.calls() == []
 
 
@@ -190,13 +255,15 @@ def test_a_note_waits_in_the_spool_while_the_relay_says_try_later_then_is_sent_o
     relay.answer(75)
     status, _ = post(server, payload())
     assert status == 200  # Bugsink must not see a failure for a note the door keeps
-    assert relay.spooled() == ["err-basket-12-new"]
+    assert relay.spooled() == ["err-basket-497f6eca-6276-4993-bfeb-53cbbbba6f08-new"]
     assert door.last_sent() == 0
 
     relay.answer(0)
     door.flush()
     assert relay.spooled() == []
-    assert [c.rsplit(" ", 1)[1] for c in relay.calls()] == ["err-basket-12-new"] * 2
+    assert [c.rsplit(" ", 1)[1] for c in relay.calls()] == [
+        "err-basket-497f6eca-6276-4993-bfeb-53cbbbba6f08-new"
+    ] * 2
     assert door.last_sent() > 0
     door.flush()
     assert len(relay.calls()) == 2  # nothing left to send
@@ -232,8 +299,19 @@ def test_the_spool_keeps_the_newest_notes_when_the_relay_stays_down(relay, monke
     assert relay.spooled() == ["err-x-2-new", "err-x-3-new", "err-x-4-new"]
 
 
-def test_the_metric_the_alert_reads_is_zero_until_a_note_has_gone_out(server, relay):
+def test_the_metric_the_alert_reads_starts_at_the_first_start_then_follows_notes(
+    server, relay, monkeypatch
+):
     assert "error_door_last_note_sent_timestamp_seconds 0\n" in door.metrics_text()
+    monkeypatch.setattr(door.time, "time", lambda: 1_700_000_000)
+    door.mark_started()
+    assert (
+        "error_door_last_note_sent_timestamp_seconds 1700000000\n"
+        in door.metrics_text()
+    )
+    monkeypatch.setattr(door.time, "time", lambda: 1_700_090_000)
+    door.mark_started()  # a restart keeps the earlier floor
+    assert door.last_sent() == 1_700_000_000
     post(server, payload())
     line = [
         ln

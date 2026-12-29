@@ -14,12 +14,14 @@
 # Way in: server-side SDKs reach bugsink:8000 on lifekit-shared. Browsers reach
 # only the ingest paths, through the edge's loopback entrypoint `errors-ingest`
 # (:18898, compose/edge/traefik/errors.yml), which Tailscale Serve publishes on
-# the tailnet; no Funnel path. Bugsink's own pages are on 127.0.0.1:18899 only.
+# the tailnet; no Funnel path. Bugsink's own pages are on 127.0.0.1:18899 and,
+# as bugsink:8000, reachable from every container on lifekit-shared; they are
+# never on the edge.
 #
 # OFF until BUGSINK_SECRET_KEY and BUGSINK_CREATE_SUPERUSER are in the env file
 # and scripts/errors-relay/install-errors-relay.sh --check passes:
-# scripts/deploy-project.sh warns and skips otherwise, so merging this file
-# starts nothing.
+# scripts/deploy-project.sh warns and skips otherwise (and stops red while the
+# env file itself is not rendered), so merging this file starts nothing.
 #
 # The x-policy anchor is a copy of the platform file's (YAML anchors do not
 # cross files); keep the two in step.

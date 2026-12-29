@@ -1683,15 +1683,18 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              # Seconds since the relay last took a note from error-door. The
+              # Seconds since the relay last took a note from error-door, or
+              # since the door first started when none has gone out yet. The
               # door's daily canary reports one new problem a day (about 06:00
               # UTC), so a quiet day still sends one note; 26 hours is a day plus
-              # two for a late canary. A door that is down, never scraped or has
-              # never sent a note has no recent timestamp, and the `or` gives
-              # that case a huge age instead of no data.
+              # two for a late canary. A door that is down has no recent
+              # timestamp, and the `or` gives that case a huge age instead of no
+              # data, but only while Prometheus has an error-door scrape target:
+              # deploy-project.sh writes the target only when the project is up,
+              # so a tracker not yet set up pages nobody.
               expr: >-
                 time() - max(error_door_last_note_sent_timestamp_seconds)
-                or vector(1e9)
+                or (vector(1e9) and on() count(up{job="error-door"}))
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -1711,7 +1714,7 @@ groups:
               expression: B
               conditions:
                 - evaluator: {type: gt, params: [93600]}
-        noDataState: Alerting
+        noDataState: OK
         execErrState: Alerting
         for: 5m
         labels:
@@ -1725,8 +1728,8 @@ groups:
             so a real error may be going unreported. The break is somewhere on
             the path: Bugsink down or its alert webhook failing (its Alerting
             settings page shows the last failure), error-door down or its spool
-            holding notes the relay refuses (`error_door_notes_waiting`,
-            `docker logs bugsink-error-door-1`), the relay key missing
+            holding notes the relay refuses (`docker logs bugsink-error-door-1`,
+            `ls /srv/bugsink/door-spool/pending`), the relay key missing
             (`install-errors-relay.sh --check`), or the Infinitary app closed.
             docs/runbook.md "Error tracker and its door".
 

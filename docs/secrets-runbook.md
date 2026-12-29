@@ -113,7 +113,7 @@ infinitary-secrets-axi inject --env '{"SOPS_AGE_KEY":"<crew key>"}' \
 sudo bash scripts/secrets/render-stack-env.sh      # -> /srv/lifekit-secrets/env/<project>.env
 
 # 3. redeploy (recreates the services whose env changed; OpenClaw reloads gateway refs)
-gh workflow run ci.yml --ref main                  # deploys the platform, OpenClaw and all four projects; on the box:
+gh workflow run ci.yml --ref main                  # deploys the platform, OpenClaw and all five projects; on the box:
                                                    # bash scripts/deploy.sh, scripts/deploy-openclaw.sh, then scripts/deploy-project.sh <project> for each
 
 # 4. re-key a file after a recipient change in .sops.yaml (an operator key

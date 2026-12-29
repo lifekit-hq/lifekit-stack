@@ -17,7 +17,7 @@
 #
 #   bash install-errors-relay.sh --check
 #     no root, writes nothing: exit 1 unless the ssh_config, key and pinned
-#     host key are in place. deploy.sh runs it on every deploy.
+#     host key are in place. deploy-project.sh bugsink runs it on every deploy.
 #
 # Env overrides: BUGSINK_DATA_DIR (default /srv/bugsink; owner uid 14237, the
 # image's own user, and the spool inside it uid DOOR_UID), LIFEKIT_SECRETS_DIR (default /srv/lifekit-secrets, as in

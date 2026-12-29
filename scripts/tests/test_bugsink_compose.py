@@ -46,7 +46,7 @@ def test_the_two_services_fit_the_half_gibibyte_group_the_budget_gives_it():
     assert re.search(r"^\| bugsink \| 0\.5 \|", budget, re.M)
 
 
-def test_the_image_is_pinned_to_a_patch_release_that_ships_for_arm64():
+def test_the_image_is_pinned_to_a_patch_release():
     assert re.fullmatch(r"bugsink/bugsink:\d+\.\d+\.\d+", BUGSINK["image"])
 
 

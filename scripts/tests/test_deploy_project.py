@@ -600,7 +600,7 @@ def test_bugsink_waits_for_its_secrets_without_turning_the_run_red(env, tmp_path
     r, trace, fake = project_deploy(env, tmp_path, "bugsink", "BUGSINK_SECRET_KEY=k\n")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "BUGSINK_SECRET_KEY / BUGSINK_CREATE_SUPERUSER are not both" in r.stderr
-    assert "up -d --build" not in compose_calls(trace, "bugsink", fake)
+    assert not [c for c in compose_calls(trace, "bugsink", fake) if c.startswith("up ")]
 
 
 def test_bugsink_comes_up_and_the_door_is_scraped_once_secrets_and_relay_key_are_in(

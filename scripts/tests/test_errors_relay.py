@@ -100,7 +100,7 @@ def test_install_writes_the_ssh_config_the_plugin_reads_and_check_passes(box):
     assert check.returncode == 0, check.stderr
 
 
-def test_install_authorizes_the_key_for_the_connector_sender_once(box):
+def test_install_authorizes_the_key_for_the_errors_sender_once(box):
     assert run(box["env"]).returncode == 0
     pub = " ".join((box["keydir"] / "id_ed25519.pub").read_text().split()[:2])
     lines = box["keys"].read_text().splitlines()

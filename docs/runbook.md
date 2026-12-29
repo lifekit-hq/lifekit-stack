@@ -5816,7 +5816,7 @@ the end. Rehearsals never overlap one another: each holds
 
 ## Per-project deploys
 
-wger, learn-mcp, memory-mcp and reminder-bot each deploy through their own
+wger, learn-mcp, memory-mcp, bugsink and reminder-bot each deploy through their own
 workflow, so a failure turns only that project's run red and never the platform's
 (`deploy.yml`, which deploys the platform, identity and edge).
 
@@ -5827,7 +5827,8 @@ workflow, so a failure turns only that project's run red and never the platform'
   helpers of `scripts/lib/deploy-common.sh`, then its own checks: wger, PowerSync
   through nginx and the health-page copies; learn-mcp, its Prometheus targets
   file and the contract check of its running containers (retried once after the
-  targets refresh); memory-mcp, its targets file; reminder-bot, the hand-built
+  targets refresh); memory-mcp, its targets file; bugsink, its compose label check, the relay-key
+  check and its targets file; reminder-bot, the hand-built
   image of `scripts/reminder-bot/build-image.sh`. A project whose token is not
   rendered is skipped with a warning, as before.
 - Each project reads only its own env file, `/srv/lifekit-secrets/env/<project>.env`,
@@ -10330,22 +10331,31 @@ to the same project through the edge only: entrypoint `errors-ingest`,
 `127.0.0.1:18898` (`compose/edge/traefik/errors.yml`), which passes `POST` and `OPTIONS` on
 `/api/<id>/envelope/` and `/api/<id>/store/` and nothing else, published on the tailnet by
 Tailscale Serve (step 5). No Funnel path carries it (`compose/edge/funnel.json` is unchanged).
-Bugsink's own pages and API answer on `127.0.0.1:18899` only. Each DSN is a credential kept
+Bugsink's own pages and API answer on `127.0.0.1:18899` and, as `bugsink:8000`, to every
+container on `lifekit-shared` (the SDKs need that path); they are never on the edge or a Funnel
+path. Each DSN is a credential kept
 as a secret of the service that sends with it (`docs/secrets.md`); its key is the only thing
 that authorizes an event.
 
 **The door.** Bugsink's custom webhook (Alerting settings of each project, reasons NEW and
-REGRESSED; its Test button sends TEST) posts to `http://error-door:8100/hook`. Bugsink's
+REGRESSED; its Test button sends TEST) posts to `http://error-door:8100/hook/<token>`. The token is a random path segment the door
+makes at its first start and keeps in its spool (`door-spool/hook-token`); `add-project.sh` reads it
+into each project's webhook URL, and the door refuses (403) any other caller, because every
+container on `lifekit-shared` can reach the door. Bugsink's
 outbound policy (`ALERTS_WEBHOOK_OUTBOUND_MODE=allowlist_only`, allow list `error-door`)
 lets it reach that host and no other. The door:
 
 - keeps the project, the issue number, the exception class as the title, the culprit
   (Bugsink's transaction name, `not recorded` when the SDK sets none), the reason, the event
-  counts, first and last seen and the link; it drops the issue's event value and Bugsink's
+  counts, first and last seen and the link, each cut to one line (any sender with a DSN sets
+  the transaction, so a line break in it must not add lines to the note); it drops the issue's event value and Bugsink's
   own title, which both carry the value, since a value can hold a token or an account number;
 - spools the note first, answers Bugsink `200` at once, and a sender thread hands it to
-  kit-relay's `errors` sender as `err-<project>-<issue>-<reason>` (reason `new`,
-  `regressed` or `test`; a TEST message carries the day, `err-<project>-<YYYYMMDD>-test`);
+  kit-relay's `errors` sender as `err-<project>-<issue>-<reason>` (reason `new`, `regressed` or
+  `test`). `<issue>` is the issue's UUID, so a project recreated under the same name (the answer
+  to an exposed DSN) never repeats an id the Inbox has recorded; a regression adds the event
+  count, `err-<project>-<uuid>-regressed-<count>`, so a second return is its own note. A TEST
+  message carries the day, `err-<project>-<YYYYMMDD>-test`;
 - on exit 75 (rate limit of 30 an hour, Infinitary closed, Inbox off) keeps the note and
   asks again every minute, and after a restart; on 64 or 65 (refused for good) it drops the
   note and logs why; past 500 waiting notes the oldest goes, loudly (`docker logs`);
@@ -10360,15 +10370,20 @@ marking an issue resolved is the fix task's last step.
 **Watching the door.** Plain code, no model. Once a day (06:00 UTC, `ERRORS_CANARY_HOUR`)
 the door reports a `DailyCanary` exception to the Bugsink project `canary` with one new
 fingerprint a day, which is a NEW issue, a webhook, and the note
-`err-canary-<n>-new` ("the daily check of the error door; nothing needs fixing"). That one
+`err-canary-<uuid>-new`, which says "the daily check of the error door; nothing needs fixing"
+(every note of the project `canary` carries that line). That one
 note a day proves the whole path. The critical Grafana alert `error-door-silent` (group
 `error-tracker`) fires when `error_door_last_note_sent_timestamp_seconds`, which the door
-keeps from the relay's last accepted note, is older than 26 hours, or absent. Its
-description lists where to look. The spool is `error_door_notes_waiting`.
+keeps from the relay's last accepted note (its first start counts until one has gone out), is
+older than 26 hours, or absent while Prometheus scrapes the door. A project not yet brought up
+has no scrape target (`deploy-project.sh` writes it only when the project is up), so nothing
+pages before setup ends. Its description lists where to look; the spool is
+`/srv/bugsink/door-spool/pending`.
 
 **Operator steps** (once, after the merge; the deploy cannot do them: no sudo, and a key goes
-into the admin account's `authorized_keys`). Until 1 and 2 are done, `deploy-project.sh bugsink`
-warns and skips, and no deploy goes red.
+into the admin account's `authorized_keys`). The first `deploy-bugsink` run after the merge goes
+red, because the project's env file is not rendered yet. Once step 2's render is done, the deploy
+warns and skips until step 1's relay key is installed, and then brings the project up.
 
 1. The relay with its new `errors` sender, then the door's relay key, the data directory and the
    spool (root, re-runnable; `--check` is the deploy's readiness test):
@@ -10382,28 +10397,27 @@ warns and skips, and no deploy goes red.
    1000, the door's), mints the key under `/srv/lifekit-secrets/errors-relay`, pins the host key and
    appends `restrict,command="/usr/local/libexec/kit-relay errors",from="172.16.0.0/12" <key>` to the admin account's
    `authorized_keys`.
-2. The two secrets, by a publish run (`docs/secrets-runbook.md` "Replacing a value", `--add`):
-   `BUGSINK_SECRET_KEY` (at least 50 random characters) and `BUGSINK_CREATE_SUPERUSER`
-   (`<email>:<password>`, the first and only account). Then run the
-   deploy: `gh workflow run deploy-bugsink.yml`. The render adds both to
-   `/srv/lifekit-secrets/env/bugsink.env`.
-3. One project per service, `canary` first. The script creates the Bugsink project and its
-   alert webhook (it finds them again on a re-run) and prints the DSN as its only output, so
-   pipe it into the secret store and never into a terminal log:
-
-   ```bash
-   bash /srv/lifekit-stack/scripts/errors/add-project.sh canary
-   ```
-
-   `canary`'s DSN is the secret `ERRORS_CANARY_DSN` (publish run, `--add`), after which the door
-   reports the daily canary from its next start (`docker compose -p bugsink ... up -d`, or the
-   next deploy). Every other service's DSN is a secret of that service's own project.
+2. The two secrets, `BUGSINK_SECRET_KEY` and `BUGSINK_CREATE_SUPERUSER` (`<email>:<password>`,
+   the first and only account), ship in the pull request that adds the project: the crew
+   generated them in Infinitary Secrets and published them with `set-secret.sh --publish master
+   --add`. After the merge, render the master file on the box (`docs/secrets-runbook.md` move 2),
+   then run the deploy: `gh workflow run deploy-bugsink.yml`.
+3. One project per service, `canary` first. `scripts/errors/add-project.sh <name>` creates the
+   Bugsink project and its alert webhook (it finds them again on a re-run) and prints the DSN as
+   its only output, so it never runs on a terminal. The crew keeps the DSN with one
+   `infinitary-secrets-axi bring` whose source runs it on the box (`"run":["bash",
+   "/srv/lifekit-stack/scripts/errors/add-project.sh","canary"]`, `"reads":"value"`, `"trim":"newline"`),
+   then writes it to the master file with a `--publish master --add ERRORS_CANARY_DSN` run in a
+   pull request that also adds `ERRORS_CANARY_DSN bugsink` to `scripts/secrets/env-files.txt` (the
+   key cannot exist before the tracker runs, so that change comes after the deploy). Once it is
+   merged and rendered, the door reports the daily canary from its next start (the next deploy).
+   Every other service's DSN is a secret of that service's own project.
 4. Check it from the box: the canary's note arrives within a day, or force one now by
    removing the marker and restarting the door:
    `docker exec bugsink-error-door-1 rm -f /spool/canary-last; docker restart bugsink-error-door-1`
    (at or after 06:00 UTC), then
    `docker exec bugsink-error-door-1 python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8100/metrics').read().decode())"`
-   shows `error_door_last_note_sent_timestamp_seconds` move and the Inbox holds `err-canary-<n>-new`.
+   shows `error_door_last_note_sent_timestamp_seconds` move and the Inbox holds `err-canary-<uuid>-new`.
 5. Browsers on the tailnet (needed once a browser reporter exists, part browser-reporter): root,
    once. The ingest paths are published on the tailnet port 18898, never as a Funnel path:
 
