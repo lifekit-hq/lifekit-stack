@@ -695,10 +695,13 @@ compares that file with the live config, applies it with
 `openclaw config patch` only when a key differs, and force-recreates the
 gateway only when the CLI's apply hint says the changed keys need it
 (`plugins.entries` and `memory.search.extraPaths` do; the rest hot-reloads
-under the default `gateway.reload` hybrid mode). Before the dry run it waits
-up to 120s for the gateway's `/healthz`: `config patch` is refused ("The state
-owner has no Gateway listener") while a just-restarted gateway is not
-listening yet, as on the 2026.12.2 bump deploy. A deploy that finds nothing
+under the default `gateway.reload` hybrid mode). The configure phase first
+waits up to 120s for the gateway's `/startupz` to answer `started`, and again
+after any recreate of its own: a just-recreated gateway refuses `config patch`
+("The state owner has no Gateway listener", the 2026.12.2 bump deploy), and
+its startup maintenance refuses `plugins list` and supersedes a `secrets
+reload` well after `/healthz` already answers (`/healthz` is liveness only,
+OpenClaw's `docs/gateway/health.md`). A deploy that finds nothing
 to change writes nothing and leaves the gateway alone. A new platform key goes
 in that file, never in a PR body; objects merge and scalars replace
 (`openclaw config patch --help`), and the file is strict JSON so the deploy

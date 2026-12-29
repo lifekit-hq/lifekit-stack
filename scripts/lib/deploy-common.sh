@@ -179,19 +179,27 @@ vault_pages_sync() {
 openclaw_gateway_running() {
   [[ -n "$(openclaw_compose ps -q --status running openclaw-gateway 2>/dev/null)" ]]
 }
-# Polls the gateway's /healthz from inside the container (the probe its own
-# healthcheck uses) for up to 120s; returns 0 once it answers, 1 if it never
-# does. A compose recreate returns before the gateway listens, and every CLI
-# call that touches live state needs the listener: the platform config apply
-# right after the OpenClaw 2026.11.9 -> 2026.12.2 bump's restart was refused
-# ("Cannot admit config patch ... The state owner has no Gateway listener",
-# deploy of PR 867), and the PR 231 deploy hit ECONNREFUSED 4s after a recreate.
-openclaw_wait_gateway_ready() {
+# Polls the gateway's /startupz from inside the container for up to 120s;
+# returns 0 once it answers status "started", 1 if it never does. A compose
+# recreate returns long before the gateway has started, and every CLI call that
+# touches live state needs a started gateway: the platform config apply right
+# after the OpenClaw 2026.11.9 -> 2026.12.2 bump's restart was refused ("Cannot
+# admit config patch ... The state owner has no Gateway listener", deploy of
+# PR 867), and the PR 231 deploy hit ECONNREFUSED 4s after a recreate.
+# A listener is not enough: /healthz answers as soon as it binds, while startup
+# still runs (OpenClaw's docs/gateway/health.md, "HTTP checks"). On the deploy
+# of 042a669 (OpenClaw 2026.12.14), a `secrets reload` sent 5s after /healthz
+# answered was "superseded by a newer config write" of the gateway's own
+# startup, 14s before it logged ready. /startupz waits for the startup
+# sidecars and agent database inspection, not for channel health, so a channel
+# outage does not hold the deploy. The status is read from the JSON, since the
+# Control UI answers paths it does not know with a 200.
+openclaw_wait_gateway_started() {
   local _
   for _ in $(seq 1 60); do
     if openclaw_compose \
         exec -T openclaw-gateway node -e \
-        "fetch('http://127.0.0.1:18789/healthz',{signal:AbortSignal.timeout(3000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+        "fetch('http://127.0.0.1:18789/startupz',{signal:AbortSignal.timeout(3000)}).then((r)=>r.json()).then((b)=>process.exit(b.status==='started'?0:1)).catch(()=>process.exit(1))" \
         >/dev/null 2>&1; then
       return 0
     fi

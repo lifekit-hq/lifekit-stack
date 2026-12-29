@@ -43,6 +43,11 @@ STATE_PLUGIN_IDS = [
     .splitlines()
     if line.split("#", 1)[0].strip()
 ]
+PLUGINS_LISTING = REPO / "scripts/tests/fixtures/openclaw-plugins-list-2026.12.14.json"
+# The repo's gateway plugins the configure phase installs, then checks loaded.
+GATE_PLUGIN_IDS = re.search(
+    r"^for plugin in ([a-z -]+); do", OPENCLAW.read_text(), re.M
+)[1].split()
 
 # LEGACY_CONTAINERS: "<service>=<id> ..." - the containers `docker ps` finds
 # for that service in the platform project ("proj", the name `config` gives),
@@ -57,10 +62,25 @@ STATE_PLUGIN_IDS = [
 # $RUN_UNADDRESSABLE is set (the box after the 2026-10-07 failure), and
 # lifekit-openclaw:prev starts on $PREV_IMAGE when that is set. With
 # $NO_PROJECT_GATEWAY only the platform project's legacy gateway exists.
+# With $GATEWAY_LISTING set, the gateway's label lookup (lib/openclaw-gateway.sh)
+# finds `gw1`, and a `docker exec` into it for `plugins list --json` (the
+# plugin checks) prints that file; unset, the lookup finds none.
+#
+# Startup is modelled the way OpenClaw 2026.12.14 behaved on the deploy of
+# 042a669 (run 52583214747): with $STARTUP_PENDING=N the gateway is still
+# starting until /startupz has been probed N times ("always": it never
+# finishes), and a recreate of it starts it again. /healthz answers throughout
+# (liveness), while `plugins list` and `secrets reload` fail with the errors
+# the live gateway gave while it was starting.
 DOCKER_STUB = """#!/bin/sh
 printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
 S="$IMG_STATE"
 mkdir -p "$S"
+starting() {
+  [ -n "$STARTUP_PENDING" ] || return 1
+  [ "$STARTUP_PENDING" != always ] || return 0
+  [ "$(cat "$STARTUP_COUNT" 2>/dev/null || echo 0)" -lt "$STARTUP_PENDING" ]
+}
 key() { printf '%s' "$1" | tr '/:' '__'; }
 if [ ! -e "$S/.init" ]; then
   if [ -n "$RUN_UNADDRESSABLE" ]; then echo "$NEW_IMAGE" > "$S/$(key lifekit-openclaw:local)"
@@ -146,6 +166,9 @@ case " $* " in
     cat > "${CLAUDE_SMOKE_STDIN:-/dev/null}"
     echo "upgrade-smoke claude-code: ${CLAUDE_SMOKE:-PASS} version=2.1.283"
     [ "${CLAUDE_SMOKE:-PASS}" = PASS ] || exit 1 ;;
+  *" label=com.docker.compose.project.working_dir="*)
+    [ -z "$GATEWAY_LISTING" ] || echo gw1 ;;
+  *" up -d --no-deps --force-recreate openclaw-gateway "*) rm -f "$STARTUP_COUNT" ;;
   *" plugins list --json "*)
     # codex: an npm install the doctor pass re-pins once $PLUGINS_FIXED exists.
     # Each declared state-dir plugin ($STATE_PLUGIN_IDS) sits at the core of
@@ -154,6 +177,11 @@ case " $* " in
     # $STATE_PLUGINS_MISSING (absent) or $STATE_PLUGINS_STALE (at 2026.6.8)
     # and no install of it has succeeded yet. $PLUGINS_LIST_BROKEN: the CLI
     # prints an error and no list.
+    if starting; then
+      echo "[openclaw] Reason: OpenClaw state is undergoing offline maintenance by sqlite-maintenance process 7; retry when it finishes." >&2
+      exit 1
+    fi
+    if [ "$1" = exec ] && [ -n "$GATEWAY_LISTING" ]; then cat "$GATEWAY_LISTING"; exit 0; fi
     if [ -n "$PLUGINS_LIST_BROKEN" ]; then echo "Error: plugin registry unavailable"; exit 1; fi
     if [ -n "$PLUGINS_BAD_AFTER_UPDATE" ] && [ -e "$PLUGINS_FIXED" ]; then echo "not json"; exit 0; fi
     # The real CLI writes log lines on stdout before the list.
@@ -175,17 +203,19 @@ case " $* " in
     for id in $STATE_PLUGIN_IDS; do
       case " $* " in *" @openclaw/$id"*) touch "$S/.installed-$id" ;; esac
     done ;;
-  *" exec -T openclaw-gateway node -e "*"/healthz"*)
-    # HEALTHZ_FAILS=N: the first N probes find no listener; "always" never answers.
-    [ -n "$HEALTHZ_FAILS" ] || exit 0
-    [ "$HEALTHZ_FAILS" != always ] || exit 1
-    n=$(cat "$HEALTHZ_COUNT" 2>/dev/null || echo 0)
-    echo $((n + 1)) > "$HEALTHZ_COUNT"
-    [ "$n" -ge "$HEALTHZ_FAILS" ] && exit 0
+  *" exec -T openclaw-gateway node -e "*"/startupz"*)
+    starting || exit 0
+    n=$(cat "$STARTUP_COUNT" 2>/dev/null || echo 0)
+    echo $((n + 1)) > "$STARTUP_COUNT"
     exit 1 ;;
   *" --dry-run "*) [ -z "$DRY_RUN_REJECT" ] || { echo rejected >&2; exit 1; } ;;
   *" config patch --stdin "*) [ -z "$PATCH_NEEDS_RESTART" ] || echo "Restart the gateway to apply." ;;
-  *" secrets reload "*) [ -z "$RELOAD_ERR" ] || { echo "$RELOAD_ERR" >&2; exit 1; } ;;
+  *" secrets reload "*)
+    if starting; then
+      echo "Could not reload secrets because the Gateway did not respond: secrets.reload failed." >&2
+      exit 1
+    fi
+    [ -z "$RELOAD_ERR" ] || { echo "$RELOAD_ERR" >&2; exit 1; } ;;
   *" secrets audit "*) if [ -n "${AUDIT_REPORT:-}" ]; then cat "$AUDIT_REPORT"; else echo '{"version":1,"status":"clean","summary":{},"findings":[]}'; fi; exit "${AUDIT_EXIT:-0}" ;;
   *" plugins update "*) [ -n "$PLUGINS_STUCK" ] || touch "$PLUGINS_FIXED" ;;
 esac
@@ -292,8 +322,11 @@ def env(tmp_path):
         "NO_GATEWAY": "",
         "NO_PROJECT_GATEWAY": "",
         "NO_RUNNING_GATEWAY": "",
-        "HEALTHZ_FAILS": "",
-        "HEALTHZ_COUNT": str(tmp_path / "healthz-count"),
+        "STARTUP_PENDING": "",
+        "STARTUP_COUNT": str(tmp_path / "startupz-count"),
+        "GATEWAY_LISTING": "",
+        # An install that finds the gateway stamps it; never on the host.
+        "LIFEKIT_INSTALLED_DIR": str(tmp_path / "installed"),
         "RUN_UNADDRESSABLE": "",
         "STAMP_FAILS": "",
         "PLUGINS_FIXED": str(tmp_path / "plugins-fixed"),
@@ -996,40 +1029,85 @@ def test_platform_apply_and_secrets_audit_fail_clearly_without_a_running_gateway
 
 
 def probes_and_patches(calls):
-    """Index each healthz probe and each config patch call in the docker call log."""
-    probes = [i for i, c in enumerate(calls) if "/healthz" in c]
+    """Index each startup probe and each config patch call in the docker call log."""
+    probes = [i for i, c in enumerate(calls) if "/startupz" in c]
     patches = [i for i, c in enumerate(calls) if "config patch" in c]
     return probes, patches
 
 
-def test_platform_config_waits_for_the_gateway_listener_before_any_patch_call(env):
+def test_platform_config_waits_for_the_gateway_to_finish_starting_before_any_patch_call(
+    env,
+):
     # Deploy of PR 867 (OpenClaw 2026.11.9 -> 2026.12.2): the apply ran right
     # after the gateway restart and was refused ("The state owner has no
-    # Gateway listener"); the only /healthz wait sat after the apply.
+    # Gateway listener"); the only wait sat after the apply.
     r, calls = configure_calls(env)
     assert r.returncode == 0, r.stdout + r.stderr
     probes, patches = probes_and_patches(calls)
     assert patches and probes[0] < patches[0]
-    assert "dry run" in r.stdout.split("waiting for the gateway to accept")[1]
+    assert "dry run" in r.stdout.split("waiting for the gateway to finish starting")[1]
 
 
-def test_platform_config_applies_once_a_slow_gateway_starts_listening(env, tmp_path):
+def test_platform_config_applies_once_a_slow_gateway_finishes_starting(env):
     bin_dir = Path(env["PATH"].split(":")[0])
     stub(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
-    r, calls = configure_calls(env, {"HEALTHZ_FAILS": "3"})
+    r, calls = configure_calls(env, {"STARTUP_PENDING": "3"})
     assert r.returncode == 0, r.stdout + r.stderr
     probes, patches = probes_and_patches(calls)
     assert len(patches) == 2  # dry run + apply, both after the 4th probe answered
     assert sum(1 for p in probes if p < patches[0]) == 4
 
 
-def test_platform_config_is_not_applied_while_the_gateway_never_listens(env):
+def test_platform_config_is_not_applied_while_the_gateway_never_finishes_starting(env):
     bin_dir = Path(env["PATH"].split(":")[0])
     stub(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
-    r, calls = configure_calls(env, {"HEALTHZ_FAILS": "always"})
+    r, calls = configure_calls(env, {"STARTUP_PENDING": "always"})
     assert "platform.patch.json not applied" in r.stderr
-    assert "did not answer /healthz within 120s" in r.stderr
+    assert "did not finish starting (/startupz) within 120s" in r.stderr
     assert not any("config patch" in c for c in calls)
+
+
+@pytest.mark.parametrize(
+    "recreated_by",
+    [
+        # Run 52583214747, the deploy of 042a669 (OpenClaw 2026.12.14): a
+        # compose change made the up phase recreate the gateway, and configure
+        # called it while it was still starting. The mail gate check's
+        # `plugins list` met the gateway's startup maintenance, and the secrets
+        # reload, sent once /healthz answered, was superseded by the gateway's
+        # own startup config write 14s before it logged ready.
+        "up",
+        # The restart a platform patch asks for starts the gateway the same way,
+        # right before the same checks and reload.
+        "patch",
+    ],
+)
+def test_configure_calls_the_gateway_only_once_it_has_finished_starting(
+    env, tmp_path, recreated_by
+):
+    bin_dir = Path(env["PATH"].split(":")[0])
+    stub(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
+    # The listing the deploy box's gateway printed (OpenClaw 2026.12.14), its
+    # mail-gate row standing in for each of the repo's plugins, as in
+    # test_gateway_plugin.py.
+    listing = json.loads(PLUGINS_LISTING.read_text())
+    row = next(p for p in listing["plugins"] if p["id"] == "mail-gate")
+    listing["plugins"] += [
+        {**row, "id": i} for i in GATE_PLUGIN_IDS if i != "mail-gate"
+    ]
+    (tmp_path / "listing.json").write_text(json.dumps(listing))
+    extra = {"STARTUP_PENDING": "3", "GATEWAY_LISTING": str(tmp_path / "listing.json")}
+    if recreated_by == "patch":
+        Path(env["STARTUP_COUNT"]).write_text("3")  # started before the deploy
+        extra["PATCH_NEEDS_RESTART"] = "1"
+    r, calls = configure_calls(env, extra)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "plugin list could not be read" not in r.stderr
+    assert "official state-dir plugins" not in r.stderr
+    for plugin in GATE_PLUGIN_IDS:
+        assert f"{plugin} is enabled and loaded in the gateway" in r.stdout
+    assert any(" secrets reload " in c for c in calls)
+    assert "secrets reload" not in r.stderr
 
 
 def recreates(calls):
