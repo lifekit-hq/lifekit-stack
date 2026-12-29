@@ -213,7 +213,7 @@ project_check_bugsink() {
 }
 # The data directory and the door's spool are made by the root installer
 # (install-errors-relay.sh), which the deploy account cannot do.
-project_networks_bugsink() { lifekit_shared_network_ensure; }
+project_networks_bugsink() { lifekit_shared_network_ensure; errors_hook_network_ensure; }
 project_up_bugsink() {
   if ! env_has BUGSINK_SECRET_KEY || ! env_has BUGSINK_CREATE_SUPERUSER; then
     warn "bugsink: BUGSINK_SECRET_KEY / BUGSINK_CREATE_SUPERUSER are not both in ${PROJECT_ENV_FILE}; project ${BUGSINK_PROJECT} not brought up (docs/runbook.md \"Error tracker and its door\")"

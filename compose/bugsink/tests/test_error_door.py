@@ -370,3 +370,65 @@ def test_the_canary_is_due_once_a_day_after_its_hour(relay):
     (door.SPOOL / "canary-last").write_text("2026-12-28")
     assert not door.canary_due(later, 6)
     assert door.canary_due(later + dt.timedelta(days=1), 6)
+
+
+def grafana(status="firing", **over):
+    """Grafana 11's webhook body for one alert of the service-level rules (the fields the door reads)."""
+    alert = {
+        "status": status,
+        "labels": {
+            "alertname": "api availability fast burn",
+            "job": "finance-sentry-api",
+            "slo": "availability",
+        },
+        "annotations": {
+            "summary": "finance-sentry-api is burning its 5xx budget 14 times too fast",
+            "runbook": "docs/runbook.md Alert remedies: fix-a-defect",
+            "values": VALUE,
+        },
+        "startsAt": "2026-12-29T10:07:30.123Z",
+    }
+    return {"receiver": "errors-door", "status": status, "alerts": [{**alert, **over}]}
+
+
+def test_a_service_level_alert_makes_one_note_without_its_values(server, relay):
+    """The captain's ask: burn-rate alerts reach the crew as Inbox notes (source errors), not Telegram."""
+    status, answer = post(server, grafana(), path=f"/grafana/{door.hook_token()}")
+    assert (status, answer) == (
+        200,
+        "queued err-finance-sentry-api-slo-api-availability-fast-burn-202612291007\n",
+    )
+    [body] = relay.bodies()
+    assert body.splitlines() == [
+        "Service level alert: api availability fast burn for finance-sentry-api",
+        "project: finance-sentry-api",
+        "alert: api-availability-fast-burn",
+        "summary: finance-sentry-api is burning its 5xx budget 14 times too fast",
+        "started: 2026-12-29T10:07:30.123Z",
+        "what to do: docs/runbook.md Alert remedies: fix-a-defect",
+    ]
+    assert "sk-live" not in body
+
+
+def test_a_repeat_of_the_same_firing_is_one_request_id_and_a_later_firing_is_another(
+    server, relay
+):
+    path = f"/grafana/{door.hook_token()}"
+    first = post(server, grafana(), path=path)
+    again = post(server, grafana(), path=path)
+    later = post(server, grafana(startsAt="2026-12-29T14:00:00Z"), path=path)
+    assert first == again
+    assert later[1].endswith("-202612291400\n")
+
+
+def test_a_resolved_alert_makes_no_note(server, relay):
+    status, answer = post(
+        server, grafana("resolved"), path=f"/grafana/{door.hook_token()}"
+    )
+    assert (status, answer) == (200, "ignored\n")
+    assert relay.calls() == []
+
+
+def test_the_grafana_path_needs_the_same_token(server, relay):
+    status, _ = post(server, grafana(), path="/grafana/not-the-token")
+    assert status == 403 and relay.calls() == []

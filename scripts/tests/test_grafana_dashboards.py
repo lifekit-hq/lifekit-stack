@@ -47,7 +47,7 @@ def test_dashboard_shape(path):
 def test_box_dashboard_covers_rows():
     d = json.loads((PROV / "dashboards/lifekit/box.json").read_text())
     assert d["uid"] == "lifekit-box"
-    assert sum(p["type"] == "row" for p in d["panels"]) == 8
+    assert sum(p["type"] == "row" for p in d["panels"]) == 9
     assert any(p["type"] == "alertlist" for p in d["panels"])
     exprs = " ".join(t["expr"] for p in d["panels"] for t in p.get("targets", []))
     for metric in (

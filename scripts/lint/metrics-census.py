@@ -15,7 +15,7 @@ need"). It holds four generated tables between `<!-- census:... -->` markers:
 
 Readers come from the provisioning files and the repo, never typed by hand:
 
-  rule:<name>        a Prometheus recording rule (compose/observability/prometheus/rules.yml)
+  rule:<name>        a Prometheus recording rule (compose/observability/prometheus/rules*.yml)
   alert:<uid>        a Grafana alert rule (grafana/provisioning/alerting/*.yml, *.yml.tmpl)
   panel:<uid>#<id>   a dashboard panel (grafana/provisioning/dashboards/lifekit/*.json)
   script:<path>      a repo script that queries Prometheus (`/api/v1/query`, tests excluded):
@@ -100,7 +100,7 @@ CENSUS = REPO / "docs/metrics-census.md"
 RUNBOOK = REPO / "docs/runbook.md"
 OBS = REPO / "compose/observability"
 PROM_YML = OBS / "prometheus/prometheus.yml"
-PROM_RULES = OBS / "prometheus/rules.yml"
+PROM_RULE_FILES = sorted((OBS / "prometheus").glob("rules*.yml"))
 ALERTING = OBS / "grafana/provisioning/alerting"
 DASHBOARDS = OBS / "grafana/provisioning/dashboards/lifekit"
 SCRIPTS = REPO / "scripts"
@@ -200,11 +200,8 @@ def _yaml(path: Path) -> dict:
 
 
 def _rules() -> list[dict]:
-    return [
-        r
-        for g in _yaml(PROM_RULES).get("groups", []) or []
-        for r in g.get("rules", []) or []
-    ]
+    groups = [g for path in PROM_RULE_FILES for g in _yaml(path).get("groups") or []]
+    return [r for g in groups for r in g.get("rules") or []]
 
 
 def prometheus_rule_readers() -> list[Reader]:

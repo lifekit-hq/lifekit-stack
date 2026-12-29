@@ -70,6 +70,9 @@ Put service `labels:` in the product's own compose file:
   - `metrics.auth: token`: only Prometheus holds the credential for the metrics
     path.
   - `service`: the OTLP `service.name`.
+  - `api: "true"`: the service answers an HTTP API. Its `/metrics` should then serve
+    the request-duration histogram the service-level alerts read (`request-duration`
+    below); without it the runtime check warns.
 - A `v1` service whose code we write logs each request that carries a W3C
   `traceparent` header, health and ready probes included, with that header's
   trace id. The checker's health and ready probes carry one, so that line
@@ -107,6 +110,7 @@ The one earlier gap, devclaw-mcp, is stopped with devclaw (2026-12-17); its cont
 | scraped | A Prometheus target with this container's address and metrics path is `up`, and its last scrape returned samples. A target that is not `up`, or was last scraped before the container started, is judged on the next scrape after the health probe passes, at most one scrape interval plus timeout later. The deploy checks seconds after a recreate, when the last scrape can have hit the old or still-starting container. | yes |
 | labels | The scraped target's series export no `job` or `instance` label (checked as `exported_job` / `exported_instance` in Prometheus). One documented per-service exception exists in `LABEL_EXCEPTIONS`, removed once that service renames its label. | yes |
 | logs | At least 90% of the last 300 stdout/stderr lines are JSON, and at least one line has a trace id (`trace_id`, `traceId`, `@tr`, `trace.id`, …). The health and ready probes run first and carry a `traceparent`; "probe trace id logged" means the service logged it (see "Declaring a service"). | yes |
+| request-duration | Only for a service that declares `lifekit.contract.api: "true"`: its `/metrics` serves the `http_server_request_duration_seconds` histogram (the input of the service-level rules, `docs/runbook.md` "Service levels"). A service with an API and no histogram prints WARN; the item never fails the run. SKIP for a service that declares no API, or whose metrics need a token. | warns |
 | traces | Reported only. The trace rule is decided when the collector work settles (Q8). | SKIP |
 | edge | `internal` means no host port is published. `edge` means `traefik.enable` is set and no host port is published. | SKIP until Traefik |
 | topics | Nothing to check yet. | SKIP until Redpanda |

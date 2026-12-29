@@ -95,6 +95,15 @@ lifekit_shared_network_ensure() {
   docker network inspect "${LIFEKIT_SHARED_NETWORK}" >/dev/null 2>&1 \
     || docker network create "${LIFEKIT_SHARED_NETWORK}" >/dev/null
 }
+# The network between Grafana and error-door (compose/docker-compose.yml,
+# compose/bugsink/docker-compose.yml) for the service-level alerts' webhook. Internal
+# (no route out); only those two containers join it. Created by deploy.sh and
+# deploy-project.sh bugsink, whichever runs first.
+ERRORS_HOOK_NETWORK="errors-hook"
+errors_hook_network_ensure() {
+  docker network inspect "${ERRORS_HOOK_NETWORK}" >/dev/null 2>&1 \
+    || docker network create --internal "${ERRORS_HOOK_NETWORK}" >/dev/null
+}
 # The one network between the edge's Traefik and the gateway
 # (compose/edge/docker-compose.yml, compose/openclaw/docker-compose.yml).
 # Internal (no route out), and Traefik's address on it is pinned: in

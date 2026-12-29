@@ -22,6 +22,13 @@ facts about its endpoints live next to the code that serves them:
                                                #  Prometheus holds; met by its up target
   lifekit.contract.ingress: edge               # edge (behind Traefik) | internal (no host port)
   lifekit.contract.service: finance-sentry-api # OTLP service.name (default: compose service)
+  lifekit.contract.api: "true"                 # optional: the service answers an HTTP API, so
+                                               #  it should serve a request-duration histogram
+
+The request-duration item is a warning, never a failure: a service that declares
+`api: "true"` and serves no `http_server_request_duration_seconds` histogram on its
+/metrics prints WARN, because the service-level alerts (docs/runbook.md "Service levels")
+have nothing to read for it.
 
 Two modes, both read-only:
 
@@ -108,6 +115,9 @@ LABEL_EXCEPTIONS = {
 # instead (see docs/platform-contract.md, "Declaring a service"); there are
 # no waivers for products.
 OUT_OF_CONTRACT = {}
+# The histogram the service-level recording rules read (ASP.NET Core and OpenTelemetry's
+# HTTP server instrument, after Prometheus' unit suffix).
+DURATION_HISTOGRAM = "http_server_request_duration_seconds_bucket"
 PROM_TYPES = ("text/plain; version=0.0.4", "application/openmetrics-text")
 # Serilog compact JSON writes @tr; OpenClaw and most OTel log bridges traceId /
 # trace_id; ECS nests it as trace.id.
@@ -158,6 +168,8 @@ def static_findings(service: str, spec: dict) -> list[str]:
         out.append(f"{LABEL}.ready.via must be 'edge'")
     if label(labels, "metrics.auth") not in ("", "token"):
         out.append(f"{LABEL}.metrics.auth must be 'token'")
+    if label(labels, "api") not in ("", "true"):
+        out.append(f"{LABEL}.api must be 'true'")
     return out
 
 
@@ -200,6 +212,27 @@ def get(url: str, headers: dict | None = None) -> tuple[int, str]:
         return e.code, e.headers.get("Content-Type", "")
     except (OSError, ValueError):
         return 0, ""
+
+
+def metrics_text(url: str) -> str:
+    """The first 4 MiB of a /metrics body, or "" when it cannot be read."""
+    try:
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as r:
+            return r.read(4 << 20).decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return ""
+
+
+def duration_verdict(labels: dict, base: str, path: str) -> tuple[str, str]:
+    """WARN when a service that declares an API serves no request-duration histogram."""
+    if label(labels, "api") != "true":
+        return "SKIP", "no api declared"
+    if label(labels, "metrics.auth") == "token":
+        return "SKIP", "metrics need a token; Prometheus holds it"
+    text = metrics_text(base + path)
+    if any(line.startswith(DURATION_HISTOGRAM) for line in text.splitlines()):
+        return "PASS", f"serves {DURATION_HISTOGRAM}"
+    return "WARN", f"api declared but {DURATION_HISTOGRAM} is not served on {path}"
 
 
 def inspect_listed(ids: list[str]) -> list[dict]:
@@ -436,6 +469,9 @@ def check(c: dict, targets: list[dict]) -> dict[str, tuple[str, str]]:
         r["edge"] = ("FAIL", "no ingress label")
 
     r["topics"] = ("SKIP", SKIP_REASON["topics"])
+    r["request-duration"] = (
+        duration_verdict(labels, base, mpath) if mpath else ("SKIP", "no metrics label")
+    )
 
     for item, (verdict, detail) in r.items():
         if item not in ENFORCED and verdict == "FAIL":

@@ -10551,6 +10551,42 @@ Infinitary; exit 78 (`unknown sender`) means the installed kit-relay is older th
 --https=18898 off` unpublishes the ingest paths. Nothing else depends on the project; a
 service whose DSN points at it keeps running, since the SDKs drop events they cannot send.
 
+## Service levels
+
+Plan LIHG-88, part S6: every API job keeps 99.5% of its requests without a 5xx and 95% within
+0.5 s, each over 30 days. People notice nothing in the apps; the crew gains an Inbox note when
+an API starts burning its error budget too fast.
+
+- **Input.** ASP.NET Core's `http_server_request_duration_seconds` histogram. `finance-sentry-api`
+  and `basket` keep its `_bucket` and `_count` series at scrape (`prometheus.yml`, census rows in
+  `docs/metrics-census.md`): 432 series today (384 and 48, counted on the targets' `/metrics`),
+  under the 1,000 that would make the method label go first. A later API job names the same two
+  series in its `metric_relabel_configs` and gets a census row; the platform contract's
+  `request-duration` item warns while a service with an API serves none.
+- **Recording rules** (`prometheus/rules-service-levels.yml`, unit tests in
+  `prometheus/tests/`): per job, `lifekit:api_requests:rate<w>` (requests per second),
+  `lifekit:api_5xx_ratio:rate<w>` and `lifekit:api_within_500ms_ratio:rate<w>` for `<w>` of `5m`,
+  `30m`, `1h`, `6h` and `30d`. Health routes and `/metrics` are not counted. The 30-day requests
+  per second divides by 30 days, so it understates until the series is that old; the ratios do not.
+- **Alerts** (Grafana group `service-levels`): the availability budget is 0.5% of requests and
+  the latency budget 5%. The fast pair fires when both the 1h and the 5m window burn 14.4 times
+  the budget (7.2% 5xx; 72% over 0.5 s), the slow pair when both the 6h and the 30m window burn
+  6 times it (3%; 30%), and only with at least 20 requests in the long window. Each is labelled
+  `inbox: errors`: `policies.yml.tmpl` routes it to the `errors-door` contact point, which posts
+  to error-door's `/grafana/<token>` path over `errors-hook` (an internal network of Grafana and
+  error-door alone; `deploy.sh` and `deploy-project.sh bugsink` create it), and the door makes one Inbox note
+  `err-<job>-slo-<alert>-<minute it began firing>` (source `errors`). Nothing reaches Telegram; a
+  repeat of one firing is a replay. The Alert remedies rows send the note to the `fix-a-defect`
+  skill.
+- **The token.** `scripts/deploy.sh` reads the door's hook token from its spool and renders it
+  into `contact-points.yml` (gitignored). While the bugsink project is not up the token is
+  `pending`, the door answers 403 and `grafana-notification-delivery-failing` reports it: run
+  `scripts/deploy.sh` once the project is up.
+- **Box dashboard.** The row "API service levels" shows requests per second, the 5xx share and
+  p95 per job.
+- **Rollback.** Revert the change and redeploy: the rules, alerts and contact point go, the
+  scrape keeps only what it kept before.
+
 ## Ledger persona from finance-sentry
 
 finance-sentry's `agent/ledger/` is the source of truth for the finance agent's
@@ -11658,6 +11694,10 @@ the rule, labels, what was done and the verification result:
 | `prometheus-notifications-dropped` (critical) | Logs | | R1 |
 | `weekly-release-not-merged` (warning) | `gh-axi run view <run id from the alert's run_url> -R <repo> --log-failed`. A flaky run: `gh-axi workflow run weekly-release.yml --ref main -R <repo>`. A real failure: fix the release PR's failing check | | Unmerged after 2 re-runs or 7 days |
 | `agent-mail-sent` (critical, Loki) | `docker logs --since 1h openclaw-google-workspace-mcp-1 \| grep send_gmail_message`; match each send to an explicit request and to a `mail-gate: allowed a send` line in `docker logs --since 1h openclaw-openclaw-gateway-1` ("Mail gate") | | Any send with no matching request, or with no gate line (it went around the gate): R4 (security) |
+| `api-availability-fast-burn` (warning, Inbox) | Inbox note `err-<job>-slo-...`, not Telegram. Run the `fix-a-defect` skill: the `job` label names the API; read its 5xx answers (`docker logs --since 1h <container> \| grep -i error`), group them by `http_route` in Prometheus (`sum by (http_route) (rate(http_server_request_duration_seconds_count{job="<job>", http_response_status_code=~"5.."}[1h]))`), reproduce, fix the class. The fix ships as a pull request, never a live change on the box | Restarting the API only when it is also down (R3) | Fired 2 or more times in 7 days: R2; 5xx still above the line 1 h after the fix merged: R1 |
+| `api-availability-slow-burn` (warning, Inbox) | As `api-availability-fast-burn` | As `api-availability-fast-burn` | As `api-availability-fast-burn` |
+| `api-latency-fast-burn` (warning, Inbox) | As `api-availability-fast-burn`, with the slow route from `sum by (http_route) (rate(http_server_request_duration_seconds_bucket{job="<job>", le="0.5"}[1h])) / sum by (http_route) (rate(http_server_request_duration_seconds_count{job="<job>"}[1h]))`, lowest first | As `api-availability-fast-burn` | As `api-availability-fast-burn` |
+| `api-latency-slow-burn` (warning, Inbox) | As `api-latency-fast-burn` | As `api-availability-fast-burn` | As `api-availability-fast-burn` |
 | `external-heartbeat-watchdog` | None: it fires by design (`heartbeat.yml.tmpl`) and carries no signal | | Never |
 
 A remedy that is not in the table is not unattended: report up with the diagnosis.

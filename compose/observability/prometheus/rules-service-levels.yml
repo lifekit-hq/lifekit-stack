@@ -1,0 +1,63 @@
+# Service levels of every API job (plan LIHG-88, S6): the share of requests answered
+# without a 5xx (objective 99.5%) and the share answered within 0.5 s (objective 95%),
+# each over 30 days. Hand-written; rules.yml next to it is generated.
+#
+# Input: ASP.NET Core's http_server_request_duration_seconds histogram, whose bucket
+# and count series each API job keeps at scrape (prometheus.yml, docs/metrics-census.md).
+# A service is a job, so a later API job is covered by naming its histogram in its
+# metric_relabel_configs and nothing here. The probes (health routes and /metrics) are
+# left out: they are the monitor's own traffic and would hide a service nobody uses
+# behind a 100% good record. The `le="0.5"` bucket is ASP.NET's own boundary.
+#
+# Each ratio is one rate over the other, so the window cancels: a 30d ratio is true
+# from the first scrape. The 30d requests-per-second rate divides by 30 days and
+# understates until the series is that old.
+#
+# The 5xx numerator is `or`ed with zero (the same sum times 0) so a job that has never
+# answered a 5xx reads 0, not absent.
+#
+# The ratios are NaN with no requests in the window; the Grafana burn-rate alerts
+# (grafana/provisioning/alerting/rules.yml, group service-levels) also require 20
+# requests in their long window, and NaN never passes a comparison.
+groups:
+  - name: service-levels
+    interval: 1m
+    rules:
+      # yamllint disable rule:line-length
+      - record: lifekit:api_requests:rate5m
+        expr: sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[5m]))
+      - record: lifekit:api_5xx_ratio:rate5m
+        expr: (sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics", http_response_status_code=~"5.."}[5m])) or sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[5m])) * 0) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[5m]))
+      - record: lifekit:api_within_500ms_ratio:rate5m
+        expr: sum by (job) (rate(http_server_request_duration_seconds_bucket{http_route!~".*[Hh]ealth.*|/?metrics", le="0.5"}[5m])) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[5m]))
+      - record: lifekit:api_requests:rate30m
+        expr: sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[30m]))
+      - record: lifekit:api_5xx_ratio:rate30m
+        expr: (sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics", http_response_status_code=~"5.."}[30m])) or sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[30m])) * 0) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[30m]))
+      - record: lifekit:api_within_500ms_ratio:rate30m
+        expr: sum by (job) (rate(http_server_request_duration_seconds_bucket{http_route!~".*[Hh]ealth.*|/?metrics", le="0.5"}[30m])) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[30m]))
+      - record: lifekit:api_requests:rate1h
+        expr: sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[1h]))
+      - record: lifekit:api_5xx_ratio:rate1h
+        expr: (sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics", http_response_status_code=~"5.."}[1h])) or sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[1h])) * 0) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[1h]))
+      - record: lifekit:api_within_500ms_ratio:rate1h
+        expr: sum by (job) (rate(http_server_request_duration_seconds_bucket{http_route!~".*[Hh]ealth.*|/?metrics", le="0.5"}[1h])) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[1h]))
+      - record: lifekit:api_requests:rate6h
+        expr: sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[6h]))
+      - record: lifekit:api_5xx_ratio:rate6h
+        expr: (sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics", http_response_status_code=~"5.."}[6h])) or sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[6h])) * 0) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[6h]))
+      - record: lifekit:api_within_500ms_ratio:rate6h
+        expr: sum by (job) (rate(http_server_request_duration_seconds_bucket{http_route!~".*[Hh]ealth.*|/?metrics", le="0.5"}[6h])) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[6h]))
+      # yamllint enable rule:line-length
+  # A 30-day range is read once every 5 minutes: the ratio moves too slowly for more.
+  - name: service-levels-30d
+    interval: 5m
+    rules:
+      # yamllint disable rule:line-length
+      - record: lifekit:api_requests:rate30d
+        expr: sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[30d]))
+      - record: lifekit:api_5xx_ratio:rate30d
+        expr: (sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics", http_response_status_code=~"5.."}[30d])) or sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[30d])) * 0) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[30d]))
+      - record: lifekit:api_within_500ms_ratio:rate30d
+        expr: sum by (job) (rate(http_server_request_duration_seconds_bucket{http_route!~".*[Hh]ealth.*|/?metrics", le="0.5"}[30d])) / sum by (job) (rate(http_server_request_duration_seconds_count{http_route!~".*[Hh]ealth.*|/?metrics"}[30d]))
+      # yamllint enable rule:line-length

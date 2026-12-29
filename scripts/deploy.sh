@@ -192,8 +192,18 @@ if [[ -z "${CHAT_ID}" ]]; then
   echo "Grafana's alerts would go nowhere. Set one and re-run." >&2
   exit 1
 fi
-sed "s/__TELEGRAM_CHAT_ID__/${CHAT_ID}/" \
+# The errors-door contact point posts service-level alerts to error-door's /grafana/<token>
+# path (docs/runbook.md "Service levels"). The token is the door's own, made at its first
+# start. Until the bugsink project is up there is none: "pending" makes the door answer 403,
+# which grafana-notification-delivery-failing reports, and the next deploy picks the token up.
+ERRORS_DOOR_TOKEN="$(docker exec "${ERRORS_DOOR_CONTAINER:-bugsink-error-door-1}" cat /spool/hook-token 2>/dev/null | tr -d '[:space:]')" || true
+if [[ ! "${ERRORS_DOOR_TOKEN}" =~ ^[A-Za-z0-9_-]+$ ]]; then
+  ERRORS_DOOR_TOKEN=pending
+  echo "errors-door: no hook token yet (the bugsink project is not up); service-level alerts reach no Inbox until the next deploy" >&2
+fi
+sed -e "s/__TELEGRAM_CHAT_ID__/${CHAT_ID}/" -e "s/__ERRORS_DOOR_TOKEN__/${ERRORS_DOOR_TOKEN}/" \
   "${ALERT_DIR}/contact-points.yml.tmpl" > "${ALERT_DIR}/contact-points.yml"
+unset ERRORS_DOOR_TOKEN
 
 # Optional external dead-man heartbeat (docs/runbook.md "External heartbeat").
 # Unset = disabled: deploy continues and the watchdog rule is deleted.
@@ -239,6 +249,7 @@ deploy_private_docker_config
 # external, so it must exist before either `up`.
 docker network inspect identity-oidc >/dev/null 2>&1 \
   || docker network create identity-oidc >/dev/null
+errors_hook_network_ensure
 
 say "docker compose up -d --build"
 # The platform project defines no OpenClaw service (they are compose project

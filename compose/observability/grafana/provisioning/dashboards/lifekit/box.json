@@ -1142,13 +1142,128 @@
       ]
     },
     {
+      "id": 46,
+      "title": "API service levels",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 47,
+      "title": "Requests per second",
+      "description": "Answers per second of each API job, health routes and /metrics left out (5-minute rate). Runbook: \"Service levels\".",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "lifekit:api_requests:rate5m",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "title": "5xx share",
+      "description": "Share of each API job's requests answered with a 5xx over 5 minutes; the objective is under 0.5% over 30 days. Runbook: \"Service levels\".",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 8,
+        "y": 51,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "lifekit:api_5xx_ratio:rate5m",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "title": "p95 response time",
+      "description": "95th percentile of each API job's response time over 5 minutes; the objective is 95% within 0.5 s. Runbook: \"Service levels\".",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 16,
+        "y": 51,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (job, le) (rate(http_server_request_duration_seconds_bucket{http_route!~\".*[Hh]ealth.*|/?metrics\"}[5m])))",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
       "id": 12,
       "type": "row",
       "title": "Shared Claude account",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 58,
         "w": 24,
         "h": 1
       },
@@ -1160,7 +1275,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 51,
+        "y": 59,
         "w": 20,
         "h": 7
       },
@@ -1194,7 +1309,7 @@
       "type": "stat",
       "gridPos": {
         "x": 20,
-        "y": 51,
+        "y": 59,
         "w": 4,
         "h": 7
       },
@@ -1239,7 +1354,7 @@
       "type": "stat",
       "gridPos": {
         "x": 0,
-        "y": 58,
+        "y": 66,
         "w": 24,
         "h": 7
       },
@@ -1414,7 +1529,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 65,
+        "y": 73,
         "w": 24,
         "h": 1
       },
@@ -1426,7 +1541,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 18,
-        "y": 66,
+        "y": 74,
         "w": 6,
         "h": 7
       },
@@ -1459,7 +1574,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 73,
+        "y": 81,
         "w": 24,
         "h": 1
       },
@@ -1471,7 +1586,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 74,
+        "y": 82,
         "w": 12,
         "h": 6
       },
@@ -1504,7 +1619,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 74,
+        "y": 82,
         "w": 12,
         "h": 6
       },
@@ -1538,7 +1653,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 80,
+        "y": 88,
         "w": 24,
         "h": 1
       },
@@ -1551,7 +1666,7 @@
       "type": "table",
       "gridPos": {
         "x": 0,
-        "y": 81,
+        "y": 89,
         "w": 24,
         "h": 9
       },
@@ -1670,7 +1785,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 90,
+        "y": 98,
         "w": 24,
         "h": 1
       },
@@ -1682,7 +1797,7 @@
       "type": "alertlist",
       "gridPos": {
         "x": 0,
-        "y": 91,
+        "y": 99,
         "w": 24,
         "h": 9
       },

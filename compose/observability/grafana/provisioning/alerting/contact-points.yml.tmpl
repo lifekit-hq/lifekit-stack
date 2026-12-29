@@ -1,5 +1,6 @@
 # TEMPLATE — scripts/deploy.sh renders this to contact-points.yml (gitignored)
-# with the box's chat id substituted for __TELEGRAM_CHAT_ID__. Grafana only
+# with the box's chat id substituted for __TELEGRAM_CHAT_ID__ and error-door's hook
+# token for __ERRORS_DOOR_TOKEN__. Grafana only
 # parses *.yml in this directory, so the .tmpl sits here harmlessly.
 #
 # Alert delivery goes to Telegram DIRECTLY from Grafana — not through
@@ -15,6 +16,19 @@ deleteContactPoints:
     uid: ops-door  # retired with the job queue's producers, issue 1086
 
 contactPoints:
+  # Service-level alerts (label inbox=errors, policies.yml.tmpl) become Inbox notes for the
+  # crew to triage through error-door (compose/bugsink/door), not Telegram messages.
+  # deploy.sh substitutes the door's hook token, which is kept out of git like the chat id.
+  - orgId: 1
+    name: errors-door
+    receivers:
+      - uid: errors-door
+        type: webhook
+        settings:
+          url: "http://error-door:8100/grafana/__ERRORS_DOOR_TOKEN__"
+          httpMethod: POST
+        disableResolveMessage: true
+
   - orgId: 1
     name: telegram-lifekit
     receivers:

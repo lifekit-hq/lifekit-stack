@@ -1,0 +1,33 @@
+# yamllint disable rule:line-length
+# promtool unit test for the 30-day recording rules of ../rules-service-levels.yml, in a
+# file of its own because its evaluation interval is an hour (a minute would evaluate a
+# 30-day range 43,200 times). rules-service-levels.test.yml holds the other windows.
+evaluation_interval: 1h
+rule_files:
+  - ../rules-service-levels.yml
+
+tests:
+  # Thirty days of one sample an hour: 20 requests an hour, 1 of them a 5xx and 4 over 0.5 s.
+  # The ratios are exact; the rate is not asserted, because it divides by the whole 30
+  # days even where the series is younger (rules-service-levels.yml says so).
+  - interval: 1h
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="api-a", http_route="/api/orders", http_response_status_code="200"}'
+        values: "0+19x721"
+      - series: 'http_server_request_duration_seconds_count{job="api-a", http_route="/api/orders", http_response_status_code="500"}'
+        values: "0+1x721"
+      - series: 'http_server_request_duration_seconds_bucket{job="api-a", http_route="/api/orders", http_response_status_code="200", le="0.5"}'
+        values: "0+15x721"
+      - series: 'http_server_request_duration_seconds_bucket{job="api-a", http_route="/api/orders", http_response_status_code="500", le="0.5"}'
+        values: "0+1x721"
+    promql_expr_test:
+      - expr: lifekit:api_5xx_ratio:rate30d
+        eval_time: 30d
+        exp_samples:
+          - labels: 'lifekit:api_5xx_ratio:rate30d{job="api-a"}'
+            value: 0.05
+      - expr: lifekit:api_within_500ms_ratio:rate30d
+        eval_time: 30d
+        exp_samples:
+          - labels: 'lifekit:api_within_500ms_ratio:rate30d{job="api-a"}'
+            value: 0.8
