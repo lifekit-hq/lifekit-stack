@@ -4,46 +4,9 @@
 # to it. On each: /oauth2/* goes straight to oauth2-proxy (the sign-in
 # callback and sign-out), everything else passes the `sso` check first.
 #
-# The dashboard router also adds `X-Lifekit-Edge-Proof` (the dashboard's relay
-# gate).
-#
-# The dashboard has one machine door, `dashboard-machine`: a GET with a bearer
-# on the three fleet read paths skips the sign-in check and goes to the
-# dashboard, which validates the fleet-agent token itself (issuer, audience,
-# expiry, signature, scope `fleet:read`). The edge checks nothing about the
-# token. It strips the edge proof and the signed-in email, so a machine call
-# can never carry either. Every other request, a bearer on any other path
-# included, stays on the `dashboard` router and the sign-in check. Removing
-# this router is the switch-off (docs/runbook.md "Fleet agent on the dashboard
-# and basket").
-#
 # This file is a Go template (Traefik's file provider): `env` reads the
 # container environment once at start.
----
 http:
-  routers:
-    dashboard-oauth2:
-      entryPoints: [dashboard]
-      rule: PathPrefix(`/oauth2/`)
-      priority: 100
-      service: oauth2-proxy
-    dashboard:
-      entryPoints: [dashboard]
-      rule: PathPrefix(`/`)
-      priority: 1
-      middlewares: [sso, dashboard-edge-proof]
-      service: dashboard
-
-    dashboard-machine:
-      entryPoints: [dashboard]
-      rule: >-
-        Method(`GET`) && HeaderRegexp(`Authorization`, `^Bearer .+`)
-        && (Path(`/api/fleet`) || Path(`/api/fleet/metrics`)
-        || Path(`/api/fleet/quota`))
-      priority: 50
-      middlewares: [dashboard-machine-headers]
-      service: dashboard
-
   middlewares:
     sso:
       forwardAuth:
@@ -56,30 +19,9 @@ http:
           - X-Auth-Request-Email
         # oauth2-proxy answers with a redirect or a short error page.
         maxResponseBodySize: 1048576
-    # The dashboard's relay endpoint has no login of its own, and any container
-    # on lifekit-shared can reach the dashboard directly. This adds a secret
-    # only the edge knows (the dashboard checks it against its RELAY_EDGE_PROOF),
-    # overwriting any copy the client sent, so a request that skipped Traefik
-    # cannot carry it.
-    dashboard-edge-proof:
-      headers:
-        customRequestHeaders:
-          X-Lifekit-Edge-Proof: '{{ env "RELAY_EDGE_PROOF" }}'
-
-    # A machine call carries neither the proof nor an email: an empty value
-    # removes the header, including any copy the client sent.
-    dashboard-machine-headers:
-      headers:
-        customRequestHeaders:
-          X-Lifekit-Edge-Proof: ''
-          X-Auth-Request-Email: ''
 
   services:
     oauth2-proxy:
       loadBalancer:
         servers:
           - url: http://oauth2-proxy:4180
-    dashboard:
-      loadBalancer:
-        servers:
-          - url: http://lifekit-dashboard:8080

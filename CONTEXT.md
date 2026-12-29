@@ -4,7 +4,7 @@ A reference deployment of a personal-AI stack: bash bootstrap plus Docker Compos
 ## Language
 
 **Box**:
-The single VPS the whole stack runs on, treated as one shared platform for every product on it (this repo's, finance-sentry, the dashboard). Alerting, the platform contract and the memory budgets are all "box-level".
+The single VPS the whole stack runs on, treated as one shared platform for every product on it (this repo's and finance-sentry's). Alerting, the platform contract and the memory budgets are all "box-level".
 
 **Compose project**:
 One Docker Compose deployment unit with its own file and name: `compose` (the platform), `openclaw`, `identity`, `edge`, `reminder-bot`. Each deploys and recreates apart from the others.
@@ -74,7 +74,7 @@ A one-pipe forced-command bridge by which an agent passes the owner's words to f
 The host timer that keeps the Infinitary app running on the box (`lifekit-app-watchdog`, `scripts/app-watchdog`): it starts the app's own user unit when it is down, turns its boot link back on, and restarts it once when its local door stays silent. The app starts only through that unit, never by hand.
 
 **Sign-in gate**:
-The tailnet gate (`edge` project: traefik forward-auth plus oauth2-proxy) in front of the dashboard and the OpenClaw dashboard, with Logto as the identity provider.
+The tailnet gate (`edge` project: traefik forward-auth plus oauth2-proxy) in front of the OpenClaw dashboard, with Logto as the identity provider.
 
 **Alert rule**:
 A provisioned Grafana rule in `compose/observability/grafana/provisioning/alerting/`. Rules are files, reloaded by `deploy.sh`; `severity: critical` ones page Telegram directly.

@@ -4,8 +4,6 @@
 #   (openclaw-gateway, openclaw-cli and google-workspace-mcp run in their OWN
 #    compose project `openclaw` now — compose/openclaw/docker-compose.yml;
 #    lifekit-vps initiative 1.2 step 4.)
-#   (lifekit-dashboard runs in its OWN compose project now — deployed from
-#    lifekit-hq/lifekit-dashboard's deploy/; ecosystem decoupling slice 2.)
 #   loki / prometheus / grafana — the box's observability stack (moved here
 #    from finance-sentry 2026-09-06): scrapes finance-sentry and the
 #    gateway's diagnostics exporter, holds the dead-man alert rules, pings
@@ -74,12 +72,6 @@ services:
   # `-p openclaw` (lifekit-vps initiative 1.2 step 4). scripts/deploy.sh brings
   # that project up after this one; Prometheus still scrapes the gateway over
   # the external lifekit-shared network.
-
-  # lifekit-dashboard was removed here on 2026-08-16: the dashboard deploys
-  # from its own repo now (lifekit-hq/lifekit-dashboard deploy/ — ecosystem
-  # decoupling slice 2). It runs as its own `dashboard` compose project with
-  # its own ghcr image, env file (/srv/dashboard/.env) and workflow_dispatch
-  # deploy; the 5-minute redeploy timer this repo used to install is retired.
 
   # devclaw-mcp and devclaw-sandbox were removed here on 2026-08-15: devclaw is
   # deployed from its own repo now (devclaw spec 005) as its own compose

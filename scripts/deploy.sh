@@ -145,12 +145,6 @@ while IFS='=' read -r _k _v; do
 done <<<"${GRAFANA_OIDC_DECISION}"
 echo "grafana oidc: enabled=${GRAFANA_OIDC_ENABLED:-false} only=${GRAFANA_OIDC_ONLY:-false}"
 
-# ─── lifekit-dashboard: deployed from its own repo now (decoupling slice 2) ──
-#
-# The dashboard deploys from lifekit-hq/lifekit-dashboard's own deploy/
-# (ghcr image + `dashboard` compose project + workflow_dispatch). This stack
-# no longer clones or builds it, and the 5-minute redeploy timer is retired.
-
 # Runtime-state dir — split from /srv/memory per proposal
 # 2026-05-27-runtime-knowledge-split. Idempotent guard so an in-place upgrade
 # (without a fresh bootstrap-vps.sh run) still ends up with the dirs the compose

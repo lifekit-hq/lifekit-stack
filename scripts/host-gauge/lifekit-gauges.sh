@@ -641,7 +641,7 @@ selected() {
 # three lifekit-hq repos that ship weekly-release.yml). If any read fails the
 # section fails without touching weekly_release.prom.
 section_release() {
-  local repos="${RELEASE_REPOS:-lifekit-hq/finance-sentry lifekit-hq/lifekit-stack lifekit-hq/lifekit-dashboard}"
+  local repos="${RELEASE_REPOS:-lifekit-hq/finance-sentry lifekit-hq/lifekit-stack}"
   local workflow=weekly-release.yml pending_label="autorelease: pending"
   local slug_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
   local url_re='^https://[^"\\[:space:]]+$'

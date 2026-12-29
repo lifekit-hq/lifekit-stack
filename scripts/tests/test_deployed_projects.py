@@ -41,7 +41,7 @@ MISSED_BEFORE = {
 def test_the_list_holds_every_project_the_stopped_alert_missed_and_not_xui():
     names = set(deployed_projects.project_names())
     assert MISSED_BEFORE <= names
-    assert {"compose", "openclaw", "dashboard"} <= names
+    assert {"compose", "openclaw"} <= names
     assert "xui" not in names
 
 
