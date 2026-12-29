@@ -200,12 +200,8 @@ def _yaml(path: Path) -> dict:
 
 
 def _rules() -> list[dict]:
-    return [
-        r
-        for path in PROM_RULE_FILES
-        for g in _yaml(path).get("groups", []) or []
-        for r in g.get("rules", []) or []
-    ]
+    groups = [g for path in PROM_RULE_FILES for g in _yaml(path).get("groups") or []]
+    return [r for g in groups for r in g.get("rules") or []]
 
 
 def prometheus_rule_readers() -> list[Reader]:
