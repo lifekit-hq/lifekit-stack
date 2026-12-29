@@ -57,9 +57,8 @@ STATE_PLUGIN_IDS = [
 # $RUN_UNADDRESSABLE is set (the box after the 2026-10-07 failure), and
 # lifekit-openclaw:prev starts on $PREV_IMAGE when that is set. With
 # $NO_PROJECT_GATEWAY only the platform project's legacy gateway exists.
-# With $GATEWAY_LISTING set, the gateway's label lookup (lib/openclaw-gateway.sh)
-# finds `gw1`, and a `docker exec` into it for `plugins list --json` (the
-# plugin checks) prints that file; unset, the lookup finds none.
+# With $GATEWAY_LISTING set, the gateway lookup (lib/openclaw-gateway.sh) finds
+# `gw1`, whose `plugins list --json` prints that file; unset, it finds none.
 #
 # Startup is modelled the way OpenClaw 2026.12.14 behaved on the deploy of
 # 042a669 (run 52583214747): with $STARTUP_PENDING=N the gateway is still

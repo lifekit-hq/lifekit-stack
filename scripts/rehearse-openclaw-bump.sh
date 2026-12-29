@@ -65,6 +65,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${REPO}/scripts/lib/deploy-lock.sh"
 # shellcheck source=scripts/lib/env-files.sh
 source "${REPO}/scripts/lib/env-files.sh"
+# shellcheck source=scripts/lib/openclaw-gateway.sh
+source "${REPO}/scripts/lib/openclaw-gateway.sh"
 ENV_FILE="${ENV_FILE:-$(env_file_of openclaw)}"
 
 # Not copied: browser/tools/logs are rebuildable, workspace is mounted
@@ -352,7 +354,7 @@ probe_mail_gate() {
   install -m 0644 "${REPO}/compose/openclaw-gateway/plugins/mail-gate/"* "${DEST}/config/extensions/mail-gate/"
   MAIL_PROBE_NAME="rehearsal-mail-probe-$$"
   timeout "${MAIL_PROBE_TIMEOUT}" docker run --rm --name "${MAIL_PROBE_NAME}" --network none --memory 3g \
-    --env-file "${DEST}/env.rehearsal" \
+    --env-file "${DEST}/env.rehearsal" -e "OPENCLAW_STARTUPZ_PROBE=${OPENCLAW_STARTUPZ_PROBE}" \
     -v "${DEST}/config:/home/node/.openclaw" \
     -v "${DEST}/workspace:/home/node/.openclaw/workspace" \
     -v "${DEST}/secret-key:/home/node/.config/openclaw" \

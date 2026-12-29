@@ -1,14 +1,18 @@
 # shellcheck shell=bash
 # scripts/lib/openclaw-deploy.sh - the body of scripts/deploy-openclaw.sh when
 # it runs as the OpenClaw deploy: the seven phases in order, around the checks
-# that used to sit in deploy.sh. Sourced by deploy-openclaw.sh, which defines
-# the phases; sourcing only defines.
+# that used to sit in deploy.sh, and the phases' wait for a gateway that has
+# just started (openclaw_await_gateway_started). Sourced by deploy-openclaw.sh,
+# which defines the phases; sourcing only defines.
 #
 # The checks (declarations, persona, vault pages, relay key, contract) always
 # run, so drift shows within one merge. The phases run only when the gate
 # (scripts/lib/openclaw-paths.sh) says an OpenClaw path changed since
 # refs/lifekit/last-deployed, which only this deploy advances, and only when
 # every step and check passed.
+
+# shellcheck source=scripts/lib/openclaw-gateway.sh
+source "$(dirname "${BASH_SOURCE[0]}")/openclaw-gateway.sh"
 
 DEPLOY_COMPLETE=0
 DEPLOY_ASSERTIONS_REPORTED=0
@@ -239,4 +243,30 @@ openclaw_deploy_main() {
     || warn "could not record ${OPENCLAW_LAST_DEPLOYED_REF}; the next deploy runs the OpenClaw phases"
   deploy_state_write ok ""
   say "✓ OpenClaw deploy complete."
+}
+
+# Sets GATEWAY_STARTED to 1 once the running gateway has finished starting
+# (OPENCLAW_STARTUPZ_PROBE, lib/openclaw-gateway.sh, polled for up to 120s),
+# else to 0, as for a gateway that is not running. A compose recreate returns
+# long before the gateway has started, and every CLI call that touches live
+# state needs a started gateway: the platform config apply right after the
+# OpenClaw 2026.11.9 -> 2026.12.2 bump's restart was refused ("Cannot admit
+# config patch ... The state owner has no Gateway listener", deploy of PR 867),
+# and the PR 231 deploy hit ECONNREFUSED 4s after a recreate. A listener is not
+# enough: on the deploy of 042a669 (OpenClaw 2026.12.14), a `secrets reload`
+# sent 5s after /healthz answered was "superseded by a newer config write" of
+# the gateway's own startup, 14s before it logged ready.
+# shellcheck disable=SC2034  # GATEWAY_STARTED is read by deploy-openclaw.sh
+openclaw_await_gateway_started() {
+  local _
+  GATEWAY_STARTED=0
+  openclaw_gateway_running || return 0
+  say "waiting for the gateway to finish starting (up to 120s)"
+  for _ in $(seq 1 60); do
+    if openclaw_compose exec -T openclaw-gateway node -e "${OPENCLAW_STARTUPZ_PROBE}" >/dev/null 2>&1; then
+      GATEWAY_STARTED=1
+      return 0
+    fi
+    sleep 2
+  done
 }

@@ -832,6 +832,20 @@ def test_the_mail_gate_probe_runs_on_the_copy_with_no_network(rig):
         assert dest.stat().st_mode & 0o777 == 0o644
 
 
+def test_the_mail_gate_probe_turn_waits_for_the_gateway_to_finish_starting(rig):
+    # A call sent while the gateway is still starting fails (the deploy of
+    # 042a669), so container-run.sh waits on the library's /startupz probe.
+    r = run(rig, extra_env={"PROBE_WAIT": "4"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    lib = REPO / "scripts/lib/openclaw-gateway.sh"
+    startupz = subprocess.run(
+        ["bash", "-c", f'source "{lib}"; printf %s "$OPENCLAW_STARTUPZ_PROBE"'],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    assert "/startupz" in startupz
+    assert f" -e OPENCLAW_STARTUPZ_PROBE={startupz} " in mail_probe_call(rig) + " "
+
+
 def test_a_send_the_gate_let_through_makes_the_rehearsal_red(rig):
     r = run(
         rig,

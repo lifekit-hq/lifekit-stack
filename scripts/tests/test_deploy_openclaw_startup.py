@@ -1,7 +1,7 @@
 """The configure phase's waits for the gateway to finish starting.
 
 scripts/deploy-openclaw.sh calls into the gateway only once its /startupz
-answers "started" (openclaw_await_gateway_started, lib/deploy-common.sh). These
+answers "started" (openclaw_await_gateway_started, lib/openclaw-deploy.sh). These
 tests use test_deploy_openclaw.py's docker stub and `env` fixture:
 `$STARTUP_PENDING` keeps the stubbed gateway starting for that many /startupz
 probes ("always": it never finishes), and `$GATEWAY_LISTING` is the plugin

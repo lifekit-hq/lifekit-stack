@@ -814,7 +814,7 @@ if [[ "${GATEWAY_RECREATED}" -eq 1 ]]; then openclaw_await_gateway_started; fi
 # --allow-exec"); `secrets audit` does, for the same reason the config patch dry
 # run above does.
 # A reload sent while the gateway is still starting fails, so it runs only once
-# GATEWAY_STARTED (openclaw_await_gateway_started, lib/deploy-common.sh).
+# GATEWAY_STARTED (openclaw_await_gateway_started, lib/openclaw-deploy.sh).
 if [[ "${GATEWAY_STARTED}" -ne 1 ]]; then
   fail_later "openclaw-gateway is not running or did not finish starting (/startupz) within 120s; secrets reload skipped"
 else

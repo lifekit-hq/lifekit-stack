@@ -179,39 +179,6 @@ vault_pages_sync() {
 openclaw_gateway_running() {
   [[ -n "$(openclaw_compose ps -q --status running openclaw-gateway 2>/dev/null)" ]]
 }
-# Sets GATEWAY_STARTED to 1 once the running gateway's /startupz answers status
-# "started" (polled from inside the container for up to 120s), else to 0, as for
-# a gateway that is not running. A compose recreate returns long before the
-# gateway has started, and every CLI call that touches live state needs a
-# started gateway: the platform config apply right after the OpenClaw 2026.11.9
-# -> 2026.12.2 bump's restart was refused ("Cannot admit config patch ... The
-# state owner has no Gateway listener", deploy of PR 867), and the PR 231
-# deploy hit ECONNREFUSED 4s after a recreate.
-# A listener is not enough: /healthz answers as soon as it binds, while startup
-# still runs (OpenClaw's docs/gateway/health.md, "HTTP checks"). On the deploy
-# of 042a669 (OpenClaw 2026.12.14), a `secrets reload` sent 5s after /healthz
-# answered was "superseded by a newer config write" of the gateway's own
-# startup, 14s before it logged ready. /startupz waits for the startup
-# sidecars and agent database inspection, not for channel health, so a channel
-# outage does not hold the deploy. The status is read from the JSON, since the
-# Control UI answers paths it does not know with a 200.
-# shellcheck disable=SC2034  # GATEWAY_STARTED is read by deploy-openclaw.sh
-openclaw_await_gateway_started() {
-  local _
-  GATEWAY_STARTED=0
-  openclaw_gateway_running || return 0
-  say "waiting for the gateway to finish starting (up to 120s)"
-  for _ in $(seq 1 60); do
-    if openclaw_compose \
-        exec -T openclaw-gateway node -e \
-        "fetch('http://127.0.0.1:18789/startupz',{signal:AbortSignal.timeout(3000)}).then((r)=>r.json()).then((b)=>process.exit(b.status==='started'?0:1)).catch(()=>process.exit(1))" \
-        >/dev/null 2>&1; then
-      GATEWAY_STARTED=1
-      return 0
-    fi
-    sleep 2
-  done
-}
 
 # Makes the image tag $1 names lifekit-openclaw:prev, carrying the keep label
 # scripts/docker-prune-policy.sh skips (the value is the one there);

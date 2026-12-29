@@ -10915,9 +10915,11 @@ changed back to its exact old value and **deletes** (null) any key or whole
 profile that did not exist before (for `api`, the `anthropic:api-key` profile),
 so it validates against the schema; a rollback that still fails prints
 `ROLLBACK FAILED`, and exits 3 instead of 1 when the gateway is no longer
-healthy by then. A switch that would change keys refuses with exit 3, config
-untouched, unless the gateway is healthy (or running with no healthcheck)
-first. Switching to the mode already active
+healthy and started by then. A switch that would change keys refuses with exit 3, config
+untouched, unless the gateway is healthy (or running with no healthcheck) and its
+`/startupz` says `started` first; after a restart it waits for both again
+before the turns (a healthy gateway may still be starting, and a patch, reload
+or turn sent then fails). Switching to the mode already active
 changes nothing and only verifies. `api` also adds the `anthropic:api-key`
 SecretRef profile (`secrets apply`, id `anthropic-api-key`, no value involved)
 to every agent that lacks it.
@@ -10942,8 +10944,7 @@ It stops `openclaw-cli` and `openclaw-gateway` through the deploy's
 `openclaw_compose`, runs `openclaw secrets apply --allow-exec` (dry run first) as
 a `run --rm --no-deps -T --entrypoint openclaw` one-shot with the plan, starts
 the gateway again on every exit path (a failed apply included), waits for it to
-be healthy and runs `secrets reload`, retrying it once after waiting for health
-again if the gateway is not ready for it yet. Then re-run `auth-mode.sh api`, which finds
+be healthy and started (`/startupz`) and runs `secrets reload`. Then re-run `auth-mode.sh api`, which finds
 the profiles in place and goes on to the mode switch and the per-agent turns.
 Expect the assistants to be down for the length of that one-shot.
 

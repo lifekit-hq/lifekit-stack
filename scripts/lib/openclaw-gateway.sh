@@ -60,3 +60,16 @@ openclaw_gateway_resolve() { # $1 = strict | lenient
   fi
   [ -z "$ids" ] || printf '%s\n' "$ids"
 }
+
+# A node one-liner, run inside a gateway container (`docker exec <id> node -e
+# "$OPENCLAW_STARTUPZ_PROBE"`), that exits 0 once the gateway has finished
+# starting and 1 otherwise. A container's health is not that: its healthcheck is
+# /healthz, which answers as soon as the listener binds, while startup still runs
+# (OpenClaw's docs/gateway/health.md, "HTTP checks"), and a `plugins list`,
+# `secrets reload`, `config patch` or turn sent then can fail. /startupz answers
+# status "started" once the startup sidecars and agent database inspection
+# settle; it does not wait for channel health, so a channel outage does not hold
+# its callers. The status is read from the JSON: the Control UI answers paths it
+# does not know with a 200.
+# shellcheck disable=SC2034  # used by the scripts that source this file
+OPENCLAW_STARTUPZ_PROBE="fetch('http://127.0.0.1:18789/startupz',{signal:AbortSignal.timeout(3000)}).then((r)=>r.json()).then((b)=>process.exit(b.status==='started'?0:1)).catch(()=>process.exit(1))"
