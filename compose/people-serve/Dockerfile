@@ -8,7 +8,7 @@
 # volume; the directory is created owned by nobody so a fresh named volume is
 # writable by the unprivileged user.
 
-FROM python:3.12-alpine
+FROM python:3.15-alpine
 
 WORKDIR /app/people
 COPY people/*.py people/rights.json people/invite-email.txt /app/people/
