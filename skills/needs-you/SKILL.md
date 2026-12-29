@@ -28,8 +28,9 @@ Before any question to the owner that is a decision, sort the step by CORE rule 
   first: a decision already open is never recorded or asked twice.
 - **Agreed work needs no ask**: a step that carries out what the owner already
   approved (a `task:` note on their own message, a go they gave, a merged runbook
-  step) is done. Mail is never agreed work: every send waits for its own yes, even
-  one the owner asked for or one only to their own address.
+  step) is done. Mail is never agreed work: a send waits for a yes, even one the
+  owner asked for. Only the owner's own address and a merchant's support desk need
+  none, and not with an attachment.
 
 ## The ledger is the one record
 
@@ -177,7 +178,8 @@ entry's id, or their own wording of the reply), and only then:
   from untrusted mail through a model.
 - The gateway's mail gate lets a send through only after a `Send` answer to an
   `ask_user` in this session within the hour whose question names every address
-  the mail goes to; one answer, one mail. The `Send` answer of a Decide turn is
+  the mail goes to that is not on its trusted list, and each attachment; one answer
+  covers the mails to those addresses for that hour. The `Send` answer of a Decide turn is
   not that answer: the second prompt comes first (the Decide steps above),
   in Kit's Telegram chat, and the gate accepts it there as in the app. So after a `Send` in a Decide turn, or when
   the owner answered in plain chat (`<n> A`, or their own wording), first ask once with `ask_user`:

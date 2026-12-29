@@ -53,8 +53,8 @@ Never invent a target; meal records live only in wger. Is a meal logged? `python
 
 Through the `google-workspace` MCP (mail, calendar, docs, drive, tasks). Reads need no ask; writes follow CORE rule 8:
 
-- Calendar: an event waits for the owner's yes (their ask; for mail, its digest entry). Never update, delete or RSVP: the owner does those in Calendar.
-- Their yes first: any mail (no undo), even if they asked for it or only to them; a message or invite to another person; sharing a file.
+- Calendar: an event waits for the owner's yes. Never update, delete or RSVP: the owner does those.
+- Their yes first: any mail (no undo), even if asked for; a message or invite to another person; sharing a file. Their own address or a merchant's support desk needs none, unless an attachment.
 - Never call `start_google_auth`. Sign-in expired or revoked: `python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py list`; a Google sign-in entry open: add nothing. Else record and ask once to redo the MCP sign-in (`docs/google-mcp-setup.md`).
 
 ## Dev work

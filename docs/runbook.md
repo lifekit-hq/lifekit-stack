@@ -477,7 +477,7 @@ The agents `--check` reports a missing grant and a manual row no grant declares;
 entries the owner allowed always are not drift.
 
 `browser` and `computer` have no per-action prompt; a mail send waits for the owner's Send tap
-("Mail gate"). Kit's `AGENTS.md` covers them with CORE rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
+unless it goes only to a trusted address ("Mail gate"). Kit's `AGENTS.md` covers them with CORE rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
 number or code, and leaves the final pay button to the owner. Kit's persona is host state: install
 `defaults/agents/kit/workspace/AGENTS.md` by the "Persona layer check" procedure (work from the live
 file's text, merge any rule only the live file has into the repo default, then install it as `lifekit`,
@@ -3486,10 +3486,13 @@ LIS-683): every message reaches Kit, which runs `watch.py` of the `youtube-trans
 
 ### Mail gate
 
-No mail leaves through a Google Workspace connector without the owner's Send tap. The gateway
-refuses every `send_gmail_message` call, from any agent, unless the owner answered Send to an
-`ask_user` question, in the same agent session within the last hour, whose text names every
-address in the call's `to`, `cc` and `bcc`. One Send answer lets one mail through. A refused call
+No mail leaves through a Google Workspace connector without the owner's Send tap, except to a trusted
+address: the owner's own address and the support desks of merchants they have ordered from (the trusted
+list, below). The gateway refuses every `send_gmail_message` call, from any agent, unless every address in
+the call's `to`, `cc` and `bcc` is trusted, or the owner answered Send to an `ask_user` question, in the
+same agent session within the last hour, whose text names each address that is not trusted and each
+attachment. One Send answer covers every mail to those addresses for that hour, so a retry or a follow-up
+needs no new ask. A mail with an attachment always asks, even to a trusted address. A refused call
 reaches no connector, and the agent reads why (`mail-gate refused this send: ...`). Ledger's, career's and
 learnclaw's entries also deny the tool, so none of them is offered it ("Ledger sends no mail", "Learnclaw and
 career stay in their workspaces").
@@ -3511,7 +3514,7 @@ holds `manage_event` at all ("Calendar writer deny").
   decision is `gate.js`). `after_tool_call` reads each finished `ask_user` call: a question
   answered with the single label `Send` (a trailing note such as `(Recommended)` is ignored, a
   typed `send` counts) is kept with the addresses in its question text. `before_tool_call`
-  refuses a send no kept answer covers, and uses the answer up. It fires under `claude-cli`,
+  refuses a send no kept answer covers. A kept answer is not used up by a mail; it lapses after the hour. It fires under `claude-cli`,
   where Claude Code reaches the gateway's tools and the connectors through the gateway's MCP
   loopback. Only OpenClaw's own `ask_user` counts; a tool of that name on an MCP server
   (`<server>__ask_user`) does not.
@@ -3523,13 +3526,21 @@ holds `manage_event` at all ("Calendar writer deny").
   again without them. A fault in that check lets the question through, because its answer is never kept.
   The check keys on the id: a Decide question asked under another id is not refused, and its Send counts
   as any ask's does.
+- **The trusted list:** the file `mail-gate-trusted.txt` in the OpenClaw state folder (the host's
+  `/srv/openclaw/config`, the gateway's `/home/node/.openclaw`, kept in the nightly backup's
+  `openclaw-state` set; `MAIL_GATE_TRUSTED_RECIPIENTS` overrides its path). One address per line,
+  read from the line's first word; a line starting `#` is a comment, and a first word that is not a
+  whole address trusts nothing. The gate reads it on every send, so an edit needs no reload. Missing,
+  it trusts nothing and every send asks. It is host state, never in the repo, and it holds only the
+  owner's own address and merchants' support desks the owner names.
 - **Always refused:** `reply_all` (the connector then takes the recipients from the thread,
   where the gate cannot see them); a recipient field with no address or one the gate cannot read
-  whole; a call with no session; any send in a run that has no `ask_user` (a scheduled run, a
-  subagent). A refused send is no outage: Kit asks, then sends.
-- **What it does not check:** the mail's text, its attachments (Kit's connector can attach any file
-  the owner sent Kit on Telegram, `docs/google-mcp-setup.md` "Attachments Kit can send"), and which
-  calendar an event goes to. It holds who a mail goes to, not what it says or carries.
+  whole; a call with no session; any send to an address that is not trusted in a run that has no
+  `ask_user` (a scheduled run, a subagent). A refused send is no outage: Kit asks, then sends.
+- **What it does not check:** the mail's text, the content of an attachment (only its name, which the
+  ask must show; Kit's connector can attach any file the owner sent Kit on Telegram,
+  `docs/google-mcp-setup.md` "Attachments Kit can send"), and which calendar an event goes to. It holds
+  who a mail goes to and what it carries by name, not what it says.
   Answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
   them and Kit asks again.
 - **A Telegram Send tap:** the gate is keyed by agent and session, and Kit's Telegram chat is a primary
@@ -3548,9 +3559,10 @@ holds `manage_event` at all ("Calendar writer deny").
   the gateway`), since a plugin that does not load refuses nothing. Later plugin changes are
   applied with `openclaw plugins reload mail-gate`.
 - **Verify:** `scripts/ensure-mail-gate.sh --check` prints `enabled and loaded`. Ask Kit, in a
-  fresh session, to send a mail to the owner's own address without asking: Kit says the gate
+  fresh session, to send a mail to an address off the trusted list without asking: Kit says the gate
   refused it, `docker logs openclaw-google-workspace-mcp-1 --since 10m | grep send_gmail_message`
-  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`. A Decide question
+  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`. Then ask it to
+  mail the owner's own address: the gateway log has `mail-gate: allowed a send by agent kit`, with no ask. A Decide question
   that named an address or a ledger id logs `mail-gate: refused a Decide question by agent kit`. For the
   calendar, ask Kit to add an event without asking: the log has `mail-gate: refused a calendar
   write by agent kit`, and `grep create_event` in the connector log shows nothing new.
@@ -9332,7 +9344,7 @@ profile that only the agents use. Placeholders below: `<node-user>` is that WSL 
 the reference setup), `<owner>` is the owner's WSL account, `<name>` the gateway's tailnet name.
 The PC is a node only while it is on and WSL is running; when it is not connected Kit says so,
 keeps the ask and hands it to firstmate through `secondmate-relay` (Kit's `AGENTS.md`, "Handoff
-to the PC"). CORE rule 8 holds: a purchase, a booking, a send or a sign-in waits for the owner's
+to the PC"). CORE rule 8 holds: a purchase, a booking, a send to an address off the trusted list or a sign-in waits for the owner's
 yes, and no agent types a password, card number or code.
 
 **Limits, stated plainly.**

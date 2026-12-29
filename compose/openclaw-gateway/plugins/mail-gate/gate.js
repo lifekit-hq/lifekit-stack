@@ -1,13 +1,16 @@
 // The mail gate's decision, kept apart from the gateway so it can be tested
 // alone (index.js wires it to the hooks; docs/runbook.md, "Mail gate").
 //
-// A send_gmail_message call passes only when the owner answered Send to an
-// ask_user question in the same agent session within the last hour, and that
-// question's text names every address in the call's to, cc and bcc. One Send
-// answer lets one mail through. For a send, every doubt refuses: a recipient
-// field the regex cannot read whole, reply_all (the connector then takes the
-// recipients from the thread, where this check cannot see them), a call with no
-// session, or no matching answer.
+// A send_gmail_message call passes when every address in its to, cc and bcc is on
+// the trusted list (the owner's own address and the support desks of merchants
+// they have ordered from; index.js reads the list). Any other address needs the
+// owner's Send answer: an ask_user question answered Send in the same agent
+// session within the last hour, whose text names every address the call sends to
+// that is not trusted. One Send answer covers every such mail to those addresses
+// for that hour, so a retry or a follow-up needs no new ask. For a send, every
+// doubt refuses: a recipient field the regex cannot read whole, reply_all (the
+// connector then takes the recipients from the thread, where this check cannot
+// see them), a call with no session, or no matching answer.
 //
 // A manage_event call is held the same way (docs/runbook.md, "Mail gate"): the
 // connector cannot limit itself, since calendar:full is its only writing level.
@@ -36,6 +39,7 @@ const MAX_ANSWERS_PER_SESSION = 20;
 
 const ADDRESS =
   /[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/gi;
+const WHOLE_ADDRESS = new RegExp(`^${ADDRESS.source}$`, "i");
 
 // The ways a question names a needs-you entry: the skill's `(call <id>)`, the
 // ids needs_you.py gives mail-derived entries (reply-<message id>,
@@ -67,6 +71,19 @@ function addressesIn(text) {
   return [...new Set((String(text).match(ADDRESS) ?? []).map((a) => a.toLowerCase()))];
 }
 
+// The trusted list: one address per line, read from the line's first word. A line
+// starting with # is a comment, and a first word that is not a whole address trusts
+// nothing, so a malformed line leaves its address to the owner's Send answer.
+export function trustedSet(text) {
+  const out = new Set();
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const word = (line.trim().split(/\s+/)[0] ?? "").replace(/^<|>$/g, "");
+    if (!word || word.startsWith("#")) continue;
+    if (WHOLE_ADDRESS.test(word)) out.add(word.toLowerCase());
+  }
+  return out;
+}
+
 // Every address a send goes to, or why the gate cannot tell.
 export function recipients(params) {
   const p = params && typeof params === "object" ? params : {};
@@ -88,6 +105,43 @@ export function recipients(params) {
     for (const a of found) all.add(a);
   }
   return { ok: true, addresses: [...all] };
+}
+
+// The send fields the gate reads as text. Any other field that reads as a file, or
+// any structured field, is taken as an attachment and must be named by the Send ask.
+const KNOWN_SEND_PARAMS = new Set(["user_google_email", "to", "cc", "bcc", "subject", "body", "body_format", "thread_id", "reply_all"]);
+const ATTACHMENT_KEY = /attach|file|path|document|upload|blob|content/i;
+const NOT_A_NAME_KEY = /mime|type|size/i;
+
+function namesIn(value, out) {
+  if (typeof value === "string") {
+    const name = squash(value);
+    if (name && name !== "false") out.push(name);
+  } else if (Array.isArray(value)) {
+    for (const item of value) namesIn(item, out);
+  } else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) if (!NOT_A_NAME_KEY.test(key)) namesIn(item, out);
+  }
+  return out;
+}
+
+// The names of every attachment a send carries (a file path, a file name or an id),
+// lower case. A mail with an attachment is never trusted (the owner names it).
+export function attachmentsOf(params) {
+  const p = params && typeof params === "object" ? params : {};
+  const out = [];
+  for (const [key, value] of Object.entries(p)) {
+    if (KNOWN_SEND_PARAMS.has(key) || value === undefined || value === null) continue;
+    if (ATTACHMENT_KEY.test(key) || typeof value === "object") namesIn(value, out);
+  }
+  return [...new Set(out)];
+}
+
+// Whether an answer's question text names an attachment: its whole name, or its
+// file name when the name is a path.
+function namedIn(text, name) {
+  const file = name.split(/[\\/]/).pop();
+  return text.includes(name) || (file.length > 0 && text.includes(file));
 }
 
 // "Send (Recommended)" is the needs-you skill's spelling of the first option.
@@ -126,8 +180,8 @@ export function decideAsk(params) {
   return { allow: true };
 }
 
-// From one finished ask_user call: the address list of each question the owner
-// answered with Send alone, the Decide question left out. The answered result
+// From one finished ask_user call: the addresses and the text of each question the
+// owner answered with Send alone, the Decide question left out. The answered result
 // is OpenClaw's own (ask-user-tool, 2026.12.14): details {status: "answered",
 // answers: {answers: {<question id>: [chosen labels]}}}.
 export function sendAnswers(params, result) {
@@ -142,7 +196,7 @@ export function sendAnswers(params, result) {
     const picked = chosen[q.id.trim()];
     if (!Array.isArray(picked) || picked.length !== 1 || !isSendLabel(picked[0])) continue;
     const addresses = addressesIn(q.question ?? "");
-    if (addresses.length > 0) out.push(addresses);
+    if (addresses.length > 0) out.push({ addresses, text: squash(q.question) });
   }
   return out;
 }
@@ -177,8 +231,11 @@ function startWords(startTime) {
 }
 
 export class Gate {
-  constructor(now = () => Date.now()) {
+  // trusted() returns the lower-case addresses that need no Send answer; it is read
+  // on every send, so an edit to the list needs no reload.
+  constructor(now = () => Date.now(), trusted = () => new Set()) {
     this.now = now;
+    this.trusted = trusted;
     this.answers = new Map();
     this.adds = new Map();
   }
@@ -197,13 +254,16 @@ export class Gate {
     return list;
   }
 
-  record(agentId, sessionKey, addressLists) {
+  // Each answer is {addresses, text}: the addresses its question names and the question's text.
+  record(agentId, sessionKey, answers) {
     const key = this.#key(agentId, sessionKey);
-    if (!key || addressLists.length === 0) return 0;
+    if (!key || answers.length === 0) return 0;
     const list = this.#fresh(key);
-    for (const addresses of addressLists) list.push({ addresses: new Set(addresses), at: this.now() });
+    for (const { addresses, text } of answers) {
+      list.push({ addresses: new Set(addresses), text, at: this.now() });
+    }
     this.answers.set(key, list.slice(-MAX_ANSWERS_PER_SESSION));
-    return addressLists.length;
+    return answers.length;
   }
 
   recordAdds(agentId, sessionKey, questions) {
@@ -255,24 +315,32 @@ export class Gate {
     if (!to.ok) return { allow: false, reason: refusal(to.why) };
     const key = this.#key(agentId, sessionKey);
     if (!key) return { allow: false, reason: refusal("the call carries no agent session to match an answer in") };
+    const trusted = this.trusted();
+    const asked = to.addresses.filter((a) => !trusted.has(a));
+    const attachments = attachmentsOf(params);
+    if (asked.length === 0 && attachments.length === 0) return { allow: true, count: to.addresses.length };
     const list = this.#fresh(key);
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (to.addresses.every((a) => list[i].addresses.has(a))) {
-        list.splice(i, 1);
-        if (list.length === 0) this.answers.delete(key);
-        return { allow: true, count: to.addresses.length };
-      }
-    }
-    return { allow: false, reason: refusal("no Send answer from the owner in this session in the last hour names all of its addresses") };
+    const covers = (answer) =>
+      asked.every((a) => answer.addresses.has(a)) && attachments.every((name) => namedIn(answer.text, name));
+    if (list.some(covers)) return { allow: true, count: to.addresses.length };
+    return {
+      allow: false,
+      reason: refusal(
+        "no Send answer from the owner in this session in the last hour names all of its addresses that are not on the trusted list" +
+          (attachments.length ? " and each attachment" : ""),
+      ),
+    };
   }
 }
 
 export function refusal(why) {
   return (
-    `mail-gate refused this send: ${why}. A mail goes only after the owner answers Send to an ask_user ` +
+    `mail-gate refused this send: ${why}. A mail to an address off the trusted list goes only after the owner answers Send to an ask_user ` +
     "question in this same session, asked within the hour, whose question text names every address in " +
-    "to, cc and bcc (options Send and Skip). One Send answer allows one mail. Nothing was sent. Ask that " +
-    "question, then send once with exactly those addresses. A run without ask_user (a scheduled run or a " +
+    "to, cc and bcc that is not on the trusted list, and each attachment by its file name (options Send and " +
+    "Skip). A mail with an attachment always asks. One Send answer covers every " +
+    "mail to those addresses for that hour. Nothing was sent. Ask that question, then send to exactly " +
+    "those addresses. A run without ask_user (a scheduled run or a " +
     "subagent) cannot send: record the reply in needs-you for the main session instead."
   );
 }
