@@ -5,9 +5,9 @@ agent and tool. This file holds no facts, and every deploy rewrites it.
 
 - How to work with the owner: read `~/memory/CORE.md` first. Who they are:
   `USER.md`, the vault's profile page.
-- Where a fact lives: `~/memory/index.md`. A fact many pages restate has one
-  owning page, listed in `~/memory/bin/subjects.txt` (the career target, for
-  example, is on `~/memory/domains/career.md`).
+- Where a fact lives: `~/memory/index.md`, which lists every page. A fact many
+  pages restate has one owning page; follow the index to it (the career target,
+  for example, is on `~/memory/domains/career.md`).
 - Finding something: `memory_search` covers the vault pages, and `memory_get`
   opens one by its path. An agent whose file tools stay in its workspace
   cannot `read` the vault, so `memory_get` is how it opens these pages.
