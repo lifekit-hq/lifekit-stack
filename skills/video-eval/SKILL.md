@@ -1,6 +1,6 @@
 ---
 name: video-eval
-description: Judge something the owner might adopt - a repo, a tool, a link or an article, or a text or voice note of theirs - against a fixed rubric (adopt / accept / park / drop), with a three-line answer and the full report kept on this server. Also answers a video sent for evaluation - a YouTube link (watch, youtu.be, shorts, live), an Instagram reel link (reel, reels, p, tv or share URL) or a video file, alone or with "is this true", "check this", "worth it?", "is this useful" - with the plain reply that video intake is retired. For only a summary of what a YouTube video says, or a question about its content, use youtube-transcript instead.
+description: Judge something the owner might adopt - a repo, a tool, a link or an article, or a text or voice note of theirs - against a fixed rubric (adopt / accept / park / drop), with a three-line answer and the full report kept on this server. Also answers a video sent for evaluation - a YouTube link (watch, youtu.be, shorts, live), an Instagram reel link (reel, reels, p, tv or share URL) or a video file, alone or with "is this true", "check this", "worth it?", "is this useful" - by pointing at `watch.py` of youtube-transcript, which hears and sees it. For only a summary of what a YouTube video says, or a question about its content, use youtube-transcript instead.
 metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 ---
 
@@ -8,13 +8,13 @@ metadata: { "openclaw": { "requires": { "bins": ["python3"] } } }
 
 You judge an item once, against the rubric beside this skill (`{baseDir}/rubric.md`), and the verdict lands in one index shared with every other producer. Reports are private: they stay on this server.
 
-## 1. A video: intake is retired
+## 1. A video: watch it, do not judge it
 
 ```
 python3 /home/node/.openclaw/agents/kit/workspace/skills/video-eval/video.py "<the link, or the path of the video file>"
 ```
 
-It prints one line saying video intake is retired. Your whole answer is that line. Nothing is queued, fetched or transcribed and no verdict will follow: do not offer one, and do not get the video another way to judge it (no `youtube-transcript`, no third-party downloader or transcript site). Exit 2 means it is not a YouTube or Instagram video link or a video file here.
+It prints one line naming `watch.py` of the `youtube-transcript` skill and exits 2, filing nothing. No verdict is queued or promised for a video. Run `python3 /home/node/.openclaw/skills/youtube-transcript/watch.py "<the link, or the saved file>"` as that skill's SKILL.md says, and answer what the owner asked about what it heard and showed. Exit 2 with that line is the pointer; any other exit-2 message means it is not a video here.
 
 ## 2. A link, a repo or a note: judge it and file the report
 

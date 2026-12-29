@@ -1,7 +1,7 @@
 """The video-eval skill and its install (docs/runbook.md, "Video evaluation").
 
-Video intake is retired: a video link or file gets the retired reply and
-nothing is queued. What is left files judged ideas, links, notes and repos
+A video is not judged here: a video link or file is pointed to watch.py of
+the youtube-transcript skill and nothing is queued. What is left files judged ideas, links, notes and repos
 into the intake index, in a temporary directory.
 """
 
@@ -889,55 +889,7 @@ def test_an_item_judged_under_an_older_rubric_is_judged_again(box, tmp_path):
     assert "| Rubric: video-eval v9 (standard)" in saved.read_text()
 
 
-# --- video intake, retired ------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "text,ident",
-    [
-        (YT, VID),
-        (f"  https://youtu.be/{VID}?si=x\n", VID),
-        (f"https://www.youtube.com/shorts/{VID}", VID),
-        (f"HTTPS://M.YOUTUBE.COM/watch?v={VID}", VID),
-        (f"https://youtu.be:443/{VID}", VID),
-        (REEL, CODE),
-        (f"https://instagram.com/reel/{CODE}/?igsh=MWZ4eHh4", CODE),
-        ("https://www.instagram.com/share/reel/BAbcdEFgh/", "BAbcdEFgh"),
-    ],
-)
-def test_the_door_takes_a_message_that_is_one_bare_link(text, ident):
-    assert video.door_link(text).ident == ident
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "",
-        "   ",
-        f"{REEL} is this true?",
-        f"is this true? {REEL}",
-        f"{YT} {REEL}",
-        f"{YT}\n{REEL}",
-        f"{YT}\tx",
-        f"youtube.com/watch?v={VID}",
-        f"www.youtube.com/watch?v={VID}",
-        f"ftp://youtu.be/{VID}",
-        f"https://user@youtu.be/{VID}",
-        f"https://user:pw@www.youtube.com/watch?v={VID}",
-        f"https://evil.com\\@youtu.be/{VID}",
-        f"https://youtu.be:8080/{VID}",
-        f"https://youtu.be:99999/{VID}",
-        f"https://youtu.be.evil.com/{VID}",
-        f"https://youtu.be/{VID}​",
-        f"https://youtu.be/{VID}?x=" + "a" * 2100,
-        "https://vimeo.com/123456",
-        "https://www.youtube.com/@some_channel",
-        "--check",
-        "/tmp/clip.mp4",
-    ],
-)
-def test_the_door_leaves_anything_else_to_the_model(text):
-    assert video.door_link(text) is None
+# --- a video goes to watch.py ---------------------------------------------------------
 
 
 def _nothing_queued_or_stored(box) -> None:
@@ -952,29 +904,24 @@ def _nothing_queued_or_stored(box) -> None:
         [YT],
         [f"https://youtu.be/{VID}?si=x"],
         ["https://www.instagram.com/share/reel/BAbcdEFgh/"],
-        [f"{REEL} is this true?"],
         [YT, "--check"],
         [YT, "--origin", "firstmate"],
-        ["door", REEL],
-        ["door", f" {YT} "],
     ],
 )
-def test_a_video_link_gets_the_retired_reply_and_creates_no_job(box, args):
+def test_a_video_link_is_pointed_to_watch_and_creates_no_job(box, args):
+    # LIS-683: the owner's reel was refused as "retired"; Kit now watches it.
     r = box.cli(*args)
-    assert r.returncode == 0, r.stderr
-    assert r.stdout == f"{video.RETIRED}\n"
-    assert "video intake is retired" in r.stdout
+    assert r.returncode == 2 and r.stdout == ""
+    assert "watch.py of the youtube-transcript skill" in r.stderr
+    assert "retired" not in r.stderr
     _nothing_queued_or_stored(box)
 
 
-@pytest.mark.parametrize("cmd", [["door-file"], []])
-def test_a_video_file_gets_the_retired_reply_and_is_left_alone(box, tmp_path, cmd):
+def test_a_video_file_is_pointed_to_watch_and_left_alone(box, tmp_path):
     clip = tmp_path / "0d3c-uuid.mp4"
     clip.write_bytes(b"some video")
-    r = box.cli(*cmd, str(clip))
-    assert r.returncode == 0, r.stderr
-    assert r.stdout == f"{video.RETIRED}\n"
-    assert "video intake is retired" in r.stdout
+    r = box.cli(str(clip))
+    assert r.returncode == 2 and "watch.py of the youtube-transcript skill" in r.stderr
     assert clip.read_bytes() == b"some video"
     _nothing_queued_or_stored(box)
 
@@ -996,24 +943,10 @@ def test_the_queue_commands_are_gone(box, args):
     _nothing_queued_or_stored(box)
 
 
-@pytest.mark.parametrize("text", [f"{REEL} is this true?", "--check", "hello", ""])
-def test_the_door_leaves_what_is_not_one_bare_link_to_the_model(box, text):
-    r = box.cli("door", text)
-    assert r.returncode == 2 and r.stdout == "" and "not for the door" in r.stderr
-    _nothing_queued_or_stored(box)
-
-
-def test_the_door_refuses_a_link_a_directory_another_type_or_a_missing_file(
-    box, tmp_path
-):
-    real = tmp_path / "real.mp4"
-    real.write_bytes(b"v")
-    (tmp_path / "link.mp4").symlink_to(real)
-    (tmp_path / "dir.mp4").mkdir()
-    (tmp_path / "notes.txt").write_text("x")
-    for name in ("link.mp4", "dir.mp4", "notes.txt", "missing.mp4"):
-        r = box.cli("door-file", str(tmp_path / name))
-        assert r.returncode == 2 and "not for the door" in r.stderr, name
+@pytest.mark.parametrize("cmd", ["door", "door-file"])
+def test_the_drop_door_subcommands_are_gone(box, tmp_path, cmd):
+    r = box.cli(cmd, REEL)
+    assert r.returncode == 2 and r.stdout == ""
     _nothing_queued_or_stored(box)
 
 

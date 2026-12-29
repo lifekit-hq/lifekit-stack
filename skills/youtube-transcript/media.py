@@ -116,11 +116,18 @@ def last_error(said: str) -> str:
 
 
 def download(
-    url: str, work: Path, max_seconds: int, proxy: str | None, media: bool = True
+    url: str,
+    work: Path,
+    max_seconds: int,
+    proxy: str | None,
+    media: bool = True,
+    video: bool = False,
 ) -> tuple[Path | None, dict, str]:
-    """(audio file, yt-dlp's info, error). With media=False only the info is
-    fetched. No file and no error means the video was skipped for its length;
-    the error is yt-dlp's own text otherwise. proxy None goes direct."""
+    """(media file, yt-dlp's info, error). With media=False only the info is
+    fetched; with video=True the file is the best single file of at most 720p
+    (frames are cut from it), else the best audio. No file and no error means
+    the video was skipped for its length or size; the error is yt-dlp's own
+    text otherwise. proxy None goes direct."""
     base = yt_dlp_cmd()
     if not base:
         return None, {}, "yt-dlp is not installed"
@@ -137,7 +144,7 @@ def download(
     ]
     if media:
         cmd += ["--max-filesize", "100M", "--match-filter", f"duration<=?{max_seconds}"]
-        cmd += ["--format", "ba/b"]
+        cmd += ["--format", "b[height<=720]/b" if video else "ba/b"]
     else:
         cmd += ["--skip-download"]
     cmd += ["-o", str(work / "%(id)s.%(ext)s")]

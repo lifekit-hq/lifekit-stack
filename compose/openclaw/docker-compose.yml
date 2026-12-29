@@ -214,9 +214,8 @@ services:
       # restart a resume is refused and the run starts again; an unresumed run's
       # state stays on the volume (docs/runbook.md, "Lobster digest workflow").
       LOBSTER_STATE_DIR: /home/node/.openclaw/lobster/state
-      # The owner's chat: the video drop door (plugins/video-drop-door,
-      # docs/runbook.md "Video drop door") opens only for a message from this
-      # chat. Empty keeps it shut.
+      # The owner's chat: Kit's exec approvals go to it (platform.patch.json,
+      # channels.telegram.execApprovals). Empty leaves them without an approver.
       LIFEKIT_TELEGRAM_CHAT: ${LIFEKIT_TELEGRAM_CHAT:-}
       PATH: /home/node/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       TZ: ${OPENCLAW_TZ:-UTC}

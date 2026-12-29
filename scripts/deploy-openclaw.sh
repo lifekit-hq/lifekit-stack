@@ -590,13 +590,11 @@ recreate_on_config_change "${OPENCLAW_PROJECT}" openclaw_compose
 # ═══ configure ═══════════════════════════════════════════════════════════════
 openclaw_phase_configure() {
 
-# ─── video drop door and mail gate plugins ───────────────────────────────────
+# ─── mail gate plugins ───────────────────────────────────
 #
 # Gateway plugins from compose/openclaw-gateway/plugins, enabled by platform.patch.json
 # below. They go in first, so the patch's restart on first enable finds the files;
-# each reloads only when its files changed (runbook "Video drop door", "Mail gate").
-say "video drop door plugin -> ${OPENCLAW_CONFIG_DIR}/extensions"
-OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-video-drop-door.sh" || fail_later "video drop door plugin install failed (output above)"
+# each reloads only when its files changed (runbook "Mail gate").
 for plugin in mail-gate exec-single lobster-gate cron-model-pin; do OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-${plugin}.sh" || fail_later "${plugin} plugin install failed (output above)"; done
 
 # ─── intake door plugin files ────────────────────────────────────────────────
