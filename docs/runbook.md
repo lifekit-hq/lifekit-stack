@@ -153,8 +153,9 @@ ownership record with `gateway recover-lock` (inspect, then `--confirm` the
 fingerprint; the copy holds the live gateway's owner lease, which 2026.11.7+
 doctor will not reclaim from another pid namespace and waits ~94 s on); it
 never deletes lock files by hand. After doctor it runs `config validate` and
-starts a real gateway on the copy (no published port, `/healthz` polled, container
-removed), so a migrated config the new schema rejects is red. The removed
+starts a real gateway on the copy (no published port, polled until `/startupz` says
+`started`, container removed), so a migrated config the new schema rejects, or one
+the gateway fails to finish starting on, is red. The removed
 probe gateway leaves its own ownership record, so the script recovers the lock
 again before it reads plugin versions. Last, the mail gate probe
 (`scripts/mail-gate-probe`) runs one real Kit turn through a gateway on the copy
@@ -695,10 +696,13 @@ compares that file with the live config, applies it with
 `openclaw config patch` only when a key differs, and force-recreates the
 gateway only when the CLI's apply hint says the changed keys need it
 (`plugins.entries` and `memory.search.extraPaths` do; the rest hot-reloads
-under the default `gateway.reload` hybrid mode). Before the dry run it waits
-up to 120s for the gateway's `/healthz`: `config patch` is refused ("The state
-owner has no Gateway listener") while a just-restarted gateway is not
-listening yet, as on the 2026.12.2 bump deploy. A deploy that finds nothing
+under the default `gateway.reload` hybrid mode). The configure phase first
+waits up to 120s for the gateway's `/startupz` to answer `started`, and again
+after any recreate of its own: a just-recreated gateway refuses `config patch`
+("The state owner has no Gateway listener", the 2026.12.2 bump deploy), and
+its startup maintenance refuses `plugins list` and supersedes a `secrets
+reload` well after `/healthz` already answers (`/healthz` is liveness only,
+OpenClaw's `docs/gateway/health.md`). A deploy that finds nothing
 to change writes nothing and leaves the gateway alone. A new platform key goes
 in that file, never in a PR body; objects merge and scalars replace
 (`openclaw config patch --help`), and the file is strict JSON so the deploy
@@ -10912,9 +10916,11 @@ changed back to its exact old value and **deletes** (null) any key or whole
 profile that did not exist before (for `api`, the `anthropic:api-key` profile),
 so it validates against the schema; a rollback that still fails prints
 `ROLLBACK FAILED`, and exits 3 instead of 1 when the gateway is no longer
-healthy by then. A switch that would change keys refuses with exit 3, config
-untouched, unless the gateway is healthy (or running with no healthcheck)
-first. Switching to the mode already active
+healthy and started by then. A switch that would change keys refuses with exit 3, config
+untouched, unless the gateway is healthy (or running with no healthcheck) and its
+`/startupz` says `started` first; after a restart it waits for both again
+before the turns (a healthy gateway may still be starting, and a patch, reload
+or turn sent then fails). Switching to the mode already active
 changes nothing and only verifies. `api` also adds the `anthropic:api-key`
 SecretRef profile (`secrets apply`, id `anthropic-api-key`, no value involved)
 to every agent that lacks it.
@@ -10939,8 +10945,7 @@ It stops `openclaw-cli` and `openclaw-gateway` through the deploy's
 `openclaw_compose`, runs `openclaw secrets apply --allow-exec` (dry run first) as
 a `run --rm --no-deps -T --entrypoint openclaw` one-shot with the plan, starts
 the gateway again on every exit path (a failed apply included), waits for it to
-be healthy and runs `secrets reload`, retrying it once after waiting for health
-again if the gateway is not ready for it yet. Then re-run `auth-mode.sh api`, which finds
+be healthy and started (`/startupz`) and runs `secrets reload`. Then re-run `auth-mode.sh api`, which finds
 the profiles in place and goes on to the mode switch and the per-agent turns.
 Expect the assistants to be down for the length of that one-shot.
 

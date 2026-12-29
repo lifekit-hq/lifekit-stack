@@ -134,6 +134,7 @@ def run_openclaw(
         "docker-inspect-listed.sh",
         "deploy-lock.sh",
         "env-files.sh",
+        "openclaw-gateway.sh",
         "openclaw-paths.sh",
         "deploy-state.sh",
         "openclaw-deploy.sh",

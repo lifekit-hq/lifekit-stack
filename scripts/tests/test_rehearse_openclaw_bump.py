@@ -106,6 +106,10 @@ case "$args" in
     echo "$n" > "$STUB_STATE/validate-calls"
     if [ "$n" -le "${STUB_VALIDATE_BUSY_CALLS:-0}" ]; then cat "$STUB_STATE/validate-busy.json"; exit 1; fi
     exit "${STUB_VALIDATE_RC:-0}" ;;
+  *" exec "*"/startupz"*)
+    # STUB_STARTUP_RC: the gateway listens (its /healthz answers) but its
+    # startup never finishes; STUB_HEALTH_RC: it never answers at all.
+    exit "${STUB_STARTUP_RC:-${STUB_HEALTH_RC:-0}}" ;;
   *" exec "*) exit "${STUB_HEALTH_RC:-0}" ;;
   *" --session-sqlite "*)
     n=$(cat "$STUB_STATE/sqlite-calls" 2>/dev/null || echo 0); n=$((n + 1))
@@ -810,6 +814,15 @@ def test_gateway_that_never_answers_is_red_and_container_removed(rig):
     assert any(c.startswith("rm -f rehearsal-gateway-") for c in calls(rig))
 
 
+def test_a_gateway_that_listens_but_never_finishes_starting_is_red(rig):
+    # /healthz answers once the listener binds, so the boot check waits for the
+    # library's /startupz probe: a gateway whose startup fails after that is red.
+    r = run(rig, extra_env={"STUB_STARTUP_RC": "1", "PROBE_WAIT": "2"})
+    assert r.returncode == 1
+    assert "gateway-start-failed" in r.stdout
+    assert any(c.startswith("rm -f rehearsal-gateway-") for c in calls(rig))
+
+
 # The mail gate probe: the rehearsal goes red unless mail-gate refuses one send
 # made with no Send answer (runbook "Mail gate").
 def mail_probe_call(rig):
@@ -830,6 +843,20 @@ def test_the_mail_gate_probe_runs_on_the_copy_with_no_network(rig):
         dest = rig["dest"] / "config/extensions/mail-gate" / src.name
         assert dest.read_bytes() == src.read_bytes()
         assert dest.stat().st_mode & 0o777 == 0o644
+
+
+def test_the_mail_gate_probe_turn_waits_for_the_gateway_to_finish_starting(rig):
+    # A call sent while the gateway is still starting fails (the deploy of
+    # 042a669), so container-run.sh waits on the library's /startupz probe.
+    r = run(rig, extra_env={"PROBE_WAIT": "4"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    lib = REPO / "scripts/lib/openclaw-gateway.sh"
+    startupz = subprocess.run(
+        ["bash", "-c", f'source "{lib}"; printf %s "$OPENCLAW_STARTUPZ_PROBE"'],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    assert "/startupz" in startupz
+    assert f" -e OPENCLAW_STARTUPZ_PROBE={startupz} " in mail_probe_call(rig) + " "
 
 
 def test_a_send_the_gate_let_through_makes_the_rehearsal_red(rig):

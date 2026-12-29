@@ -328,22 +328,26 @@ pending_paths() {
     . as $patch | [lp as $p | select(($live | getpath($p)) != ($patch | getpath($p))) | $p | map(tostring) | join(".")] | .[]' <<< "$1"
 }
 
-wait_healthy() {
-  local waited=0 status
+# gateway_ready -> 0 when the gateway container is healthy (or running with no
+# healthcheck) and has finished starting (OPENCLAW_STARTUPZ_PROBE,
+# scripts/lib/openclaw-gateway.sh): a healthy gateway may still be starting, and
+# a patch, reload or turn sent then can fail.
+gateway_ready() {
+  local status
+  status="$("$DOCKER" inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
+  [[ "$status" == healthy || "$status" == running ]] &&
+    "$DOCKER" exec "$cid" node -e "$OPENCLAW_STARTUPZ_PROBE" > /dev/null 2>&1
+}
+
+# wait_ready -> 0 once gateway_ready, 1 when it is not within HEALTH_WAIT seconds
+wait_ready() {
+  local waited=0
   while ((waited <= HEALTH_WAIT)); do
-    status="$("$DOCKER" inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
-    case "$status" in healthy | running) return 0 ;; esac
+    gateway_ready && return 0
     sleep "$POLL"
     waited=$((waited + POLL + 1))
   done
   return 1
-}
-
-# gateway_ready -> 0 when the gateway container is healthy (or running with no healthcheck)
-gateway_ready() {
-  local status
-  status="$("$DOCKER" inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
-  [[ "$status" == healthy || "$status" == running ]]
 }
 
 # rollback_failed -> say so; exit 3 when the gateway went away under the switch,
@@ -372,8 +376,8 @@ apply_patch() {
   if grep -q 'Restart the gateway to apply' "$log"; then
     say "applied keys need a restart; restarting openclaw-gateway"
     "$DOCKER" restart "$cid" > /dev/null
-    wait_healthy || {
-      say "gateway not healthy ${HEALTH_WAIT}s after the restart"
+    wait_ready || {
+      say "gateway not healthy or still starting ${HEALTH_WAIT}s after the restart"
       return 1
     }
   else
@@ -498,20 +502,13 @@ offline_profiles() {
     [[ -z "$cid" ]] || break
     sleep "$POLL"
   done
-  if [[ -z "$cid" ]] || ! wait_healthy; then
-    say "gateway not healthy ${HEALTH_WAIT}s after the start"
+  if [[ -z "$cid" ]] || ! wait_ready; then
+    say "gateway not healthy or still starting ${HEALTH_WAIT}s after the start"
     return 1
   fi
-  # healthy is not always ready for a reload right after a start: retry once
-  # after waiting for health again
   oc secrets reload > /dev/null 2>&1 || {
-    say "secrets reload not accepted yet; retrying once"
-    wait_healthy || true
-    sleep "$POLL"
-    oc secrets reload > /dev/null 2>&1 || {
-      say "secrets reload failed"
-      return 1
-    }
+    say "secrets reload failed"
+    return 1
   }
   say "the key profile is in place; now run: bash $HERE/auth-mode.sh api"
 }
@@ -534,9 +531,9 @@ switch_to() {
   else
     # A gateway in a crash loop (lifekit-stack#775) takes the patch and then
     # dies under the verification turns, so the rollback fails too: refuse
-    # before touching the config unless it is healthy now.
+    # before touching the config unless it is healthy and started now.
     gateway_ready || {
-      say "gateway unavailable: openclaw-gateway is not healthy; config unchanged"
+      say "gateway unavailable: openclaw-gateway is not healthy or still starting; config unchanged"
       exit 3
     }
     say "$target mode: changing $(wc -l <<< "$pending" | tr -d ' ') config keys${reason:+ ($reason)}"

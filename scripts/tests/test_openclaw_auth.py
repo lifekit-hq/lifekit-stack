@@ -390,22 +390,12 @@ def test_offline_profiles_waits_for_health_before_the_reload(box):
     assert any(c.startswith("inspect") for c in calls[up:reload_])
 
 
-def test_offline_profiles_retries_the_reload_once(box):
-    box.put("plan_agents", ["kit", "finance"])
-    box.flag("_busy")
-    box.flag("_reload_fails_once")
-    proc = box.auth("offline-profiles")
-    assert sum("secrets reload" in c for c in box.calls()) == 2
-    assert "secrets reload failed" not in proc.stderr
-    assert "the key profile is in place" in proc.stderr
-
-
-def test_offline_profiles_reports_a_reload_that_keeps_failing(box):
+def test_offline_profiles_reports_a_reload_that_fails(box):
     box.put("plan_agents", ["kit", "finance"])
     box.flag("_busy")
     box.flag("_reload_fails")
     proc = box.auth("offline-profiles", expect=1)
-    assert sum("secrets reload" in c for c in box.calls()) == 2
+    assert sum("secrets reload" in c for c in box.calls()) == 1
     assert "secrets reload failed" in proc.stderr
 
 

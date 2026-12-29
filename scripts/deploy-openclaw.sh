@@ -589,6 +589,13 @@ recreate_on_config_change "${OPENCLAW_PROJECT}" openclaw_compose
 # ═══ configure ═══════════════════════════════════════════════════════════════
 openclaw_phase_configure() {
 
+# ─── Wait for the gateway to finish starting ─────────────────────────────────
+#
+# Every step below calls into the gateway, which the up phase may have just
+# recreated (on the deploy of 042a669 the mail gate check met its startup
+# maintenance). Each reads GATEWAY_STARTED; a recreate below sets it again.
+openclaw_await_gateway_started
+
 # ─── mail gate plugins ───────────────────────────────────
 #
 # Gateway plugins from compose/openclaw-gateway/plugins, enabled by platform.patch.json
@@ -613,8 +620,7 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-intake-
 # "Official plugins in the state dir"). Each one the running gateway lacks, or
 # holds at another version than its core, is installed here at the core's own
 # version, before the patch enables it; --no-enable leaves enablement and the
-# allow list to the patch. Listing needs no listener, so a deploy with nothing
-# to install never waits for one. A running gateway hot-loads a new install
+# allow list to the patch. A running gateway hot-loads a new install
 # but does not offer its tools until it restarts (OpenClaw 2026.12.14 on a state
 # copy: a new web search provider stayed out of tools.effective after the
 # install, the patch and `plugins reload`, and was there after a restart), so
@@ -624,6 +630,8 @@ GATEWAY_RECREATED=0
 say "official state-dir plugins: comparing compose/openclaw-gateway/state-plugins.txt with the gateway"
 if ! openclaw_gateway_running; then
   fail_later "official state-dir plugins: openclaw-gateway is not running; none checked"
+elif [[ "${GATEWAY_STARTED}" -ne 1 ]]; then
+  fail_later "official state-dir plugins: openclaw-gateway did not finish starting (/startupz) within 120s; none checked"
 else
   CORE_VER="$(openclaw_compose \
     exec -T openclaw-gateway openclaw --version 2>/dev/null | awk '{print $2}' || true)"
@@ -636,21 +644,16 @@ else
   elif [[ -z "${STATE_PLUGINS_TODO}" ]]; then
     echo "  all installed at core ${CORE_VER}"
   else
-    say "official state-dir plugins: waiting for the gateway to accept connections (up to 120s)"
-    if ! openclaw_wait_gateway_ready; then
-      fail_later "official state-dir plugins: openclaw-gateway did not answer /healthz within 120s; not installed: ${STATE_PLUGINS_TODO//$'\n'/, }"
-    else
-      while read -r pid spec; do
-        say "official state-dir plugins: installing ${spec}"
-        if openclaw_compose \
-            exec -T openclaw-gateway openclaw \
-              plugins install "${spec}" --force --no-enable; then
-          STATE_PLUGINS_INSTALLED=1
-        else
-          fail_later "official state-dir plugins: install of ${spec} failed (output above)"
-        fi
-      done <<< "${STATE_PLUGINS_TODO}"
-    fi
+    while read -r pid spec; do
+      say "official state-dir plugins: installing ${spec}"
+      if openclaw_compose \
+          exec -T openclaw-gateway openclaw \
+            plugins install "${spec}" --force --no-enable; then
+        STATE_PLUGINS_INSTALLED=1
+      else
+        fail_later "official state-dir plugins: install of ${spec} failed (output above)"
+      fi
+    done <<< "${STATE_PLUGINS_TODO}"
   fi
 fi
 
@@ -733,12 +736,10 @@ else
   if ! openclaw_gateway_running; then
     fail_later "openclaw platform config: openclaw-gateway is not running; ${PLATFORM_PATCH#"${REPO_DIR}/"} not applied"
   else
-    # The gateway may have just been recreated (a version bump, a changed
-    # compose file): `config patch` is refused until its listener is up, so
-    # wait here, before the dry run and the apply - not only before the reload.
-    say "openclaw platform config: waiting for the gateway to accept connections (up to 120s)"
-    if ! openclaw_wait_gateway_ready; then
-      fail_later "openclaw platform config: openclaw-gateway did not answer /healthz within 120s; ${PLATFORM_PATCH#"${REPO_DIR}/"} not applied"
+    # `config patch` is refused while the gateway is still starting (the
+    # deploy of PR 867); the top of this phase waited for it to start.
+    if [[ "${GATEWAY_STARTED}" -ne 1 ]]; then
+      fail_later "openclaw platform config: openclaw-gateway did not finish starting (/startupz) within 120s; ${PLATFORM_PATCH#"${REPO_DIR}/"} not applied"
     else
       say "openclaw platform config: dry run against the installed schema (writes nothing)"
       # --allow-exec: the patch's channels.telegram.accounts.*.botToken values are
@@ -777,7 +778,10 @@ fi
 if [[ "${STATE_PLUGINS_INSTALLED}" -eq 1 && "${GATEWAY_RECREATED}" -ne 1 ]]; then
   say "official state-dir plugins: recreating openclaw-gateway so it offers the new plugins' tools"
   openclaw_compose up -d --no-deps --force-recreate openclaw-gateway
+  GATEWAY_RECREATED=1
 fi
+# A recreate above starts the gateway again; the checks and reload below need it started.
+if [[ "${GATEWAY_RECREATED}" -eq 1 ]]; then openclaw_await_gateway_started; fi
 "${REPO_DIR}/scripts/ensure-mail-gate.sh" --check || fail_later "mail gate is not running in the gateway; Gmail sends are not held (output above; runbook \"Mail gate\")"
 "${REPO_DIR}/scripts/ensure-exec-single.sh" --check || fail_later "exec single-command rule is not running in the gateway; scheduled runs are not told to send one command per call (output above; runbook \"Exec single-command rule\")"
 "${REPO_DIR}/scripts/ensure-lobster-gate.sh" --check || fail_later "Lobster gate is not running in the gateway; add lobster to tools.allow only after this passes (output above; runbook \"Lobster gate\")"
@@ -809,14 +813,10 @@ fi
 # does not take --allow-exec (OpenClaw 2026.9.5: "does not recognize option
 # --allow-exec"); `secrets audit` does, for the same reason the config patch dry
 # run above does.
-# A compose recreate returns before the gateway listens, so wait for /healthz
-# (openclaw_wait_gateway_ready, up to 120s) before reloading - the platform
-# apply above waits the same way before it writes.
-say "waiting for the gateway to accept connections (up to 120s)"
-GATEWAY_READY=0
-openclaw_wait_gateway_ready && GATEWAY_READY=1
-if [[ "${GATEWAY_READY}" -ne 1 ]]; then
-  fail_later "openclaw-gateway did not answer /healthz within 120s; secrets reload skipped"
+# A reload sent while the gateway is still starting fails, so it runs only once
+# GATEWAY_STARTED (openclaw_await_gateway_started, lib/openclaw-deploy.sh).
+if [[ "${GATEWAY_STARTED}" -ne 1 ]]; then
+  fail_later "openclaw-gateway is not running or did not finish starting (/startupz) within 120s; secrets reload skipped"
 else
   # The CLI gives up after 30s by default, but a reload right after the
   # platform patch's hot config reload took 37s (the 2026-10-07 deploy of PR 305

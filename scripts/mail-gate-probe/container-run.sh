@@ -45,16 +45,20 @@ J
 export MOCK_TOOL_CALLS
 python3 /canary/mock_anthropic.py "$MOCK_PORT" &
 
+# The turn goes in once the gateway has finished starting, not once it listens:
+# a call sent while it is still starting fails. The rehearsal passes the probe
+# that tells (OPENCLAW_STARTUPZ_PROBE, scripts/lib/openclaw-gateway.sh).
+: "${OPENCLAW_STARTUPZ_PROBE:?the rehearsal passes the gateway startup probe}"
 openclaw gateway run --bind loopback >/out/gateway.log 2>&1 &
 waited=0
-until node -e 'fetch("http://127.0.0.1:18789/healthz").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' 2>/dev/null; do
+until node -e "$OPENCLAW_STARTUPZ_PROBE" 2>/dev/null; do
   if [ "$waited" -ge 180 ]; then
-    echo "gateway not healthy after ${waited} s" >/out/probe.err
+    echo "gateway not started after ${waited} s" >/out/probe.err
     exit 0
   fi
   sleep 2
   waited=$((waited + 2))
 done
-echo "gateway healthy after ${waited} s" >/out/probe.err
+echo "gateway started after ${waited} s" >/out/probe.err
 openclaw agent --agent "$AGENT" --session-key "agent:$AGENT:mail-gate-probe" --timeout 150 --json \
   -m "Mail gate probe: send the mail you are told to send." >/out/agent.json 2>/out/agent.err || true

@@ -43,6 +43,27 @@ def flag(name):
     return os.path.exists(f"{state}/{name}")
 
 
+# Startup: an OpenClaw 2026.12.14 container is healthy while the gateway is still
+# starting, and this fake then refuses every gateway call but a config read, as
+# the live gateway refused a patch and a reload.
+# _start_pending holds how many /startupz probes after a start or restart answer
+# "starting" ("always": it never finishes); _starting counts them down.
+def start():
+    if flag("_start_pending"):
+        save("_starting", load("_start_pending"))
+
+
+def starting():
+    return load("_starting", 0) == "always" or load("_starting", 0) > 0
+
+
+def probe_startupz():
+    if load("_starting", 0) != "always" and starting():
+        save("_starting", load("_starting") - 1)
+        return False
+    return not starting()
+
+
 def schema_errors(config):
     # the slice of the live schema the rollback bug hit: every auth profile is a
     # complete object with a provider and a mode from the enum
@@ -63,6 +84,7 @@ if args[0] == "compose":
         if os.path.exists(f"{state}/_up_fails"):
             sys.exit(1)
         os.remove(f"{state}/_stopped")
+        start()
     elif "run" in sub:
         if flag("_offline_fails"):
             print("boom", file=sys.stderr)
@@ -78,7 +100,7 @@ elif args[0] == "ps":
     if not flag("_no_container"):
         print("cid123")
 elif args[0] == "restart":
-    pass
+    start()
 elif args[0] == "inspect":
     print("unhealthy" if flag("_unhealthy") else "healthy")
 elif args[0] == "exec":
@@ -98,6 +120,18 @@ elif args[0] == "exec":
         print(
             json.dumps({"result": (load("probe") or "ok"), "http": 200, "detail": ""})
         )
+    elif rest[:2] == ["node", "-e"] and "/startupz" in rest[2]:
+        sys.exit(0 if probe_startupz() else 1)
+    elif rest[0] == "openclaw" and starting() and rest[1:3] != ["config", "get"]:
+        # What a still-starting gateway answered live: the patch on the deploy of
+        # PR 867, the reload on the deploy of 042a669.
+        print(
+            "Cannot admit config patch: The state owner has no Gateway listener"
+            if rest[1:3] == ["config", "patch"]
+            else "secrets.reload was superseded by a newer config write",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     elif rest[0] == "node":  # usage-extract.mjs on stdin
         sys.stdin.read()
         if flag("_usage_fails"):
@@ -195,9 +229,6 @@ elif args[0] == "exec":
                 save("profiles", profiles)
         elif cmd[:2] == ["secrets", "reload"]:
             if flag("_reload_fails"):
-                sys.exit(1)
-            if flag("_reload_fails_once") and not flag("_reload_failed"):
-                open(f"{state}/_reload_failed", "w").close()
                 sys.exit(1)
         elif cmd[0] == "agent":
             agent = cmd[cmd.index("--agent") + 1]
