@@ -250,19 +250,12 @@ done
 # the files, the gateway (lifekit) reads them.
 mkdir -p "${STATE_DST}/scout-candidates"
 chmod 2775 "${STATE_DST}/scout-candidates"
-if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
-  mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/scout-candidates"
-fi
-# The mountpoint of the vault-page copies Kit reads (scripts/vault-pages,
-# compose/openclaw/docker-compose.yml), made before the `up` for the same reason.
-if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
-  mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/vault-pages"
-fi
-# Kit's staged inbound media, which Kit's Google Workspace connector mounts
-# read-only to attach a Telegram photo to a mail; OpenClaw makes it on the first
-# inbound file, so a workspace that has had none lacks it.
-if [ -d "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace" ]; then
-  mkdir -p "${OPENCLAW_CONFIG_DIR}/agents/kit/workspace/media/inbound"
+# Kit's mountpoints, made before the `up` for the same reason: the scout's, the
+# vault-page copies (scripts/vault-pages) and the staged inbound media Kit's Workspace
+# connector reads, which OpenClaw makes only on Kit's first inbound file.
+KIT_WS="${OPENCLAW_CONFIG_DIR}/agents/kit/workspace"
+if [ -d "${KIT_WS}" ]; then
+  mkdir -p "${KIT_WS}/scout-candidates" "${KIT_WS}/vault-pages" "${KIT_WS}/media/inbound"
 fi
 
 # ─── memory-audit: sync cron assets to the gateway workspace ─────────────────
