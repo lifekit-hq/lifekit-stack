@@ -6,7 +6,7 @@
 # Just Node + HTTP, and the error tracker's SDK (report.js). The bot token comes
 # from $TELEGRAM_BOT_TOKEN in the env.
 
-FROM node:22-trixie-slim
+FROM node:26-trixie-slim
 
 WORKDIR /app
 COPY package.json package-lock.json /app/
