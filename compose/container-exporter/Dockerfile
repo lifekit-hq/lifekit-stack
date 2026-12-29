@@ -5,7 +5,7 @@
 # the other Python services) needs the tracker's SDK. Runs as nobody; the docker socket is
 # readable through the docker group the compose service adds (DOCKER_GID).
 
-FROM python:3.12-alpine
+FROM python:3.15-alpine
 
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
