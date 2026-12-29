@@ -4,6 +4,7 @@ Intent: ensure-mail-gate.sh, ensure-exec-single.sh and ensure-lobster-gate.sh
 were folded into one helper that takes each plugin's id, label and file list,
 so a fix to the install or check logic is made once; each script keeps its
 --check message word for word, and still installs its own files.
+ensure-cron-model-pin.sh (LIS-641) is built on the helper from the start.
 
 Each script runs against a stand-in docker that answers `ps` with one gateway
 id and `plugins list --json` with the listing the deploy box's gateway printed
@@ -49,6 +50,12 @@ GATES = [
         "lobster-gate",
         "Lobster gate",
         "Lobster calls are not held",
+    ),
+    (
+        "scripts/ensure-cron-model-pin.sh",
+        "cron-model-pin",
+        "cron model pin",
+        "rows Kit makes in a chat are saved with no model",
     ),
 ]
 
@@ -130,7 +137,7 @@ def test_each_gate_check_keeps_its_own_messages(tmp_path, script, plugin, label,
     )
 
 
-# The two plugins that keep their node tests beside the files the gateway loads.
+# The plugins that keep their node tests beside the files the gateway loads.
 @pytest.mark.parametrize(
     "script,plugin,files",
     [
@@ -144,8 +151,13 @@ def test_each_gate_check_keeps_its_own_messages(tmp_path, script, plugin, label,
             "lobster-gate",
             ["gate.js", "index.js", "openclaw.plugin.json", "package.json"],
         ),
+        (
+            "scripts/ensure-cron-model-pin.sh",
+            "cron-model-pin",
+            ["index.js", "openclaw.plugin.json", "package.json", "pin.js"],
+        ),
     ],
-    ids=["exec-single", "lobster-gate"],
+    ids=["exec-single", "lobster-gate", "cron-model-pin"],
 )
 def test_each_plugin_gets_only_its_own_files_readable_and_not_writable_by_others(
     tmp_path, script, plugin, files

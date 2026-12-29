@@ -233,6 +233,8 @@ GATEWAY_SCRIPTS = [
     ["scripts/ensure-exec-single.sh", "--check"],
     ["scripts/ensure-lobster-gate.sh"],
     ["scripts/ensure-lobster-gate.sh", "--check"],
+    ["scripts/ensure-cron-model-pin.sh"],
+    ["scripts/ensure-cron-model-pin.sh", "--check"],
     ["scripts/ensure-skills.sh"],
     ["scripts/ensure-video-drop-door.sh"],
     ["scripts/upgrade-smoke/openclaw.sh"],

@@ -62,3 +62,4 @@ video-drop-door scripts/ensure-video-drop-door.sh scripts/lib/gateway-plugin.sh 
 mail-gate scripts/ensure-mail-gate.sh scripts/lib/gateway-plugin.sh compose/openclaw-gateway/plugins/mail-gate
 exec-single scripts/ensure-exec-single.sh scripts/lib/gateway-plugin.sh compose/openclaw-gateway/plugins/exec-single
 lobster-gate scripts/ensure-lobster-gate.sh scripts/lib/gateway-plugin.sh compose/openclaw-gateway/plugins/lobster-gate
+cron-model-pin scripts/ensure-cron-model-pin.sh scripts/lib/gateway-plugin.sh compose/openclaw-gateway/plugins/cron-model-pin

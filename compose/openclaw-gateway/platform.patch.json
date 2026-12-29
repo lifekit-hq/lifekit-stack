@@ -38,6 +38,7 @@
       "mail-gate",
       "exec-single",
       "lobster-gate",
+      "cron-model-pin",
       "lobster",
       "searxng"
     ],
@@ -63,6 +64,9 @@
         "enabled": true
       },
       "lobster-gate": {
+        "enabled": true
+      },
+      "cron-model-pin": {
         "enabled": true
       },
       "lobster": {

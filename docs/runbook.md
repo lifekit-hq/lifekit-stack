@@ -2913,8 +2913,9 @@ back on that date: OpenClaw loads daily notes only on a bare `/new` or `/reset` 
 `evening-plan-note` writes the next note's Open items from deadlines and open calls only, and
 `today-brief` reads only the note's Plan block. A Kit promise of 2026-12-27 to check for a reply by
 2027-01-03 lapsed that way, dropped from the next two notes with no row behind it. A row Kit makes in a
-conversation records that conversation's session key, so the cron declarations check lists it as a
-`note` and `apply` never edits it ("Cron declarations check"); the row removes itself once its run succeeds.
+conversation is saved on the cron model ("Cron model pin") and records that conversation's session key, so
+when it is on another model the cron declarations check lists it as a `note` and `apply` never edits it
+("Cron declarations check"); the row removes itself once its run succeeds.
 
 - **One source:** `defaults/agents/shared/receipts.md`, between its `lifekit:receipts` marker
   lines, spliced by the same `scripts/ensure-dev-problem-block.sh` as the two blocks above (all
@@ -3763,6 +3764,42 @@ become objects and the words of each proposed reply, then the card of step 5.
 - **Live proof:** a scheduled `needs-you-digest` run after the deploy and the operator steps above; the run's
   tool calls show two `lobster` calls and no exec call for the reads, and `lobster-gate:` lines in the
   gateway log show one `allowed a run call` and one `allowed a resume call`.
+
+### Cron model pin
+
+A row Kit saves with its `automations` tool in a chat (a reminder, a follow-up) carries no model unless Kit
+names one. OpenClaw 2026.12.14 then picks the model at each run: the target session's `/model` override, else
+the subagent model (`agents.defaults.subagents.model`, the cron model in `platform.patch.json`), else Kit's
+own model, Opus. So such a row runs on the cron model only while the subagent model is the cron model and
+the session has no override, and the deploy cannot repin it afterwards: OpenClaw drops the requester the
+conversation granted the row on any operator edit of its model ("Cron declarations check", rule
+`cron_model_agents`). On 28 Dec Kit saved a one-shot follow-up this way.
+
+- **Seam:** the `cron-model-pin` gateway plugin (`compose/openclaw-gateway/plugins/cron-model-pin`, the same
+  layout as `mail-gate`; `pin.js` decides, `pin.test.mjs` tests it). Its `before_tool_call` hook sees each
+  `automations` (or `cron`) call of the agents in `PINNED_AGENTS` (the `cron_model_agents` agents;
+  `test_cron_model_pin.py` keeps the two equal). On an `add` whose payload is an agent turn and names no
+  model, it returns the job with the cron model set where the tool reads it (`payload.model`, or the flat
+  `model` beside the payload), and the host merges that over the call's top-level keys before the row is
+  saved. Every other field stays as Kit sent it, so the row keeps its owner and requester. The job is read
+  wherever the tool reads it: `job` as an object or its JSON text, a nested `job.data` or `job.job`, or the
+  flat fields. The cron model is `agents.defaults.model.primary` of the live config, used only when
+  `agents.defaults.modelPolicy.allow` names it.
+- **Limits:** it only adds a model the call left out and never blocks a call. A row that names its model keeps
+  it, and the cron check lists it as a note when that is not the cron model. It leaves another agent's row,
+  an `update` (a payload changed to an agent turn there keeps no model), a `systemEvent` or `script` payload
+  and a job holding a key OpenClaw repairs before reading it (a padded or dotted one). A fault in the hook
+  lets the call through, and the row is saved with no model as before. A row saved before the pin stays as
+  it was saved until it runs or is removed.
+- **Install and verify:** the deploy's configure phase runs `scripts/ensure-cron-model-pin.sh` and, after the
+  platform patch, `--check` (`enabled and loaded`), red when the pin is off. The gateway log has
+  `cron-model-pin: set the cron model <model> on an automations add by kit` for each pinned add and
+  `cron-model-pin: left an automations add by kit as it is: <why>` for each one it left. Live proof is the
+  next row Kit makes in a chat: `openclaw cron list --all --json` shows its `payload.model` equal to the cron
+  model, and the cron declarations check lists no note for it.
+- **Turn it off:** remove `cron-model-pin` from `plugins.allow` and its entry in `platform.patch.json`, and the
+  deploy check with it (a PR); revert and redeploy undoes the whole change. Kit's chat-made rows are then
+  saved with no model again.
 
 ### Calendar writer deny
 
@@ -5242,10 +5279,13 @@ owns), and `scripts/cron/reconcile.py` is the one reconciler (issue 842):
   account (`<cron model>@anthropic:api-key`) is drift, since that account is gone ("Inference accounts"). A row
   the manifest does not declare that Kit made itself with its `automations` tool in a conversation (its `owner`
   has a `sessionKey`, which `openclaw cron add` never records) is a `note` instead, and `apply` never edits it:
-  the tool saves such a row with no model, so it runs on the model Kit's chat picks, and OpenClaw 2026.12.14
-  drops the requester that conversation granted the row on any operator edit of its model, so the row's next
-  run could start without the owner's authority. Such a row is usually a one-shot (`deleteAfterRun`) that
-  removes itself after it runs.
+  OpenClaw 2026.12.14 drops the requester that conversation granted the row on any operator edit of its
+  model, so the row's next run could start without the owner's authority. The `cron-model-pin` plugin saves
+  such a row on the cron model when Kit leaves the model out ("Cron model pin"), so a note is a row Kit gave
+  another model, one the pin left (the gateway log says why) or one saved before the pin. It stays a note,
+  not drift: the only fix `apply` has is the edit that drops the requester, and a deploy whose check fails
+  on a row it must not touch would stay red until the row runs. Such a row is usually a one-shot
+  (`deleteAfterRun`) that removes itself after it runs.
   `retired_names`: a row whose message or argv names a retired script or CLI (`day-check.sh`, `nudge.sh`,
   `workout-claw`, `gym.js`) is drift, enabled or not. `message_target`: a model-turn row whose prompt asks the
   message tool for a send or an edit that names no target, or says to leave it out (`no to`), is drift, enabled

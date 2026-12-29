@@ -187,6 +187,21 @@ jobs:
             -v "$GITHUB_WORKSPACE/compose/openclaw-gateway/plugins/lobster-gate:/app:ro" -w /app \
             node:22-trixie-slim node --test
 
+  cron-model-pin-tests:
+    name: Tests (cron-model-pin plugin)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # The cron model pin is dependency-free node, like the Lobster gate. Its
+      # tests read the cron model from platform.patch.json, two folders up, so
+      # the whole checkout is mounted.
+      - name: Run cron-model-pin tests
+        run: |
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo/compose/openclaw-gateway/plugins/cron-model-pin \
+            node:22-trixie-slim node --test
+
   crew-limits:
     name: Crew limits (install and undo on a throwaway Docker)
     # A hosted runner's own Docker daemon and systemd are discarded after the
