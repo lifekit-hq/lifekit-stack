@@ -13,29 +13,36 @@ Speech is ffmpeg to whisper (media.py). Frames are one still every 5 s, at most
 them; each run deletes frames older than a day. Videos over 15 minutes or
 100 MB are refused.
 
-A reel or a file takes at most WATCH_SECONDS (300 s) in all, well inside an
-agent's exec limit (OpenClaw's default is 1800 s): every step gets what is left
-of it, and when whisper is still going at the end it is stopped and the speech
-it printed so far is kept, with the second it reached. Whisper on the gateway's
-CPU can take longer than the video itself.
+A reel or a file takes at most WATCH_SECONDS (3540 s) in all, a minute inside
+the exec deadline the skill tells the agent to give it (3600 s), and once the
+video's length is known, no longer than its speech needs: a minute to start,
+then 3.5 times the length, so a 15-minute video gets 54 minutes. Every step gets
+what is left of it, and when whisper is still going at the end it is stopped and
+the speech it printed so far is kept, with the second it reached. While it runs,
+a "Progress: " line every 5 minutes keeps OpenClaw's 15-minute no-output notice
+from calling a long run stalled.
 
 A download and its audio live in a work folder under the temp dir
 (watch-work/<pid>-...), deleted when the run ends, by a SIGTERM or SIGHUP too;
 a run killed outright leaves its folder, and the next run deletes the folder of
 every run that is gone.
 
-stdout is the words, then the frame paths. A line starting "watch unavailable
-- " is a normal answer (Instagram hides the reel from a server or does not send
-it in time, the PC is off, too long, too big): exit 0. Exit 1 is an unexpected
-failure (reason on stderr), exit 2 a usage error.
+stdout is the words, then the frame paths, then a last line naming a file
+beside the frames that holds all of it ("Whole output: <path>"): OpenClaw's
+completion wake shows only the end of a long output, and the agent's read tool
+cannot open the exec's own log outside its workspace. A line starting "watch
+unavailable - " is a normal answer (Instagram hides the reel from a server or
+does not send it in time, the PC is off, too long, too big): exit 0. Exit 1 is
+an unexpected failure (reason on stderr), exit 2 a usage error.
 
 Env: WATCH_DIR      where frames go (default Kit's workspace, watch/)
-     WATCH_SECONDS  the time limit of a run (default 300)
+     WATCH_SECONDS  the time limit of a run (default 3540)
      plus media.py's and transcript.py's (YT_DLP, VIDEO_FFMPEG, VIDEO_WHISPER ...)
 """
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import shutil
@@ -58,7 +65,21 @@ FRAME_EVERY = 5
 MAX_FRAMES = 12
 FRAME_WIDTH = 512
 FRAMES_KEPT_SECONDS = 24 * 3600
-TIME_LIMIT = 300
+# The exec deadline the skill tells the agent to pass (timeoutSeconds; OpenClaw's
+# own default, 1800 s, is too short for a 15-minute video). The run ends a
+# minute inside it, so its own stop, which keeps the speech heard so far, ends
+# it rather than the exec's kill.
+EXEC_SECONDS = 3600
+TIME_LIMIT = EXEC_SECONDS - 60
+# What whisper base needs for a video's speech: a minute to start, then up to
+# 3.5 times the video's length. It ran at about 1.7 times on the gateway's busy
+# CPU (LIS-692's proof turn) and 2.2 in a gateway-image container while the box
+# ran builds (LIS-711), and 15 minutes at 3.5 times fits inside TIME_LIMIT.
+SPEECH_START_SECONDS = 60
+SPEECH_FACTOR = 3.5
+# Under OpenClaw's 15-minute no-output notice (EXEC_STALL_QUIET_MS), which an
+# agent read as a hung run and killed (LIS-692).
+PROGRESS_SECONDS = 300
 DOWNLOAD_SECONDS = 240
 FRAMES_SECONDS = 300
 # Kept back from whisper for what follows it: reading its output and printing.
@@ -96,8 +117,18 @@ class Clock:
     """The run's time limit: what each step may still take."""
 
     def __init__(self, seconds: float) -> None:
-        self.limit = seconds
-        self.end = time.monotonic() + seconds
+        self.start = time.monotonic()
+        self.end = self.start + seconds
+
+    @property
+    def limit(self) -> float:
+        """The whole run's time limit, counted from its start."""
+        return self.end - self.start
+
+    def fit(self, seconds: float) -> None:
+        """End no later than the speech of a video this long needs."""
+        need = SPEECH_START_SECONDS + SPEECH_FACTOR * seconds
+        self.end = min(self.end, time.monotonic() + need)
 
     def left(self, cap: float, keep: float = 0) -> float:
         """At most cap seconds, and no more than is left after keeping keep
@@ -230,7 +261,8 @@ def cut_frames(path: Path, out: Path, timeout: float) -> list[Path]:
 def watch(
     path: Path, source: str, seconds: float | None, watch_dir: Path, clock: Clock
 ) -> int:
-    """Print the words and the frames of a media file. Never deletes the file."""
+    """Print the words and the frames of a media file, and keep all of it in a
+    file beside the frames. Never deletes the media file."""
     prune(watch_dir, time.time())
     out = watch_dir / uuid.uuid4().hex[:12]
     frames = cut_frames(path, out, clock.left(FRAMES_SECONDS))
@@ -238,14 +270,30 @@ def watch(
         shutil.rmtree(out, ignore_errors=True)
         print(NO_FFMPEG_LINE)
         return 0
+    length = f"{seconds:.0f} s" if seconds else "unknown"
+    of = f" of {length}" if seconds else ""
+    if seconds:
+        clock.fit(seconds)
+    print(
+        f"Progress: hearing the speech{of}; this run ends within "
+        f"{math.ceil(clock.left(clock.limit) / 60)} min.",
+        flush=True,
+    )
+
+    def heard(at: float) -> None:
+        print(f"Progress: {at:.0f} s{of} heard so far.", flush=True)
+
     with work_dir() as tmp:
         text, lang, err, stopped_at = media.speech(
-            path, Path(tmp), clock.left(clock.limit, keep=WRAP_UP_SECONDS)
+            path,
+            Path(tmp),
+            clock.left(clock.limit, keep=WRAP_UP_SECONDS),
+            progress=heard,
+            every=PROGRESS_SECONDS,
         )
     if err:
         print(f"watch failed: {err}", file=sys.stderr)
         return 1
-    length = f"{seconds:.0f} s" if seconds else "unknown"
     covered = len(frames) * FRAME_EVERY
     lines = [f"Source: {source}", f"Length: {length}"]
     if text:
@@ -256,7 +304,6 @@ def watch(
             text,
         ]
         if stopped_at is not None:
-            of = f" of {length}" if seconds else ""
             lines.append(
                 f"The {clock.limit:.0f} s time limit stopped the speech at "
                 f"{stopped_at:.0f} s{of}."
@@ -273,6 +320,9 @@ def watch(
         lines.append(f"{i * FRAME_EVERY:>4} s  {f}")
     if seconds and seconds > covered:
         lines.append(f"The frames cover the first {covered} s of {length}.")
+    whole = out / "watch.txt"
+    whole.write_text("\n".join(lines) + "\n")
+    lines.append(f"Whole output: {whole}")
     print("\n".join(lines))
     return 0
 

@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -396,13 +397,18 @@ def heard_so_far(said: str) -> tuple[str, float]:
 
 
 def transcribe(
-    wav: Path, out: Path, timeout: float = 1800
+    wav: Path,
+    out: Path,
+    timeout: float = 1800,
+    progress: Callable[[float], None] | None = None,
+    every: float = 300,
 ) -> tuple[str, str, str, float | None]:
     """(text, detected language, error, stopped at). stopped at is None when
     whisper heard the whole file; when timeout seconds stopped it first, it is
     the second the printed segments reach, and text is those segments. Whisper
     prints the language it detected; a forced VIDEO_WHISPER_LANG is reported
-    as given."""
+    as given. progress, when given, is called every `every` seconds while
+    whisper runs, with the second its printed segments reach."""
     cmd = [
         os.environ.get("VIDEO_WHISPER", "whisper"),
         "--model",
@@ -420,41 +426,62 @@ def transcribe(
         cmd += ["--language", forced]
     cmd.append(str(wav))
     log = out / "whisper.log"
+    errors = out / "whisper.err"
+    end = time.monotonic() + timeout
     stopped = False
     # stdout goes to a file, unbuffered, so the segments printed before a
-    # timeout's kill are there to read.
-    with log.open("w") as f:
+    # timeout's kill are there to read; stderr to a file too, so a chatty
+    # whisper never fills a pipe nobody reads while it runs.
+    with log.open("w") as f, errors.open("w") as e:
+        p = subprocess.Popen(
+            cmd,
+            stdout=f,
+            stderr=e,
+            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        )
         try:
-            r = subprocess.run(
-                cmd,
-                stdout=f,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=timeout,
-                check=False,
-                env={**os.environ, "PYTHONUNBUFFERED": "1"},
-            )
-        except subprocess.TimeoutExpired:
-            stopped = True
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    stopped = True
+                    break
+                try:
+                    p.wait(timeout=min(left, every) if progress else left)
+                    break
+                except subprocess.TimeoutExpired:
+                    if progress and time.monotonic() < end:
+                        progress(heard_so_far(log.read_text(errors="replace"))[1])
+        finally:
+            # A stop at the time limit, or the SIGTERM a caller turns into an
+            # exit, must not leave whisper running on the CPU.
+            if p.poll() is None:
+                p.kill()
+                p.wait()
     said = log.read_text(errors="replace")
     seen = re.search(r"Detected language:\s*(\S+)", said)
     lang = forced or (seen.group(1) if seen else "unknown")
     if stopped:
-        text, end = heard_so_far(said)
-        return text, lang, "", end
+        text, end_at = heard_so_far(said)
+        return text, lang, "", end_at
     txt = out / f"{wav.stem}.txt"
-    if r.returncode != 0 or not txt.is_file():
-        error = last_error(r.stderr or said or "whisper produced no text")
+    if p.returncode != 0 or not txt.is_file():
+        said_err = errors.read_text(errors="replace")
+        error = last_error(said_err or said or "whisper produced no text")
         return "", "", error, None
     return " ".join(txt.read_text(errors="replace").split()), lang, "", None
 
 
 def speech(
-    media: Path, work: Path, timeout: float = 2400
+    media: Path,
+    work: Path,
+    timeout: float = 2400,
+    progress: Callable[[float], None] | None = None,
+    every: float = 300,
 ) -> tuple[str, str, str, float | None]:
     """(text, language, error, stopped at) for a media file in at most about
     timeout seconds; empty text means no speech, or none heard before the stop.
-    stopped at is None when the whole file was heard (transcribe())."""
+    stopped at is None when the whole file was heard; progress and every are
+    transcribe()'s."""
     end = time.monotonic() + timeout
     wav = work / "audio.wav"
     try:
@@ -462,4 +489,6 @@ def speech(
             return "", "", "", None
     except subprocess.TimeoutExpired:
         return "", "", "", 0.0
-    return transcribe(wav, work, max(1.0, end - time.monotonic()))
+    return transcribe(
+        wav, work, max(1.0, end - time.monotonic()), progress=progress, every=every
+    )
