@@ -59,9 +59,9 @@
 # account can read in /proc.
 #
 # One script, five keys and three local senders. authorized_keys names the sender as the command's
-# argument: no argument or "kit" is Kit's key (request ids kit-*); "dashboard"
-# is the dashboard's key (dash-*); "finance-sentry" is finance-sentry's key
-# (fs-*); "openclaw" is the gateway's own key (oc-*);
+# argument: no argument or "kit" is Kit's key (request ids kit-*);
+# "finance-sentry" is finance-sentry's key (fs-*); "openclaw" is the gateway's
+# own key (oc-*);
 # "connector" is memory-mcp's key (cn-*), the
 # chat apps' one door into the Inbox; "expiry" has no key: the host's
 # lifekit-expiry-inbox.service runs this script itself (exp-*); "scout" has no key
@@ -80,7 +80,7 @@ readonly AXI_BIN='__INFINITARY_AXI__'
 readonly WATCHDOG='__APP_WATCHDOG__'
 readonly MAX_BYTES=32768        # refuse, never truncate
 readonly MAX_NOTES_PER_HOUR=30  # every note wakes the first mate
-readonly AXI_TIMEOUT=15         # seconds; under the dashboard client's 20
+readonly AXI_TIMEOUT=15         # seconds; under the 20-second caller timeout
 readonly RECEIPTS_DEADLINE=12   # seconds for all pages; plus the lock wait, under that 20
 readonly RECORD_DEADLINE=20     # seconds for every attempt of a count; under lens.py's 40
 readonly MAX_APP_READS_PER_HOUR=60
@@ -97,7 +97,6 @@ esac
 # Who this connection is: set by the pinned command= argument, never by the client.
 case "${1-kit}" in
   kit) SENDER=kit ID_PREFIX=kit- ;;
-  dashboard) SENDER=dashboard ID_PREFIX=dash- ;;
   finance-sentry) SENDER=finance-sentry ID_PREFIX=fs- ;;
   openclaw) SENDER=openclaw ID_PREFIX=oc- ;;
   expiry) SENDER=credential-expiry ID_PREFIX=exp- ;;

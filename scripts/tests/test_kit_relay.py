@@ -329,7 +329,6 @@ def test_installer_installs_only_as_root(relay):
         ((), "kit-20261217-abc", "kit"),
         ((), "kit-held-0123456789abcdef-20261217", "kit-held"),
         (("kit",), "kit-20261217-abc", "kit"),
-        (("dashboard",), "dash-20261217-abc", "dashboard"),
         (("finance-sentry",), "fs-report-42", "finance-sentry"),
         (("openclaw",), "oc-20261217-abc", "openclaw"),
         (
@@ -533,7 +532,6 @@ def test_the_old_home_word_is_refused_with_what_to_do_instead(relay, cmd):
     "sender, prefix",
     [
         ((), "kit-"),
-        (("dashboard",), "dash-"),
         (("finance-sentry",), "fs-"),
         (("openclaw",), "oc-"),
         (("expiry",), "exp-"),
@@ -563,8 +561,6 @@ def test_the_hold_verb_points_at_note(relay, cmd):
         ((), "dash-1", "kit-"),
         ((), "fs-1", "kit-"),
         ((), "oc-1", "kit-"),
-        (("dashboard",), "kit-1", "dash-"),
-        (("dashboard",), "kit-held-1", "dash-"),
         (("finance-sentry",), "dash-1", "fs-"),
         (("openclaw",), "fs-1", "oc-"),
     ],
@@ -595,7 +591,6 @@ def test_unknown_sender_is_refused_before_anything_runs(relay, sender, rid):
     [
         ((), "kit-"),
         ((), "kit-held-"),
-        (("dashboard",), "dash-"),
         (("finance-sentry",), "fs-"),
         (("openclaw",), "oc-"),
     ],
@@ -631,7 +626,6 @@ def test_rate_limit_counts_only_recent_notes(relay):
 @pytest.mark.parametrize(
     "full, sender, rid",
     [
-        ("kit-old-", ("dashboard",), "dash-new"),
         ("dash-old-", (), "kit-new"),
         ("fs-old-", ("openclaw",), "oc-new"),
         ("oc-old-", ("finance-sentry",), "fs-new"),
@@ -700,7 +694,6 @@ def test_receipts_keep_their_shape_with_no_replies(relay):
     "sender, own",
     [
         ((), ["kit-a", "kit-held-b"]),
-        (("dashboard",), ["dash-a"]),
         (("finance-sentry",), ["fs-report-1"]),
         (("openclaw",), ["oc-a"]),
     ],

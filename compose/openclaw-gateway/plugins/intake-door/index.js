@@ -52,7 +52,7 @@ const PARAMETERS = {
     project: {
       type: "string",
       description:
-        "Where the item belongs: the repository that owns it (lifekit-stack, finance-sentry, lifekit-dashboard, lifekit-common, ...), `vault` for the memory vault, or `fleet` when the owner is unclear.",
+        "Where the item belongs: the repository that owns it (lifekit-stack, finance-sentry, lifekit-common, ...), `vault` for the memory vault, or `fleet` when the owner is unclear.",
     },
     title: { type: "string", description: "One line, free of per-run noise (ids, times)." },
     body: { type: "string", description: "What failed or what was asked, with the evidence (error text, id, time)." },

@@ -167,7 +167,7 @@ def test_each_ask_is_logged_with_its_exit_and_steps(relay):
     ]
 
 
-@pytest.mark.parametrize("sender", [("dashboard",), ("finance-sentry",), ("openclaw",),
+@pytest.mark.parametrize("sender", [("finance-sentry",), ("openclaw",),
                                     ("expiry",), ("deploy",)])  # fmt: skip
 def test_no_key_but_kits_may_ask(relay, sender):
     result = relay.run("app restart", sender=sender)

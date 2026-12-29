@@ -281,9 +281,7 @@ def test_steps_with_no_month_read_last_month_in_dublin(relay):
     assert "steps month=last exit=0" in relay.logged()
 
 
-@pytest.mark.parametrize(
-    "sender", [("dashboard",), ("finance-sentry",), ("openclaw",), ("connector",)]
-)
+@pytest.mark.parametrize("sender", [("finance-sentry",), ("openclaw",), ("connector",)])
 def test_steps_are_kits_read_alone(relay, sender):
     relay.record([])
     result, _ = steps(relay, "2026-12", sender)

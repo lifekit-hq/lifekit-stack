@@ -2623,28 +2623,13 @@ and `/usr/local/libexec/kit-relay`, re-apply Kit's old skills list, and remove t
 folder from Kit's workspace. The mount and `extra_hosts` can stay: an empty directory
 gives the gateway nothing.
 
-#### Dashboard sender (proposal box)
+#### Dashboard sender (archived)
 
-The dashboard can queue a `proposal:` or `task:` note for firstmate while Claude quota is
-exhausted (Kit shares that login, so its relay cannot run then). It is a second authorized
-key on the same root-owned forced command, not a second script. A note or `receipts` that
-names a home is refused (exit 64), which includes lifekit-dashboard's older
-answer-a-decision path (the retired decision contract's `POST /decision`).
-
-- **Key:** `/srv/lifekit-secrets/dashboard-relay/` (`id_ed25519`, pinned `known_hosts`,
-  `ssh_config`, the same shape as `kit-relay/`), mounted read-only into the dashboard
-  container at `/run/lifekit/dashboard-relay` (the mount lives in lifekit-dashboard).
-- **Operator step** (once per host): repeat "First key" step 1 with `dashboard-relay` in
-  place of `kit-relay` and `-C dashboard-relay@dashboard`, and `IdentityFile` /
-  `UserKnownHostsFile` under `/run/lifekit/dashboard-relay/`. Authorize it:
-
-  ```bash
-  printf 'restrict,command="/usr/local/libexec/kit-relay dashboard",from="172.16.0.0/12" %s\n' \
-    "$(sudo cat /srv/lifekit-secrets/dashboard-relay/id_ed25519.pub)" >> ~/.ssh/authorized_keys
-  ```
-
-- **Rollback:** delete that authorized_keys line and `sudo rm -r /srv/lifekit-secrets/dashboard-relay`.
-  Kit's relay is untouched.
+lifekit-dashboard sent its proposal and task notes through this forced command
+until the dashboard was archived (lifekit-stack#1426). Its key directory
+`/srv/lifekit-secrets/dashboard-relay/` and its `authorized_keys` line stay on
+the box until the host cleanup runs: delete that line and
+`sudo rm -r /srv/lifekit-secrets/dashboard-relay`. Kit's relay is untouched.
 
 #### finance-sentry sender (problem reports)
 
@@ -7422,8 +7407,8 @@ sudo systemctl start lifekit-capability-gauge.service
 
 ## Weekly release gauge
 
-Each lifekit-hq repo's `.github/workflows/weekly-release.yml` (finance-sentry, lifekit-stack,
-lifekit-dashboard; cron Mondays 00:07 UTC plus `workflow_dispatch`) merges the open
+Each lifekit-hq repo's `.github/workflows/weekly-release.yml` (finance-sentry, lifekit-stack;
+cron Mondays 00:07 UTC plus `workflow_dispatch`) merges the open
 `autorelease: pending` Release Please PR after `gh pr checks --watch --fail-fast`. A failing or
 missing check ends the run red with the PR still open; no pending PR is a green no-op. Those runs
 are on GitHub-hosted runners that cannot reach the box, so the box reads GitHub instead.
@@ -8415,7 +8400,7 @@ nothing restarts Logto or any container.
 
 | Scope | Action class | Accepted by |
 | --- | --- | --- |
-| `fleet:read` | reads of fleet and health data | lifekit-dashboard edge, finance-sentry |
+| `fleet:read` | reads of fleet and health data | finance-sentry |
 | `fleet:recategorise` | reversible recategorisation | finance-sentry |
 | `basket:catalog-add` | product catalog add | basket machine endpoints |
 
@@ -8428,8 +8413,7 @@ no app accepts them.
 Writes that change money, accounts or ownership have no scope here, so no
 token can carry them. An app accepts a token by checking issuer (Logto's
 `/oidc`), audience (the resource indicator) and the scope its endpoint needs.
-The apps themselves are separate work: lifekit-dashboard#217,
-finance-sentry#1355 and basket#62.
+The apps themselves are separate work: finance-sentry#1355 and basket#62.
 
 **Issue** (admin account, a checkout, the crew age key as `SOPS_AGE_KEY` in an
 approved Infinitary Secrets run; re-running changes
@@ -8768,14 +8752,15 @@ rehearsals against a local server. Tests:
 
 ### People serve
 
-`scripts/people/serve.py` is the people tool as a small JSON API, for the
-lifekit-dashboard People page (the page is built in that repo). The dashboard
-holds no Logto, Tailscale or SMTP secret: it calls this service, which runs the
+`scripts/people/serve.py` is the people tool as a small JSON API, for a People
+page in a caller's compose project. Its only caller, lifekit-dashboard's People
+page, is archived (lifekit-stack#1426), so the service has no caller today. A
+caller holds no Logto, Tailscale or SMTP secret: it calls this service, which runs the
 same functions as `people.py` (so Logto, tailnet and mail behave exactly as on
 the CLI) and holds the credentials. It is compose service `people-serve`
 (`compose/docker-compose.yml`, `compose/people-serve/`), contract `none`, on the
 internal network `lifekit-people` (no egress, no host port) plus `default` for
-its own egress. The dashboard reaches it at `http://people-serve:8095`.
+its own egress. A caller on `lifekit-people` reaches it at `http://people-serve:8095`.
 
 **It is off.** The service sits behind the compose profile `people`, so the
 merge deploy's `up -d` neither builds nor starts it, and `deploy.sh` only
@@ -8797,12 +8782,12 @@ secrets in place and widens who can change sign-in):
 2. On the VPS: `docker compose -p compose --env-file /srv/lifekit-secrets/env/compose.env
    -f compose/docker-compose.yml --profile people up -d --build people-serve`.
    This creates the `lifekit-people` network.
-3. In the dashboard's compose project, declare `lifekit-people` as an external
-   network, attach the dashboard to it, and give it the same secret
+3. In a caller's compose project, declare `lifekit-people` as an external
+   network, attach the caller to it, and give it the same secret
    (`PEOPLE_SERVE_SECRET`) as an env var. Nothing else.
 
 To turn it off: `docker compose -p compose ... --profile people stop people-serve`
-(or `rm -sf`), and detach the dashboard. A later merge deploy does not restart it.
+(or `rm -sf`), and detach any caller. A later merge deploy does not restart it.
 
 **Endpoint contract.** All bodies and responses are JSON. Every route but
 `/healthz` needs both headers, else `401` and nothing runs:
@@ -8852,37 +8837,18 @@ Tests: `scripts/tests/test_people_serve.py` (auth rejections, every route, the
 ledger actor, and that a deploy render does not include the service) against
 fake Logto, Tailscale and SMTP servers.
 
-### Fleet agent on the dashboard and basket
+### Fleet agent on basket
 
-The fleet-agent identity (above) is accepted by two of the owner's apps, each
-dormant until its issuer setting is present. The apps live in their own
-repos and deploy from them; this repo owns the edge route and the host
-settings. Owner decision 2026-11-08 is the authority; lifekit-stack#491 is
-the tracking issue. What each switch is, in the order to turn them on (each
-is harmless alone, because an app with no issuer refuses every bearer):
+The fleet-agent identity (above) is accepted by basket, dormant until its issuer
+setting is present. Basket lives in its own repo and deploys from it; this repo
+owns the host settings. Owner decision 2026-11-08 is the authority;
+lifekit-stack#491 is the tracking issue. lifekit-dashboard accepted the identity
+too, until the dashboard was archived and its edge route went with it
+(lifekit-stack#1426).
 
-1. **Edge route (this repo).** `dashboard-machine` in
-   `compose/edge/traefik/dynamic.yml`: a `GET` with an `Authorization: Bearer`
-   header on exactly `/api/fleet`, `/api/fleet/metrics` and `/api/fleet/quota`
-   skips the sign-in check and goes to the dashboard, with
-   `X-Lifekit-Edge-Proof` and `X-Auth-Request-Email` removed. The edge
-   checks nothing about the token. Any other request, a bearer on another
-   path or a non-`GET` included, stays on the `dashboard` router and the
-   sign-in check. Traefik watches the directory, so the merge deploy applies
-   it live with no container restart. Before the dashboard is switched on, a
-   bearer through this route is answered `401` by the dashboard.
-2. **Dashboard.** `FLEET_AGENT_ISSUER=<IDENTITY_ENDPOINT>/oidc` in
-   `/srv/dashboard/.env` (not a secret; the value `deploy.sh` prints on its
-   `identity: issuer` line, the same as the edge's
-   `OAUTH2_PROXY_OIDC_ISSUER_URL`), passed through by the dashboard repo's
-   `deploy/docker-compose.dashboard.yml`, plus the container joining the
-   external `identity-oidc` network so it reads Logto's keys at
-   `http://logto:3001/oidc/jwks` (its defaults for audience and key URL
-   stay). The dashboard repo's `docs/MACHINE-ACCESS.md` has the detail. The
-   change recreates the dashboard container, which needs an explicit routed
-   instruction naming the dashboard container before it is merged or deployed
-   (a general merge word does not cover it).
-3. **Basket.** In `~/.config/basket/env`:
+What the switch is, in the order to turn it on:
+
+1. **Basket.** In `~/.config/basket/env`:
    `FLEET_AGENT_AUTHORITY=<IDENTITY_ENDPOINT>/oidc` (the issuer it pins) and
    `FLEET_AGENT_BACKCHANNEL_AUTHORITY=http://logto:3001/oidc` (where it
    fetches discovery and keys), with the `basket-app` container joined to
@@ -8893,16 +8859,15 @@ is harmless alone, because an app with no issuer refuses every bearer):
    cover it). The Funnel that makes basket public is untouched: the machine
    endpoints are reachable as before, and a fleet token is only accepted on
    the `basket:catalog-add` routes it names.
-4. **finance-sentry.** The same issuer setting when its change lands (its
+2. **finance-sentry.** The same issuer setting when its change lands (its
    own repo; not part of this activation until then).
 
 No secret is set anywhere: the apps verify a signature against Logto's
 published keys, and the fleet's client secret stays in
 `~/.config/firstmate/fleet-agent.env.sops`.
 
-**Verify** after the deploys (a token read from the store, never printed;
-the dashboard through the edge's loopback entrypoint, basket on its
-loopback port):
+**Verify** after the deploy (a token read from the store, never printed;
+basket on its loopback port):
 
 ```bash
 tok() { ( set -a; . <(sops decrypt --input-type dotenv --output-type dotenv ~/.config/firstmate/fleet-agent.env.sops)
@@ -8911,11 +8876,6 @@ tok() { ( set -a; . <(sops decrypt --input-type dotenv --output-type dotenv ~/.c
    -d "scope=$1" http://127.0.0.1:3001/oidc/token ) \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'; }
 T=$(tok fleet:read)
-for p in /api/fleet /api/fleet/metrics /api/fleet/quota; do
-  curl -s -o /dev/null -w "$p %{http_code}\n" -H "Authorization: Bearer $T" http://127.0.0.1:18890$p   # 200; /api/fleet 404
-  curl -s -o /dev/null -w "$p no token %{http_code}\n" http://127.0.0.1:18890$p                       # sign-in redirect, not 200
-done
-curl -s -H "Authorization: Bearer $T" http://127.0.0.1:18890/api/fleet; echo   # {"status":"missing",...}
 P=$(tok basket:catalog-add)
 J='Content-Type: application/json'
 curl -s -o /dev/null -w "catalog add %{http_code}\n" -H "Authorization: Bearer $P" -H "$J" -d '{"name":" "}' http://127.0.0.1:3310/api/products               # 400
@@ -8923,31 +8883,18 @@ curl -s -o /dev/null -w "catalog add, wrong scope %{http_code}\n" -H "Authorizat
 curl -s -o /dev/null -w "catalog read, fleet token %{http_code}\n" -H "Authorization: Bearer $P" http://127.0.0.1:3310/api/products                       # 401
 ```
 
-`/api/fleet` answers `404` with `"status":"missing"` because nothing has
-written the fleet summary it serves since the fleet publisher was retired
-(lifekit-stack#1156); the token was still accepted, since a refused one is
-`401` or `403`.
-
 The catalog add sends a blank name, so it writes nothing: `400` means basket
 accepted the token and refused the name. The catalog read is members-only, so
 a fleet token is `401` there.
 
 A token with the wrong scope is `403`, a missing, malformed, expired or
-wrong-issuer token is `401`. Sign-in is checked by opening the dashboard in a
-browser: it must still send an unsigned-in visit to Logto and back.
+wrong-issuer token is `401`.
 
 **Rollback**, quickest first; each leaves people's sign-in as it is:
 
-- **Stop the dashboard's machine reads at the edge:** remove the
-  `dashboard-machine` router (and its `dashboard-machine-headers`
-  middleware) from `compose/edge/traefik/dynamic.yml` and merge. Traefik
-  reloads it live; no container restarts. A bearer then meets the sign-in
-  check and is refused.
-- **Stop an app accepting the token:** empty `FLEET_AGENT_ISSUER` in
-  `/srv/dashboard/.env` and redeploy the dashboard; empty
-  `FLEET_AGENT_AUTHORITY` (and the backchannel) in `~/.config/basket/env`
-  and redeploy basket. Every bearer is then refused (`401`). Each redeploy
-  recreates that one container.
+- **Stop basket accepting the token:** empty `FLEET_AGENT_AUTHORITY` (and the
+  backchannel) in `~/.config/basket/env` and redeploy basket. Every bearer is
+  then refused (`401`). The redeploy recreates that one container.
 - **Stop the identity itself:** Logto has no disable. `fleet-agent.sh revoke`
   makes tokens scopeless (every app answers `403`); `revoke --delete` stops
   issuing; both leave a token already issued valid for up to an hour (see
@@ -9065,29 +9012,26 @@ URI.
 ## Tailnet sign-in gate
 
 Compose project `edge` (`compose/edge/`) puts one Logto sign-in in front of
-the lifekit dashboard (and the OpenClaw dashboard once
-[its cutover](#openclaw-behind-the-sign-in-gate) has run). DevClaw's console
-was retired with devclaw, so its entrypoint and route are gone. Two services:
+the OpenClaw dashboard once [its cutover](#openclaw-behind-the-sign-in-gate) has run.
+DevClaw's console was retired with devclaw, so its entrypoint and route are gone.
+The lifekit dashboard's surface (tailnet port 18790, entrypoint 18890) went with its
+archive (lifekit-stack#1426). The cutover steps below are the record of how the gate
+was set up for it and for OpenClaw. Two services:
 
 - `traefik`, the forward-auth proxy, with one loopback entrypoint per
-  surface: `127.0.0.1:18890` for the dashboard (and `127.0.0.1:18892` for
-  OpenClaw). Routes are in `compose/edge/traefik/dynamic.yml`, mounted as a
+  surface: `127.0.0.1:18892` for OpenClaw. Routes are in `compose/edge/traefik/dynamic.yml`, mounted as a
   directory and watched, so a route change merged to `main` applies live.
 - `oauth2-proxy`, a confidential OIDC client of Logto. It answers Traefik's
   check for every request from its session cookie. With no session, it sends
   the browser to Logto and back.
 
-The dashboard keeps its URL, `https://<name>:18790`. The cutover only points
-Tailscale Serve's port at the gate instead of at the app, so rolling back is
-pointing it back.
+The dashboard's URL, `https://<name>:18790`, was switched off with its archive.
+OpenClaw's URL is `https://<name>:18789`.
 
 | | Value |
 | --- | --- |
 | Who gets in | Logto users with the role `admin` (others get 403), the role that also makes a Grafana Admin |
 | Session | cookie `_lifekit_edge`, 30 days, refreshed against Logto at most hourly, so a removed role or a deleted user is out within the hour. Host-only, so it covers every port of the tailnet name: one sign-in for both surfaces |
-| Dashboard `/api/*` with no session | 401, not a redirect (a `fetch()` cannot follow the sign-in page) |
-| Dashboard machine clients | one door: a `GET` with a bearer on `/api/fleet`, `/api/fleet/metrics` or `/api/fleet/quota` goes straight to the dashboard, which checks the fleet-agent token itself ([Fleet agent on the dashboard and basket](#fleet-agent-on-the-dashboard-and-basket)) |
-| Dashboard relay proof | after sign-in, the dashboard route adds `X-Lifekit-Edge-Proof` (`RELAY_EDGE_PROOF`) and the signed-in `X-Auth-Request-Email`; the dashboard's relay endpoint requires both, so a container on `lifekit-shared` that calls the dashboard directly is refused. The dashboard's own env carries the same `RELAY_EDGE_PROOF` (`docs/secrets-runbook.md`) |
 | Not behind it | finance-sentry (its own Logto client), Grafana, Logto itself. The OpenClaw gateway goes behind it with its own cutover: [OpenClaw behind the sign-in gate](#openclaw-behind-the-sign-in-gate) |
 
 **Why Traefik and oauth2-proxy.** Tailscale Serve cannot ask anyone before
@@ -9161,34 +9105,21 @@ API](#logto-admin-through-the-management-api), or the admin console):
 sudo tailscale serve --bg --https=18790 http://127.0.0.1:18790
 ```
 
-**Signing out.** `https://<name>:18790/oauth2/sign_out` ends the gate's
-session on the dashboard and on OpenClaw, which answers the same route on its
-port 18789 once its cutover has run. Logto stays signed in, so the next visit
+**Signing out.** `https://<name>:18789/oauth2/sign_out` ends the gate's
+session on OpenClaw. Logto stays signed in, so the next visit
 comes back without a prompt. To end the Logto session too, add `rd` with
 Logto's end-session URL, URL-encoded:
 
 ```
-https://<name>:18790/oauth2/sign_out?rd=https%3A%2F%2F<name>%3A3001%2Foidc%2Fsession%2Fend%3Fclient_id%3D<client id>%26post_logout_redirect_uri%3Dhttps%253A%252F%252F<name>%253A18790%252F
+https://<name>:18789/oauth2/sign_out?rd=https%3A%2F%2F<name>%3A3001%2Foidc%2Fsession%2Fend%3Fclient_id%3D<client id>%26post_logout_redirect_uri%3Dhttps%253A%252F%252F<name>%253A18789%252F
 ```
-
-**The dashboard's service worker.** The dashboard is an installable app. Its
-service worker answers every page navigation from its cache, `/oauth2/...`
-included. So on a device that already has it installed, sign-in and
-sign-out on the dashboard's port never reach the gate. Sign in or out on
-the OpenClaw port instead (18789, once its cutover has run): the cookie is
-shared. Or clear the dashboard's site
-data (or hard-reload) once after the cutover. The fix belongs to the
-dashboard repository: exclude `/oauth2/` from the service worker's
-navigation fallback, and send the browser to `/oauth2/start?rd=<page>` when
-`/api` answers 401.
 
 **Logs.** Neither service writes an access log. Sign-in failures appear in
 `docker logs edge-oauth2-proxy-1`. Traefik logs only warnings and errors.
 
 ## OpenClaw behind the sign-in gate
 
-The OpenClaw dashboard (Control UI) moves behind the same Logto sign-in as the
-lifekit dashboard, so nobody pastes the gateway token
+The OpenClaw dashboard (Control UI) moves behind the Logto sign-in, so nobody pastes the gateway token
 into a browser. The gateway switches to `gateway.auth.mode` `trusted-proxy`:
 it takes the signed-in email that the edge's Traefik sends and grants the
 owner's email `operator.admin` (`gateway.auth.identityScopes`). The URL stays
@@ -9303,7 +9234,7 @@ The cloud-worker artifact routes (`/__openclaw__/worker-bootstrap`, `-bundle`,
 `gateway.auth.password` is not possible across the network: it is honoured
 only for clean loopback/direct callers (see "Why the service clients go
 through the edge"), and the node host is another machine. Switching to token
-mode would undo the sign-in gate for the dashboard. So the node host gets
+mode would undo the sign-in gate for OpenClaw's dashboard. So the node host gets
 routes that bypass the identity check and lean on the gateway's own device
 auth, as the phone app already does.
 
@@ -9548,7 +9479,7 @@ while the gateway is still in token mode.
    without finance-sentry passes). The companion hook
    trigger (`Companion__AgentTriggerUrl`, `http://openclaw-gateway:18789`)
    stays as it is.
-5. **lifekit-dashboard.** Nothing: it does not call the gateway.
+5. **lifekit-dashboard (archived).** Nothing: it did not call the gateway.
 6. **The owner's email.** List the emails the gate admits and pick the
    owner's:
 

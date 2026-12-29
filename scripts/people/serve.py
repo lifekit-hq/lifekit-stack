@@ -3,10 +3,9 @@
 
     serve.py [--bind ADDR] [--port PORT]
 
-The lifekit-dashboard People page calls this over an internal Docker network
-that only the dashboard joins (compose/docker-compose.yml, service
-`people-serve`, profile `people`); the dashboard holds no Logto, Tailscale or
-SMTP secret. The endpoint contract (paths, JSON, errors) is in docs/runbook.md
+A People page calls this over an internal Docker network that only the caller
+joins (compose/docker-compose.yml, service `people-serve`, profile `people`);
+the caller holds no Logto, Tailscale or SMTP secret. The endpoint contract (paths, JSON, errors) is in docs/runbook.md
 "People serve".
 
 Every route but /healthz needs two headers, or the answer is 401 and nothing
@@ -15,7 +14,7 @@ runs:
     X-People-Secret       the shared secret (PEOPLE_SERVE_SECRET), compared in
                           constant time
     X-Auth-Request-Email  the signed-in owner's email, forwarded by the
-                          dashboard; recorded in the Logto admin ledger as the
+                          caller; recorded in the Logto admin ledger as the
                           actor of each invite and resend. Only emails listed
                           in PEOPLE_SERVE_ACTORS (comma-separated) may act; any
                           other is 403 and nothing runs.

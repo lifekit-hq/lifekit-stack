@@ -1,4 +1,4 @@
-# people serve - the people tool's operations as a JSON API for the dashboard's
+# people serve - the people tool's operations as a JSON API for a caller's
 # People page (scripts/people/serve.py, docs/runbook.md "People serve").
 #
 # stdlib only: no pip. The build context is scripts/ (compose/docker-compose.yml),

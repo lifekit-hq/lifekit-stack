@@ -16,7 +16,7 @@
 #   node-exporter         — host metrics (root fs free space today); read-only root
 #    mount, loopback-bound, scraped by prometheus alongside the other targets.
 #   people-serve         — (profile `people`, off by default) the people tool as a JSON API
-#                           for the dashboard's People page; docs/runbook.md "People serve".
+#                           for a caller's People page; docs/runbook.md "People serve".
 #   notify-relay         — the one renderer of owner notifications: a JSON envelope on
 #    /notify (docs/message-format.md) becomes Telegram HTML sent via the Bot API.
 #    Internal-only on :8090.
@@ -481,16 +481,16 @@ services:
 
   people-serve:
     <<: *policy
-    # The people tool's operations as a JSON API for the dashboard's People page
+    # The people tool's operations as a JSON API for a caller's People page
     # (scripts/people/serve.py; docs/runbook.md "People serve"). OFF until the
     # owner turns it on: the `people` profile keeps `up -d` (every merge
     # deploy) from building or starting it, and it needs secrets that are not
-    # in place. Starting it (and the dashboard joining `people-internal`) is a
+    # in place. Starting it (and a caller joining `people-internal`) is a
     # runbook step.
     #
-    # Holds the Logto M2M, Tailscale and SMTP credentials the dashboard must
+    # Holds the Logto M2M, Tailscale and SMTP credentials a caller must
     # not. Reached only at http://people-serve:8095 over `people-internal`
-    # (internal, no egress: only the dashboard joins it); `default` is its
+    # (internal, no egress: only a caller joins it); `default` is its
     # egress to Logto, the Tailscale API and Gmail. Every request carries
     # PEOPLE_SERVE_SECRET and the signed-in owner's email.
     profiles:
@@ -558,8 +558,8 @@ networks:
   # once by scripts/deploy.sh before the first `up`.
   identity-oidc:
     external: true
-  # people-serve <-> the dashboard, nothing else. `internal` means no egress and
-  # no host publishing; the dashboard's compose project declares it external
+  # people-serve <-> a caller, nothing else. `internal` means no egress and
+  # no host publishing; a caller's compose project declares it external
   # and joins it (docs/runbook.md "People serve"). Created when the `people`
   # profile first comes up.
   people-internal:

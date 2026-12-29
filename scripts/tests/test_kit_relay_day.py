@@ -170,9 +170,7 @@ def test_day_with_no_date_reads_today(relay):
     assert "day day=today exit=0" in relay.logged()
 
 
-@pytest.mark.parametrize(
-    "sender", [("dashboard",), ("finance-sentry",), ("openclaw",), ("connector",)]
-)
+@pytest.mark.parametrize("sender", [("finance-sentry",), ("openclaw",), ("connector",)])
 def test_day_is_kits_read_alone(relay, sender):
     result, _ = day(relay, "2026-12-27", sender)
     assert result.returncode == 64
