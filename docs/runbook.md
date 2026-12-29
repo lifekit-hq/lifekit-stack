@@ -376,8 +376,7 @@ reason, so the audit's active list holds only what nobody accepted ("OpenClaw au
 - `gateway.trusted_proxy_auth` and `gateway.trusted_proxy_device_auto_approve`: the sign-in gate is the
   only ingress ("OpenClaw behind the sign-in gate").
 - `plugins.code_safety` for `intake-door` (execFile of `ssh` to the host relay, item text on stdin,
-  permanent) and `video-drop-door` (execFile of `python3 video.py`, until SCR-157 removes the video
-  glue): each accepts its one critical pattern only.
+  permanent) and `video-drop-door` (retired with the video drop door): each accepts its one critical pattern only.
 - `tools.exec.fs_tools_disabled_but_exec_enabled`: the reader, whose exec allowlist holds only its door
   script (`ensure-agents.sh` converges it; the check fails on any extra path).
 - `tools.exec.agent_skill_mcp_boundary_drift` and `plugins.tools_reachable_permissive_policy`: Kit,
@@ -396,8 +395,7 @@ Kit's `tools.exec.mode` is `ask` (`defaults/agents/kit/agent.json`): a command t
 allowlist raises an approval and runs only after the owner's yes; with no answer in 30 minutes it is
 denied (`askFallback` stays `deny`). The prompt goes to the owner's Telegram DM through
 `channels.telegram.execApprovals` in `compose/openclaw-gateway/platform.patch.json`: `approvers` is
-`${LIFEKIT_TELEGRAM_CHAT}` (the owner's numeric Telegram user id, the same value the video drop door
-uses; the gateway and the CLI both receive it from compose), `target` is `dm`, so nobody else can approve.
+`${LIFEKIT_TELEGRAM_CHAT}` (the owner's numeric Telegram user id, the owner's chat; the gateway and the CLI both receive it from compose), `target` is `dm`, so nobody else can approve.
 An allow-always in that prompt adds a per-command entry to Kit's allowlist, which OpenClaw marks
 `source: allow-always`, and the deploy keeps it.
 
@@ -425,7 +423,7 @@ editable by Kit, which the allowlist cannot see),
 `openclaw cron runs <mail reader id> --limit 1 --sort desc --json`, the one `grep` of the health page and
 the Sunday review's `life-state week`, each with its exact arguments (`life-state set` and `get` still
 ask). Every script of a skill Kit sees (its rows in `scripts/skills/manifest.yaml`)
-runs unasked the same way: `transcript.py` of `youtube-transcript` and `video.py` of `video-eval` with any
+runs unasked the same way: `transcript.py` and `watch.py` of `youtube-transcript` and `video.py` of `video-eval` with any
 arguments, and the relay's `relay.sh` only on the two files its skill writes in Kit's workspace
 (`note secondmate-relay/body.txt`, `hold secondmate-relay/held.txt ...`, `receipts`), because it sends a
 file's bytes to the Inbox. The skills teach each command without a redirect or heredoc: the transcript
@@ -3413,11 +3411,9 @@ for a drop) with a confidence line; a build is only a separately named follow-up
 when nothing adoptable exists. Its producer reads and judges the item, and `video.py` checks
 the report against one versioned rubric, keeps it and appends one index row.
 
-**Video intake is retired** (lifekit-stack#1086): a YouTube or Instagram video link, or a
-video file, is answered `video intake is retired: nothing was queued, and no verdict will
-follow`. Nothing is queued, fetched or transcribed. Kit's drop door answers a bare link or a
-file before the model sees it ("Video drop door"); a link inside prose reaches Kit, whose
-skill prints the same reply. Reports and rows from videos judged earlier are kept.
+**Video intake is retired** (lifekit-stack#1086): a video is no longer queued or judged against
+the rubric. Kit watches it instead ("Watching a video") and answers the owner's question about
+it. Reports and rows from videos judged earlier are kept.
 
 - **Skill:** `skills/video-eval` (`SKILL.md`, `video.py`, stdlib only, and `rubric.md`). It
   keeps the envelope and receipt shapes in `video.py` itself and has no store.
@@ -3506,47 +3502,29 @@ Then:
   `sources/<date>-video-<key>-<rubric>.md`: delete that page and its log line in the vault too.
 `/var/lib/lifekit/intake/` holds the only copy of the reports and the index.
 
-### Video drop door
+### Watching a video
 
-The owner's Telegram chat with Kit has a door in front of the model, so answering a video is
-software, not a model turn. A message whose whole trimmed text is one YouTube or Instagram link,
-or that carries one video file, is answered at once with `video intake is retired: nothing was
-queued, and no verdict will follow` ("Video evaluation"). Nothing is queued. Everything else, a
-link inside prose included, reaches Kit's model unchanged.
+Kit hears and sees a video, so a reel or a video file sent on Telegram gets an answer about what
+is in it. There is no door in front of the model any more (the `video-drop-door` plugin was removed,
+LIS-683): every message reaches Kit, which runs `watch.py` of the `youtube-transcript` skill.
 
-- **Seam:** the `video-drop-door` gateway plugin
-  (`compose/openclaw-gateway/plugins/video-drop-door`), a `before_dispatch` hook. A hook that
-  answers `handled` sends its text as the reply and no model turn runs. `before_dispatch`
-  carries no media, so the plugin's `message_received` hook, which the gateway runs for the same
-  message just before, notes the one `video/*` file's saved path under
-  `~/.openclaw/media/inbound/` for it. No parallel Telegram poller.
-- **Who it opens for:** Telegram, account `default`, agent `kit`, a direct (non-group) chat
-  whose id equals `LIFEKIT_TELEGRAM_CHAT` from the env file (passed into the gateway). With the
-  variable empty the door stays shut and Kit gets every message.
-- **Deterministic and untrusted-safe:** the plugin runs
-  `python3 <kit workspace>/skills/video-eval/video.py door <text>` or `door-file <path>` with
-  `execFile` (no shell, the message one argument, 45s cap). `door` takes only printable ASCII
-  with no spaces, an http(s) scheme, no user or password, the default port, and a link
-  `parse_link` reads to a reel shortcode or YouTube id. `door-file` takes only a regular file
-  (not a symlink) with a media suffix, and never reads it. Exit 0 is the reply, exit 2 "not for
-  the door"; a `video failed: ...` line is sent as the answer, and any other failure, a timeout
-  or a missing script lets the message through to Kit.
-- **Caveats:** a video file is answered so whatever its caption says, and so is a Telegram GIF,
-  which arrives as an mp4. The reply does not depend on any model.
-- **Install:** the deploy. The configure phase runs `scripts/ensure-video-drop-door.sh`, which
-  copies the plugin to `/srv/openclaw/config/extensions/video-drop-door` (0644, owned by the
-  deploy account, which the gateway's loader requires) before `platform.patch.json` allows and
-  enables `video-drop-door`. On first enable the patch's restart hint recreates the gateway;
-  later changes to the plugin are applied with `openclaw plugins reload video-drop-door`. No
-  operator step: `LIFEKIT_TELEGRAM_CHAT` is already in the env file.
-- **Verify:** send Kit a bare YouTube link: the retired reply arrives within seconds; send the
-  same link inside a sentence: Kit's model answers.
-  `docker exec "$G" openclaw plugins inspect video-drop-door` shows it loaded with its two
-  hooks.
-- **Turn it off:** remove `video-drop-door` from `plugins.allow` and its entry in
-  `platform.patch.json` (a PR), or, at once, `docker exec "$G" openclaw config patch` with
-  `{"plugins":{"entries":{"video-drop-door":{"enabled":false}}}}`; Kit then takes every message
-  again.
+- **Command:** `python3 /home/node/.openclaw/skills/youtube-transcript/watch.py "<link or saved file>"`,
+  granted unasked to Kit, Ledger and career like `transcript.py`.
+- **Instagram reel, post or `share` link:** downloaded direct with the pinned yt-dlp (no sign-in, no
+  PC, no proxy). **YouTube link or id:** captions through the PC tunnel, as `transcript.py` (no
+  frames; YouTube refuses this host). **Telegram video file:** read in place from its saved path
+  under `~/.openclaw/media/inbound/` and kept.
+- **Words:** ffmpeg to whisper `base`. **Frames:** one still every 5 s, at most 12, 512 px wide, in
+  `WATCH_DIR` (default Kit's workspace, `watch/<id>/`), where Kit's file tools can open them; each
+  run deletes frame folders older than a day. The download is deleted at once.
+- **Caps:** 15 minutes and 100 MB. Over them, or a reel Instagram hides from a server, or the PC
+  off, is one `watch unavailable - ...` line, exit 0.
+- **Limits:** stills, not motion; whisper can mishear names and numbers; Instagram may hide some
+  reels with no sign-in and private reels never work; YouTube still needs the PC. Kit never signs
+  in to Instagram.
+- **Bump yt-dlp:** edit the `fetch` entry of `youtube-transcript` in `scripts/skills/manifest.yaml`.
+- **Verify:** `docker exec "$G" python3 /home/node/.openclaw/skills/youtube-transcript/watch.py <public reel>`
+  prints the speech and frame paths.
 
 ### Mail gate
 

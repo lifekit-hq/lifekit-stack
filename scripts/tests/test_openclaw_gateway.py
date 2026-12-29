@@ -236,7 +236,6 @@ GATEWAY_SCRIPTS = [
     ["scripts/ensure-cron-model-pin.sh"],
     ["scripts/ensure-cron-model-pin.sh", "--check"],
     ["scripts/ensure-skills.sh"],
-    ["scripts/ensure-video-drop-door.sh"],
     ["scripts/upgrade-smoke/openclaw.sh"],
 ]
 

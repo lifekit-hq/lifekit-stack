@@ -1,22 +1,15 @@
 #!/usr/bin/env python3
 """File an item its producer has judged against the intake rubric (rubric.md
-beside this file): check the report, keep it and append one index row. Video
-intake is retired: a video link or a video file is answered so, and nothing is
-queued, fetched or transcribed.
+beside this file): check the report, keep it and append one index row. A video
+is not judged here: a video link or a video file is pointed to the
+youtube-transcript skill's watch.py, which hears and sees it.
 
-    video.py <link or media file>             a video: answers that intake is retired
-    video.py door <message text>              Kit's drop door: a bare video link
-    video.py door-file <saved video>          Kit's drop door: a video file
+    video.py <link or media file>             a video: names watch.py (exit 2)
     video.py idea [file]                      file a judged idea's report (scout)
     video.py link [file] --origin O [--check] file a judged link's or article's report
     video.py note [file] --origin O [--check] file a judged text note's report
     video.py repo [file] --origin O [--check] file a judged repo's or tool's report
     video.py index                            the index of every item judged
-
-The door subcommands are run by the video-drop-door gateway plugin before
-Kit's model sees a Telegram message (docs/runbook.md, "Video drop door"):
-exit 0 prints the retired reply, exit 2 means the message is not for the door
-and goes to the model unchanged.
 
 Origin is who sent the item: kit (the owner on Telegram), firstmate (the owner
 in chat, filed on the host) or scout (the ideas scout). It is recorded with the
@@ -97,7 +90,10 @@ NOT_A_CODE = {"audio"}
 POST_KINDS = {"reel", "reels", "p", "tv"}
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
-RETIRED = "video intake is retired: nothing was queued, and no verdict will follow"
+WATCH = (
+    "a video is watched, not judged here: run watch.py of the youtube-transcript skill "
+    "on the link or the saved file"
+)
 IDEA = "idea"
 IDEA_FIELDS = ("claim", "source")
 IDEA_MODE = "claim-check"
@@ -113,7 +109,7 @@ ORIGINS = ("kit", "firstmate", "scout")
 # The envelope flags beyond --origin; any of them given means an envelope.
 ENVELOPE_FLAGS = ("owner", "class", "acceptance", "fingerprint", "thread")
 USAGE = (
-    "usage: video.py <link or media file> | door <message text> | door-file <saved video>\n"
+    "usage: video.py <link or media file>\n"
     "       video.py idea [file] < report\n"
     "       video.py link [file] --origin kit|firstmate|scout [--check] < report\n"
     "       video.py note [file] --origin kit|firstmate|scout [--check] < report\n"
@@ -346,44 +342,6 @@ def load_rubric(path: Path | None = None) -> Rubric:
     return Rubric(path, int(meta["version"]), lists)
 
 
-# --- the drop door ------------------------------------------------------------------
-#
-# Kit's Telegram chat has a door in front of the model (the video-drop-door
-# plugin, compose/openclaw-gateway/plugins/video-drop-door): a message that is
-# one bare video link, or that carries a video file, is answered here with the
-# retired reply, no model turn.
-
-DOOR_MAX = 2048
-
-
-def door_link(text: str) -> Item | None:
-    """The video a message names when its whole text, trimmed, is one YouTube
-    or Instagram link; None for anything else, a link inside prose included.
-    Strict on shape: printable ASCII with no spaces, an explicit http(s)
-    scheme, no user or password, no port but the default."""
-    t = text.strip()
-    if not t or len(t) > DOOR_MAX or not (t.isascii() and t.isprintable()):
-        return None
-    if " " in t:
-        return None
-    try:
-        u = urlparse(t)
-        port = u.port
-    except ValueError:
-        return None
-    if u.scheme.lower() not in ("http", "https") or not u.hostname:
-        return None
-    if u.username is not None or u.password is not None or port not in (None, 80, 443):
-        return None
-    return parse_link(t)
-
-
-def door(text: str) -> str | None:
-    """The door for a message's text: the retired reply for a video link, or
-    None to leave it to the model."""
-    return None if door_link(text) is None else RETIRED
-
-
 def _media_file(media: Path) -> bool:
     """A regular file, not a link, with a media suffix. Never read."""
     try:
@@ -391,12 +349,6 @@ def _media_file(media: Path) -> bool:
     except FileNotFoundError:
         return False
     return stat.S_ISREG(st.st_mode) and media.suffix.lower() in MEDIA_SUFFIXES
-
-
-def door_file(media: Path) -> str | None:
-    """The door for a file the gateway saved: the retired reply for a video
-    file, else None."""
-    return RETIRED if _media_file(media) else None
 
 
 # --- the report ---------------------------------------------------------------------
@@ -722,7 +674,7 @@ def _file_direct(
             what = "the primary source" if kind == IDEA else "the item"
             r, errors = None, [f"Source: must be the http(s) link of {what}"]
         elif kind in (LINK, REPO) and parse_link(r.head["source"]) is not None:
-            why = "Source: is a YouTube or Instagram video: video intake is retired"
+            why = "Source: is a YouTube or Instagram video: a video is watched, not judged"
             r, errors = None, [why]
         else:
             url = normalize_url(r.head["source"])
@@ -987,16 +939,12 @@ def _flags(args: list[str]) -> tuple[list[str], str, bool, dict]:
 
 
 def main(argv: list[str]) -> int:
-    # The door's argument is the owner's message as sent, never read for flags.
-    door_cmd = argv[1] if len(argv) == 3 and argv[1] in ("door", "door-file") else ""
-    args, origin, check, fields = (
-        ([], "kit", False, {}) if door_cmd else _flags(argv[1:])
-    )
-    if not door_cmd and (not args or args[0] in ("-h", "--help")):
+    args, origin, check, fields = _flags(argv[1:])
+    if not args or args[0] in ("-h", "--help"):
         print(__doc__.split("\n\n")[0] + "\n" + USAGE, file=sys.stderr)
         return 2
     os.umask(0o077)
-    cmd, rest = (door_cmd, argv[2:]) if door_cmd else (args[0], args[1:])
+    cmd, rest = args[0], args[1:]
     try:
         if fields:
             # A door refuses an item missing a field, before it files anything.
@@ -1010,13 +958,6 @@ def main(argv: list[str]) -> int:
             except ValueError as e:
                 print(f"video refused: {e}", file=sys.stderr)
                 return 2
-        if cmd in ("door", "door-file"):
-            out = door(rest[0]) if cmd == "door" else door_file(Path(rest[0]))
-            if out is None:
-                print("not for the door", file=sys.stderr)
-                return 2
-            print(out)
-            return 0
         if cmd == "idea" and len(rest) <= 1 and "--origin" not in argv:
             text = Path(rest[0]).read_text() if rest else sys.stdin.read()
             code, out = file_idea(text, fields=fields)
@@ -1035,8 +976,7 @@ def main(argv: list[str]) -> int:
             )
             return 0
         if (
-            cmd in ("idea", "link", "note", "repo", "index", "door", "door-file")
-            or rest
+            cmd in ("idea", "link", "note", "repo", "index") or rest
         ):
             print(USAGE, file=sys.stderr)
             return 2
@@ -1046,8 +986,8 @@ def main(argv: list[str]) -> int:
                 file=sys.stderr,
             )
             return 2
-        print(RETIRED)
-        return 0
+        print(WATCH, file=sys.stderr)
+        return 2
     except FileNotFoundError as e:  # the report file
         print(f"video failed: {e.filename} is not there", file=sys.stderr)
         return 1

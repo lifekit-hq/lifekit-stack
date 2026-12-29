@@ -135,6 +135,8 @@ agents:
       - pattern: python3
         argPattern: '^/home/node/\.openclaw/skills/youtube-transcript/transcript\.py( .+)?$'
       - pattern: python3
+        argPattern: '^/home/node/\.openclaw/skills/youtube-transcript/watch\.py( .+)?$'
+      - pattern: python3
         argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/video-eval/video\.py( .+)?$'
       # The relay sends a file's bytes to the Infinitary Inbox, so only the two
       # files its skill writes in Kit's workspace, never a path Kit is handed.
@@ -253,6 +255,8 @@ agents:
       # the answer.
       - pattern: python3
         argPattern: '^/home/node/\.openclaw/skills/youtube-transcript/transcript\.py( .+)?$'
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/skills/youtube-transcript/watch\.py( .+)?$'
 
   # Paused (career-weekly is off), but the entry and its bot stay. Its exec asks the
   # owner on Telegram like Kit's, and its one grant is youtube-transcript's script,
@@ -265,6 +269,8 @@ agents:
     exec_grants:
       - pattern: python3
         argPattern: '^/home/node/\.openclaw/skills/youtube-transcript/transcript\.py( .+)?$'
+      - pattern: python3
+        argPattern: '^/home/node/\.openclaw/skills/youtube-transcript/watch\.py( .+)?$'
 
   # The learning loop (docs/runbook.md, "learnclaw (the learning loop)"). Its
   # skills are rows of scripts/skills/manifest.yaml; learnharness-mirror is

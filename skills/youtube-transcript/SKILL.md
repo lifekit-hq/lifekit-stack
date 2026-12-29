@@ -24,3 +24,13 @@ Run it as it is: no redirect, pipe or chained command, which the exec allowlist 
 - **Exit 2**: the argument was not a YouTube URL or id.
 
 Human-written captions are English by default (`en.*`). To prefer another language set `YT_TRANSCRIPT_LANGS` (a yt-dlp `--sub-langs` pattern, e.g. `uk.*`) in front of the command; that form asks the owner first, since the exec allowlist does not read a variable set before a command. Auto-generated captions are always the video's own language, whatever this is set to.
+
+## Watching a video (an Instagram reel, a video file)
+
+For an Instagram link, a video file the owner sent (use its saved path), or "what is in this video", run `watch.py` beside `transcript.py`, the same way (no redirect, pipe or chain):
+
+```
+python3 /home/node/.openclaw/skills/youtube-transcript/watch.py "<instagram link | youtube link | saved video path>"
+```
+
+It prints what is said (ffmpeg speech to whisper), then the paths of one still every 5 s (at most 12): open them with `read` and describe what you see. Say that you saw stills, not motion, and that whisper can mishear names and numbers. A line starting `watch unavailable - ` is a normal answer (a reel Instagram hides from a server, a private reel, over 15 minutes or 100 MB, the PC is off for YouTube): tell the owner exactly that; do not retry in a loop, ask for an Instagram sign-in, or guess what the video shows. A YouTube link gives captions only, no frames.
