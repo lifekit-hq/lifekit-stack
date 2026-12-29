@@ -3,7 +3,7 @@
 #
 # authorized_keys pins this script with command="..."; sshd runs it for every
 # connection that key opens and puts what the client asked for in
-# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly four verbs:
+# SSH_ORIGINAL_COMMAND. No shell ever parses that string. Exactly five verbs:
 #
 #   note <request-id>            body on stdin, sent as one event to the Infinitary
 #                                Inbox (infinitary-axi note) with the key's sender
@@ -18,11 +18,22 @@
 #   day [<YYYY-MM-DD>]           Kit's key only: how many cards the owner answered
 #                                that day (default today) and how many of the
 #                                fleet's changes merged, as counts and nothing else
+#   app [status|restart]         Kit's key only: whether the Infinitary app runs and
+#                                its door answers (status, the default), or the
+#                                keepalive's start now (restart): it starts a
+#                                stopped app and restarts one only while its door
+#                                is silent, never one that answers; both print
+#                                TOON, the owner's agent-facing format
 #
 # Everything else is refused (exit 64 usage, 65 body, 75 try again later). 75
 # covers the rate limit, the Infinitary app being closed and its Inbox being
 # switched off: the same request id is safe to send again, because the Inbox
-# records a request id once.
+# records a request id once. app restart exits 69 when the app ought to run and
+# nothing the keepalive may do starts it; its line says why, for a person.
+#
+# app runs the keepalive's root-owned copy (scripts/app-watchdog, docs/runbook.md
+# "Infinitary keepalive") as this account, which owns the app's user unit. A
+# restart ends the app's work in flight, so restarts have a rate of their own.
 #
 # A step is a work task the record closed as done, minus one closed as superseded
 # (handed on to another task, which counts when it closes); dropped tasks, the
@@ -66,16 +77,20 @@ umask 077
 
 # Pinned here, never taken from the caller's environment.
 readonly AXI_BIN='__INFINITARY_AXI__'
+readonly WATCHDOG='__APP_WATCHDOG__'
 readonly MAX_BYTES=32768        # refuse, never truncate
 readonly MAX_NOTES_PER_HOUR=30  # every note wakes the first mate
 readonly AXI_TIMEOUT=15         # seconds; under the dashboard client's 20
 readonly RECEIPTS_DEADLINE=12   # seconds for all pages; plus the lock wait, under that 20
 readonly RECORD_DEADLINE=20     # seconds for every attempt of a count; under lens.py's 40
+readonly MAX_APP_READS_PER_HOUR=60
+readonly MAX_APP_RESTARTS_PER_HOUR=6  # each one that acts ends the app's work in flight
+readonly APP_TIMEOUT=120        # seconds; a restart waits for the app's stop (20) and start
 # The owner's calendar, as Kit's lens.py keeps it: "last month" is the owner's.
 readonly STEPS_ZONE='Europe/Dublin'
 
-case "$AXI_BIN" in
-  /*) ;;
+case "$AXI_BIN:$WATCHDOG" in
+  /*:/*) ;;
   *) printf 'kit-relay: not installed; render it with install-kit-relay.sh\n' >&2; exit 78 ;;
 esac
 
@@ -201,7 +216,7 @@ case "$cmd" in
   *[!A-Za-z0-9._:\ -]*) refuse 64 "unexpected characters in command" ;;
 esac
 read -r -a words <<<"$cmd"
-[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> | receipts [<cursor>] | steps [<YYYY-MM>] | day [<YYYY-MM-DD>]"
+[ "${#words[@]}" -ge 1 ] || refuse 64 "usage: note <request-id> | receipts [<cursor>] | steps [<YYYY-MM>] | day [<YYYY-MM-DD>] | app [status|restart]"
 
 case "${words[0]}" in
   note)
@@ -434,6 +449,40 @@ answer({"schema": "kit-relay-day.v1", "zone": zone, "day": day.isoformat(),
         "cards_answered": answered, "changes_merged": merged})
 ' "$day"
     say_log "day day=${day:-today} exit=0 $cuts"
+    ;;
+  app)
+    [ "$SENDER" = kit ] || refuse 64 "app is Kit's; this key has note and receipts"
+    [ "${#words[@]}" -le 2 ] || refuse 64 "usage: app [status|restart]"
+    ask=${words[1]-status}
+    case "$ask" in
+      status) per_hour=$MAX_APP_READS_PER_HOUR ;;
+      restart) per_hour=$MAX_APP_RESTARTS_PER_HOUR ;;
+      *) refuse 64 "usage: app [status|restart]" ;;
+    esac
+    [ -f "$WATCHDOG" ] || refuse 75 "$WATCHDOG is missing; the keepalive is not installed"
+    app_dir="$STATE/app"
+    mkdir -p "$app_dir"
+    # One ask at a time, so two restarts cannot pass the count or the door together.
+    exec 9>"$app_dir/.lock"
+    flock -w 5 9 || refuse 75 "another app ask is still running; try again later"
+    recent=$(find "$app_dir" -maxdepth 1 -type f -name "$ask-*" -mmin -60 | wc -l)
+    [ "$recent" -lt "$per_hour" ] || refuse 75 "rate limit: $recent app $ask asks in the last hour"
+    # Counted before it runs: an ask that times out still spent its turn.
+    : >"$app_dir/$ask-$(date +%s%N)"
+    find "$app_dir" -maxdepth 1 -type f -name '*-*' -mmin +1440 -delete || true
+    status=0
+    out=$("${axi_env[@]}" timeout -k 5 "$APP_TIMEOUT" python3 -I "$WATCHDOG" "$ask" 2>&1 9>&-) || status=$?
+    steps=$(grep -m 1 '^steps\[' <<<"$out" || true)
+    case "$status" in
+      0 | 69)
+        printf '%s\n' "$out"
+        say_log "app $ask exit=$status${steps:+ $steps}"
+        exit "$status"
+        ;;
+      124 | 137) why="the keepalive did not answer in ${APP_TIMEOUT}s" ;;
+      *) why=${out##*$'\n'} ;;
+    esac
+    refuse 75 "app $ask not done (${why:-exit $status}); try again later"
     ;;
   hold)
     refuse 64 "hold is folded into note: send the held item as note kit-held-<id>"

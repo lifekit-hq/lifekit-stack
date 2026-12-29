@@ -68,7 +68,10 @@ The only renderer of owner notifications. Producers `POST /notify` an envelope a
 A typed ask that needs the owner, with options and a recommended one. Open ones live in Kit's needs-you ledger (`needs-you/open.json`) and are asked with `ask_user` in the OpenClaw app and answered in Telegram: the digest's Decide button starts a chat turn that asks each one with native buttons.
 
 **Relay**:
-A one-pipe forced-command bridge by which an agent passes the owner's words to firstmate, which reads them in the Infinitary Inbox (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send. Kit's key also reads `steps`, two counts a month of the fleet's closed steps for the monthly lens review.
+A one-pipe forced-command bridge by which an agent passes the owner's words to firstmate, which reads them in the Infinitary Inbox (`kit-relay`, `secondmate-relay`). The agent copies text; it never decides what to send. Kit's key also reads `steps`, two counts a month of the fleet's closed steps for the monthly lens review, `day`, the day's cards answered and changes merged, and runs `app`, whether the Infinitary app runs and the keepalive's start of it on demand.
+
+**Keepalive**:
+The host timer that keeps the Infinitary app running on the box (`lifekit-app-watchdog`, `scripts/app-watchdog`): it starts the app's own user unit when it is down, turns its boot link back on, and restarts it once when its local door stays silent. The app starts only through that unit, never by hand.
 
 **Sign-in gate**:
 The tailnet gate (`edge` project: traefik forward-auth plus oauth2-proxy) in front of the dashboard and the OpenClaw dashboard, with Logto as the identity provider.

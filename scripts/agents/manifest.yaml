@@ -148,6 +148,11 @@ agents:
       # The evening journal's read of the fleet floor; lens.py day runs it.
       - pattern: sh
         argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/secondmate-relay/relay\.sh day( [0-9]{4}-[0-9]{2}-[0-9]{2})?$'
+      # Whether the Infinitary app runs, and the host keepalive's start of it.
+      # The relay limits restarts to 6 an hour and never restarts an app whose
+      # door answers, so a turn that needs it does not wait for the owner's tap.
+      - pattern: sh
+        argPattern: '^/home/node/\.openclaw/agents/kit/workspace/skills/secondmate-relay/relay\.sh app( status| restart)?$'
       # Routine reads in chat. A web address only: summarize of a local path would send a file to a provider.
       # The host needs a lowercase name ending in letters (a name in capitals
       # asks), so an IP literal in any notation, a single-label name (container,

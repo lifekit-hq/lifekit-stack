@@ -1,0 +1,12 @@
+[Unit]
+Description=Run lifekit-app-watchdog every 2 minutes
+
+[Timer]
+# The admin account's user manager starts at boot (linger) and starts the app
+# itself while its boot link is on; a minute later this starts it either way.
+OnBootSec=1min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

@@ -6,7 +6,10 @@
 #   sudo bash /srv/lifekit-stack/scripts/kit-relay/install-kit-relay.sh
 #     note and receipts go to the Infinitary Inbox, and steps reads the record,
 #     through /usr/bin/infinitary-axi;
-#     INFINITARY_AXI=/abs/path/to/infinitary-axi pins another path
+#     INFINITARY_AXI=/abs/path/to/infinitary-axi pins another path;
+#     app runs the keepalive's copy at /usr/local/lib/lifekit/app_watchdog.py
+#     (scripts/app-watchdog/install-app-watchdog.sh installs it);
+#     APP_WATCHDOG=/abs/path pins another
 #
 #   bash install-kit-relay.sh --print
 #     render to stdout only (no root, nothing installed) - to diff against the
@@ -50,11 +53,16 @@ plain_path() {  # <variable name>
 INFINITARY_AXI="${INFINITARY_AXI:-/usr/bin/infinitary-axi}"
 plain_path INFINITARY_AXI
 [[ -x "$INFINITARY_AXI" ]] || die "$INFINITARY_AXI is missing or not executable"
+# Not required here: the relay refuses app with 75 until the keepalive is installed.
+APP_WATCHDOG="${APP_WATCHDOG:-/usr/local/lib/lifekit/app_watchdog.py}"
+plain_path APP_WATCHDOG
 
 rendered="$(mktemp)"
 trap 'rm -f "$rendered"' EXIT
-sed "s|__INFINITARY_AXI__|${INFINITARY_AXI}|" "$HERE/kit-relay" >"$rendered"
+sed -e "s|__INFINITARY_AXI__|${INFINITARY_AXI}|" -e "s|__APP_WATCHDOG__|${APP_WATCHDOG}|" \
+  "$HERE/kit-relay" >"$rendered"
 grep -q "^readonly AXI_BIN='${INFINITARY_AXI}'" "$rendered" || die "render did not pin AXI_BIN"
+grep -q "^readonly WATCHDOG='${APP_WATCHDOG}'" "$rendered" || die "render did not pin WATCHDOG"
 bash -n "$rendered" || die "rendered script does not parse"
 
 if [[ "$mode" == print ]]; then
@@ -65,7 +73,7 @@ fi
 [[ $EUID -eq 0 ]] || die "must run as root (sudo); --print renders without installing"
 install -d -o root -g root -m 0755 "$(dirname "$DEST")"
 install -o root -g root -m 0755 "$rendered" "$DEST"
-echo "kit-relay installed -> $DEST (INFINITARY_AXI=$INFINITARY_AXI)"
+echo "kit-relay installed -> $DEST (INFINITARY_AXI=$INFINITARY_AXI APP_WATCHDOG=$APP_WATCHDOG)"
 
 # Record the installed commit (issue 689; the release gauge reads it).
 bash "$(dirname "${BASH_SOURCE[0]}")/../lib/install-stamp.sh" kit-relay

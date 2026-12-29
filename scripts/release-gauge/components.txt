@@ -17,6 +17,7 @@
 # render, stamps a name listed here, and that every path exists.
 
 # Host units and helpers (scripts/<dir>/install-*.sh)
+app-watchdog scripts/app-watchdog
 claude-home scripts/claude-home/install-claude-home.sh defaults/claude-home
 user-skills scripts/claude-home/install-user-skills.sh scripts/claude-home/user-skills.txt
 funnel scripts/funnel compose/edge/funnel.json
