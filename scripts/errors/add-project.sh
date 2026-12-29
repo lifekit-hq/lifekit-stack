@@ -23,7 +23,7 @@ name="${1:-}"
 [[ "${name}" =~ ^[a-z][a-z0-9-]{1,38}$ ]] || { echo "usage: add-project.sh <service name: lowercase words and hyphens>" >&2; exit 2; }
 container="${BUGSINK_CONTAINER:-bugsink-bugsink-1}"
 door="${ERRORS_DOOR_CONTAINER:-bugsink-error-door-1}"
-token="$(docker exec "${door}" cat /spool/hook-token 2>/dev/null | tr -d '[:space:]')"
+token="$(docker exec "${door}" cat /spool/hook-token 2>/dev/null | tr -d '[:space:]')" || true
 [[ -n "${token}" ]] || { echo "add-project: error-door has no hook token yet (is ${door} running?)" >&2; exit 1; }
 webhook="${ERRORS_WEBHOOK_URL:-http://error-door:8100/hook}/${token}"
 
