@@ -378,6 +378,173 @@ def test_progress_lint_refusal_puts_the_page_back(lists):
     assert (lists / "domains/learning/learning.md").read_bytes() == before
 
 
+# --- goal and track: the owner's scope changes ----------------------------------------------
+# learnclaw proposed new AI-systems goals, the owner said yes, and learnclaw had
+# no command to write them and no leave to edit the page by hand, so nothing was
+# written. `goal` and `track` apply such an owner-approved change.
+
+GOALS_TAIL = """
+## LearnHarness session goals (the ordered list lives here)
+
+Each evening the next unfinished goal is picked from this list.
+
+**Track A - algorithm patterns**
+- A1: I want to understand hash maps and be able to explain their failure modes without notes.
+- A2: I want to understand binary search and be able to explain its off-by-one failure modes without notes.
+
+**Track B - systems understanding**
+- B0: I want to understand async Python and be able to explain its failure modes without notes. (One stage per session.)
+
+**Track C - AI systems (from next quarter)**
+- C1: I want to understand tokenization and be able to explain its failure modes without notes.
+- C2: I want to understand RAG (chunking, retrieval, reranking) and be able to explain its failure modes without notes.
+- C3: I want to understand LLM gateway patterns (routing, fallback, quotas) and be able to explain their failure modes without notes.
+
+## Fundamentals track
+Prose the verbs never touch.
+"""
+YES = ("--approved", "Yes, keep the B goals too")
+
+
+@pytest.fixture
+def goals(vault):
+    page = vault / "domains/learning/learning.md"
+    page.write_text(page.read_text() + GOALS_TAIL)
+    return vault
+
+
+def track_lines(vault, letter):
+    text = (vault / "domains/learning/learning.md").read_text()
+    block = text.split(f"\n**Track {letter} - ", 1)[1].split("\n\n", 1)[0]
+    return block.splitlines()
+
+
+def test_goal_applies_an_owner_approved_change_to_a_track(goals):
+    rag = (
+        "I want to understand RAG (chunking, embeddings, hybrid search and rerank) "
+        "and be able to explain its failure modes without notes."
+    )
+    evals = (
+        "I want to understand evals (golden sets, LLM-as-judge, regression gates) "
+        "and be able to explain their failure modes without notes."
+    )
+    tracing = (
+        "I want to understand LLM tracing (spans, tokens and cost per call) "
+        "and be able to explain its failure modes without notes."
+    )
+    a_before, b_before = track_lines(goals, "A"), track_lines(goals, "B")
+    r = record(goals, "goal", "--id", "C2", "--before", "C1", "--text", rag, *YES)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == f"applied: - C2: {rag}\n"
+    r = record(goals, "goal", "--id", "C4", "--text", evals, *YES)
+    assert r.stdout == f"applied: - C4: {evals}\n"
+    r = record(goals, "goal", "--id", "C3", "--text", tracing, *YES)
+    assert r.returncode == 0, r.stderr
+    assert track_lines(goals, "C") == [
+        "AI systems (from next quarter)**",
+        f"- C2: {rag}",
+        "- C1: I want to understand tokenization and be able to explain its failure modes without notes.",
+        f"- C3: {tracing}",
+        f"- C4: {evals}",
+    ]
+    assert track_lines(goals, "A") == a_before
+    assert track_lines(goals, "B") == b_before
+    text = (goals / "domains/learning/learning.md").read_text()
+    assert "updatedAt: 2026-10-28" in text
+    assert "Yes, keep the B goals too" not in text
+
+
+def test_goal_moves_a_goal_keeping_its_words_and_drops_one(goals):
+    c3 = track_lines(goals, "C")[3]
+    r = record(goals, "goal", "--id", "C3", "--before", "C1", *YES)
+    assert r.returncode == 0, r.stderr
+    assert [ln[:4] for ln in track_lines(goals, "C")[1:]] == ["- C3", "- C1", "- C2"]
+    assert track_lines(goals, "C")[1] == c3
+    r = record(goals, "goal", "--id", "C1", "--drop", *YES)
+    assert r.stdout == "applied: C1 off Track C\n"
+    assert [ln[:4] for ln in track_lines(goals, "C")[1:]] == ["- C3", "- C2"]
+
+
+def test_goal_again_writes_nothing(goals):
+    record(goals, "goal", "--id", "C4", "--text", "I want x.", *YES)
+    before = (goals / "domains/learning/learning.md").read_bytes()
+    r = record(goals, "goal", "--id", "C4", "--text", "I want x.", *YES)
+    assert r.returncode == 0 and r.stdout.startswith("unchanged:")
+    assert (goals / "domains/learning/learning.md").read_bytes() == before
+
+
+def test_track_adds_renames_and_drops_an_empty_track(goals):
+    page = goals / "domains/learning/learning.md"
+    original = page.read_text()
+    r = record(goals, "track", "--id", "D", "--name", "interview loops", *YES)
+    assert r.stdout == "applied: **Track D - interview loops**\n"
+    record(goals, "goal", "--id", "D1", "--text", "I want to rehearse a loop.", *YES)
+    assert track_lines(goals, "D") == [
+        "interview loops**",
+        "- D1: I want to rehearse a loop.",
+    ]
+    text = page.read_text()
+    assert text.index("**Track C") < text.index("**Track D") < text.index("## Fund")
+    r = record(goals, "track", "--id", "C", "--name", "AI systems (from now)", *YES)
+    assert r.returncode == 0, r.stderr
+    assert track_lines(goals, "C")[0] == "AI systems (from now)**"
+    record(goals, "goal", "--id", "D1", "--drop", *YES)
+    r = record(goals, "track", "--id", "D", "--drop", *YES)
+    assert r.stdout == "applied: Track D off the page\n"
+    assert page.read_text() == original.replace(
+        "updatedAt: 2026-10-01", "updatedAt: 2026-10-28"
+    ).replace("(from next quarter)", "(from now)")
+
+
+@pytest.mark.parametrize(
+    "args,said",
+    [
+        (("goal", "--id", "C4", "--text", "x"), "required: --approved"),
+        (
+            ("goal", "--id", "C4", "--text", "x", "--approved", " "),
+            "approved is required",
+        ),
+        (("goal", "--id", "c4", "--text", "x", *YES), "id: the track's letter"),
+        (("goal", "--id", "D1", "--text", "x", *YES), "no Track D on the page"),
+        (("goal", "--id", "C4", "--text", "C4: x", *YES), "without its id"),
+        (("goal", "--id", "C4", "--text", "two\nlines", *YES), "text: one line"),
+        (
+            ("goal", "--id", "C4", "--text", "x", "--before", "A1", *YES),
+            "a goal of Track C",
+        ),
+        (("goal", "--id", "C4", "--text", "x", "--before", "C9", *YES), "no goal C9"),
+        (
+            ("goal", "--id", "C9", "--before", "C1", *YES),
+            "no goal C9 on Track C to move",
+        ),
+        (("goal", "--id", "C9", "--drop", *YES), "no goal C9 on Track C"),
+        (("goal", "--id", "C1", "--drop", "--text", "x", *YES), "--drop takes no"),
+        (("goal", "--id", "C1", *YES), "nothing to change"),
+        (("track", "--id", "C", "--drop", *YES), "Track C still has 3 goal(s)"),
+        (("track", "--id", "D", "--name", "**x**", *YES), "name: no '*'"),
+        (("track", "--id", "D", "--name", "x"), "required: --approved"),
+    ],
+)
+def test_goal_and_track_refuse_a_bad_change_and_write_nothing(goals, args, said):
+    before = (goals / "domains/learning/learning.md").read_bytes()
+    r = record(goals, *args)
+    assert r.returncode == 2 and said in r.stderr, r.stderr
+    assert (goals / "domains/learning/learning.md").read_bytes() == before
+
+
+def test_goal_lint_refusal_puts_the_page_back(goals):
+    before = (goals / "domains/learning/learning.md").read_bytes()
+    r = record(goals, "goal", "--id", "C4", "--text", "see [[no-such-page]]", *YES)
+    assert r.returncode == 1 and "broken-link" in r.stderr
+    assert (goals / "domains/learning/learning.md").read_bytes() == before
+
+
+def test_a_page_without_the_session_goals_is_refused(vault):
+    r = record(vault, "goal", "--id", "C1", "--text", "x", *YES)
+    assert r.returncode == 2
+    assert "no '## LearnHarness session goals' section" in r.stderr
+
+
 # --- concurrent writers ---------------------------------------------------------------------
 
 DAILY = REPO / "skills/leetcode-daily/daily.py"

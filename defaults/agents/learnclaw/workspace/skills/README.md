@@ -6,7 +6,7 @@ The agent's allowlist is `agents.entries.learnclaw.skills` in the live `openclaw
 
 | Skill | What learnclaw uses it for |
 | --- | --- |
-| `learning-record` | Reading the artefact record with its projections computed now, and appending one row per artefact step. The only vault write learnclaw has. |
+| `learning-record` | Reading the artefact record with its projections computed now, appending one row per artefact step, moving a topic on In-progress or Solid, and applying a session-goal or track change the owner said yes to. The only vault write learnclaw has. |
 | `leetcode-daily` | The daily LeetCode problem: the cron's pick and send, recording a problem done or skipped, and the weekly solved count Kit's check-in reads. Writes only through `learning-record`. |
 | `learnharness` | Reading the LearnHarness learning record (sessions, answers, thinking, confidence, knowledge graph) from the synced copy at `~/.life-state/learnharness/data`. Read-only; LearnHarness's own skill, unedited. |
 
