@@ -71,7 +71,7 @@ def selector(group_projects: list[dict]) -> str:
     (listed,) = services
     if listed:
         match += f', service=~"{"|".join(listed)}"'
-    return match + ', oneoff="false"'
+    return f"{match}, {deployed_projects.SERVICE_ONEOFF}"
 
 
 def budget_vector(budgets: dict[str, float], label: str) -> str:

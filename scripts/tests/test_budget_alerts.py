@@ -151,7 +151,7 @@ def test_memory_over_budget_judges_live_containers_against_the_budget_and_skips_
         _container("gw", "openclaw", "openclaw-gateway", "false", 3),
         _container("browser", "openclaw", "openclaw-browser", "false", 1),
         _container("gw-run", "openclaw", "openclaw-gateway", "true", 6),
-        _container("worker", "", "", "false", 9),
+        _container("worker", "", "", "", 9),
         (
             'host_group_memory_bytes{group="operator"}',
             f"{9 * GIB_BYTES}x{BUDGET_SERIES_MINUTES}",
