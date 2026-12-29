@@ -8688,15 +8688,21 @@ tok() { ( set -a; . <(sops decrypt --input-type dotenv --output-type dotenv ~/.c
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'; }
 T=$(tok fleet:read)
 for p in /api/fleet /api/fleet/metrics /api/fleet/quota; do
-  curl -s -o /dev/null -w "$p %{http_code}\n" -H "Authorization: Bearer $T" http://127.0.0.1:18890$p   # 200
+  curl -s -o /dev/null -w "$p %{http_code}\n" -H "Authorization: Bearer $T" http://127.0.0.1:18890$p   # 200; /api/fleet 404
   curl -s -o /dev/null -w "$p no token %{http_code}\n" http://127.0.0.1:18890$p                       # sign-in redirect, not 200
 done
+curl -s -H "Authorization: Bearer $T" http://127.0.0.1:18890/api/fleet; echo   # {"status":"missing",...}
 P=$(tok basket:catalog-add)
 J='Content-Type: application/json'
 curl -s -o /dev/null -w "catalog add %{http_code}\n" -H "Authorization: Bearer $P" -H "$J" -d '{"name":" "}' http://127.0.0.1:3310/api/products               # 400
 curl -s -o /dev/null -w "catalog add, wrong scope %{http_code}\n" -H "Authorization: Bearer $T" -H "$J" -d '{"name":" "}' http://127.0.0.1:3310/api/products   # 403
 curl -s -o /dev/null -w "catalog read, fleet token %{http_code}\n" -H "Authorization: Bearer $P" http://127.0.0.1:3310/api/products                       # 401
 ```
+
+`/api/fleet` answers `404` with `"status":"missing"` because nothing has
+written the fleet summary it serves since the fleet publisher was retired
+(lifekit-stack#1156); the token was still accepted, since a refused one is
+`401` or `403`.
 
 The catalog add sends a blank name, so it writes nothing: `400` means basket
 accepted the token and refused the name. The catalog read is members-only, so
