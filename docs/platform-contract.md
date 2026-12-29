@@ -118,7 +118,7 @@ The one earlier gap, devclaw-mcp, is stopped with devclaw (2026-12-17); its cont
 | traces | Reported only. The trace rule is decided when the collector work settles (Q8). | SKIP |
 | edge | `internal` means no host port is published. `edge` means `traefik.enable` is set and no host port is published. | SKIP until Traefik |
 | topics | Nothing to check yet. | SKIP until Redpanda |
-| errors | Static, on the compose declaration: a `v1` service that runs code we write has `lifekit.contract.errors` naming an environment variable the service declares, which holds its tracker DSN. `upstream` and `watched` name no variable. It prints a warning and passes until finance-sentry and basket report their errors; then `ERRORS_ENFORCED` in the script flips, in the PR that lands the last of the two, and a missing or unmatched declaration fails the deploy like any other. | warns, then yes |
+| errors | Static, on the compose declaration: a `v1` service that runs code we write has `lifekit.contract.errors` naming an environment variable the service declares, which holds its tracker DSN. `upstream` and `watched` name no variable. A missing or unmatched declaration fails the deploy like any other; `ERRORS_ENFORCED` in the script is the switch that makes it warn instead. | yes |
 
 **The errors item** (plan LIS-295). Every kept project's service reports its own errors
 to the one shared tracker (docs/runbook.md, "Error tracker and its door") with Sentry's

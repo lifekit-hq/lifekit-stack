@@ -38,7 +38,7 @@ NEXT_SCRAPE = "2026-12-20T09:26:59.691397043Z"
 
 
 def test_static_complete_declaration_passes():
-    assert pc.static_findings("relay", {"labels": dict(V1)}) == []
+    assert pc.static_findings("relay", dict(WITH_DSN)) == []
 
 
 def test_static_none_opts_out():
@@ -76,17 +76,15 @@ def test_static_ready_equal_to_health_fails():
 def test_static_has_no_waiver_label():
     # An unknown key is not a way out: the declaration is still checked in full.
     labels = {"lifekit.contract": "v1", "lifekit.contract.waive": "ready:2099-01-01:x"}
-    assert len(pc.static_findings("x", {"labels": labels})) == 5
+    assert len(pc.static_findings("x", {"labels": labels})) == 6
 
 
 def test_run_static_exit_codes(tmp_path, capsys):
     good = tmp_path / "good.json"
-    good.write_text(json.dumps({"name": "p", "services": {"a": {"labels": V1}}}))
+    good.write_text(json.dumps({"name": "p", "services": {"a": WITH_DSN}}))
     assert pc.run_static(str(good)) == 0
     bad = tmp_path / "bad.json"
-    bad.write_text(
-        json.dumps({"name": "p", "services": {"a": {"labels": V1}, "b": {}}})
-    )
+    bad.write_text(json.dumps({"name": "p", "services": {"a": WITH_DSN, "b": {}}}))
     assert pc.run_static(str(bad)) == 1
     assert "b: no lifekit.contract=v1|none label" in capsys.readouterr().out
 
@@ -99,12 +97,26 @@ WITH_DSN = {
 }
 
 
-def test_errors_item_warns_and_passes_until_enforced(tmp_path, capsys):
+def test_errors_item_fails_a_service_without_a_dsn_by_default(tmp_path, capsys):
+    # The shipped default, with nothing monkeypatched: the goal of LIS-723.
+    doc = tmp_path / "c.json"
+    doc.write_text(json.dumps({"name": "p", "services": {"relay": {"labels": V1}}}))
+    assert pc.run_static(str(doc)) == 1
+    out = capsys.readouterr().out
+    assert "relay: no lifekit.contract.errors label" in out
+
+
+def test_errors_item_only_warns_when_the_switch_is_off(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(pc, "ERRORS_ENFORCED", False)
     doc = tmp_path / "c.json"
     doc.write_text(json.dumps({"name": "p", "services": {"relay": {"labels": V1}}}))
     assert pc.run_static(str(doc)) == 0
-    out = capsys.readouterr().out
-    assert "relay: no lifekit.contract.errors label" in out
+    relay = next(
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("relay")
+    )
+    assert relay.endswith("WARN")
 
 
 def test_errors_item_fails_a_service_without_a_dsn_once_enforced(
@@ -618,6 +630,13 @@ def test_a_service_that_declares_no_api_is_not_asked_for_a_histogram(box, monkey
 
 def test_static_api_label_must_be_true():
     assert pc.static_findings(
-        "x", {"labels": {**V1, "lifekit.contract.api": "yes"}}
+        "x",
+        {**WITH_DSN, "labels": {**WITH_DSN["labels"], "lifekit.contract.api": "yes"}},
     ) == ["lifekit.contract.api must be 'true'"]
-    assert pc.static_findings("x", {"labels": API}) == []
+    assert (
+        pc.static_findings(
+            "x",
+            {**WITH_DSN, "labels": {**API, "lifekit.contract.errors": "ERRORS_DSN"}},
+        )
+        == []
+    )
