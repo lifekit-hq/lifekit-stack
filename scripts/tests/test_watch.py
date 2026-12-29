@@ -8,6 +8,13 @@ wide) written where its file tools can open them; the download is deleted at
 once and frames after a day; a reel Instagram hides, a PC that is off and an
 over-long video are plain answers, not failures.
 
+Intent (LIS-692's proof turn, intake event ev-63c8c3618a26; LIS-699; LIS-701):
+a reel ran 15+ minutes with no output and no exit, because whisper took about
+2.7 times the reel's length and nothing bounded the run as a whole, and the
+killed run left its 70 MB download behind. A run now ends within its time limit
+with the speech heard so far and the stills, or a watch-unavailable line, and
+its download goes on any exit.
+
 yt-dlp, ffmpeg, ffprobe and whisper are stubs that log their argv, so nothing
 here touches the network or needs the models; one test runs the real ffmpeg
 where it is installed to prove the frame count and width.
@@ -18,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -52,6 +60,9 @@ if mode == "boom":
 if mode == "toolong":
     sys.stdout.write("[download] DPxyz12abCD does not pass filter (duration<=?900), skipping ..\n")
     sys.exit(0)
+if mode == "slow":
+    import time
+    time.sleep(120)
 (work / "DPxyz12abCD.info.json").write_text(json.dumps({"id": "DPxyz12abCD", "duration": float(os.environ.get("STUB_SECONDS", "57"))}))
 (work / "DPxyz12abCD.mp4").write_bytes(b"video")
 """
@@ -74,13 +85,24 @@ import os
 print(os.environ.get("STUB_SECONDS", "57"))
 """
 
+# STUB_WHISPER=slow prints the language and two segments as whisper does while
+# it decodes, then outlasts any time limit; mute-slow prints only the language.
 WHISPER = r"""#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 argv = sys.argv[1:]
 open(os.environ["STUB_LOG"], "a").write(json.dumps(["whisper"] + argv) + "\n")
 wav = Path(argv[-1])
 out = Path(argv[argv.index("--output_dir") + 1])
+mode = os.environ.get("STUB_WHISPER", "ok")
+if mode != "ok":
+    print("Detecting language using up to the first 30 seconds. Use `--language` to specify the language")
+    print("Detected language: English")
+    if mode == "slow":
+        print("[00:00.000 --> 00:04.640]  so this is how I cut my morning routine in half")
+        print("[00:04.640 --> 00:09.120]  first, I lay out everything the night before")
+    Path(os.environ["STUB_WHISPER_PID"]).write_text(str(os.getpid()))
+    time.sleep(120)
 (out / f"{wav.stem}.txt").write_text(os.environ.get("STUB_SPEECH", "so this is how I cut my morning routine in half") + "\n")
 print("Detected language: English")
 """
@@ -98,11 +120,30 @@ def box(tmp_path):
         p.write_text(body)
         p.chmod(0o755)
     log = tmp_path / "calls.log"
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
 
     class Box:
         frames_dir = tmp_path / "watch"
         calls_log = log
         workdir_file = tmp_path / "workdir"
+        work_root = tmp / "watch-work"
+        whisper_pid_file = tmp_path / "whisper.pid"
+
+        def env(self, **env):
+            return {
+                **os.environ,
+                "TMPDIR": str(tmp),
+                "YT_DLP": str(tmp_path / "yt-dlp"),
+                "VIDEO_FFMPEG": str(tmp_path / "ffmpeg"),
+                "VIDEO_FFPROBE": str(tmp_path / "ffprobe"),
+                "VIDEO_WHISPER": str(tmp_path / "whisper"),
+                "WATCH_DIR": str(self.frames_dir),
+                "STUB_LOG": str(log),
+                "STUB_WORKDIR": str(self.workdir_file),
+                "STUB_WHISPER_PID": str(self.whisper_pid_file),
+                **env,
+            }
 
         def run(self, arg, **env):
             return subprocess.run(
@@ -110,18 +151,23 @@ def box(tmp_path):
                 capture_output=True,
                 text=True,
                 timeout=60,
-                env={
-                    **os.environ,
-                    "YT_DLP": str(tmp_path / "yt-dlp"),
-                    "VIDEO_FFMPEG": str(tmp_path / "ffmpeg"),
-                    "VIDEO_FFPROBE": str(tmp_path / "ffprobe"),
-                    "VIDEO_WHISPER": str(tmp_path / "whisper"),
-                    "WATCH_DIR": str(self.frames_dir),
-                    "STUB_LOG": str(log),
-                    "STUB_WORKDIR": str(self.workdir_file),
-                    **env,
-                },
+                env=self.env(**env),
             )
+
+        def start(self, arg, **env):
+            """watch.py in its own process group, once whisper is running."""
+            p = subprocess.Popen(
+                [sys.executable, str(SKILL / "watch.py"), arg],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=self.env(**env),
+                start_new_session=True,
+            )
+            end = time.monotonic() + 30
+            while not self.whisper_pid_file.exists():
+                assert p.poll() is None and time.monotonic() < end
+                time.sleep(0.05)
+            return p, int(self.whisper_pid_file.read_text())
 
         def calls(self, tool):
             rows = (
@@ -204,6 +250,87 @@ def test_an_unexpected_fetch_error_fails_with_its_reason(box):
         "watch failed: ERROR: [Instagram] DPxyz12abCD: Unable to download webpage"
         in r.stderr
     )
+
+
+def gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def timed(run):
+    start = time.monotonic()
+    r = run()
+    return r, time.monotonic() - start
+
+
+def test_whisper_still_going_at_the_time_limit_gives_what_it_heard_and_the_stills(
+    box,
+):
+    r, took = timed(lambda: box.run(REEL, WATCH_SECONDS="10", STUB_WHISPER="slow"))
+    assert r.returncode == 0, r.stderr
+    assert took < 15
+    assert (
+        "so this is how I cut my morning routine in half first, "
+        "I lay out everything the night before"
+    ) in r.stdout
+    assert "Language: English" in r.stdout
+    assert "The 10 s time limit stopped the speech at 9 s of 57 s." in r.stdout
+    assert "frame-06.jpg" in r.stdout
+    assert gone(int(box.whisper_pid_file.read_text()))
+    assert list(box.work_root.iterdir()) == []
+
+
+def test_whisper_that_heard_nothing_by_the_time_limit_still_gives_the_stills(box):
+    r, took = timed(lambda: box.run(REEL, WATCH_SECONDS="10", STUB_WHISPER="mute-slow"))
+    assert r.returncode == 0, r.stderr
+    assert took < 15
+    assert "Speech: none heard before the 10 s time limit" in r.stdout
+    assert "frame-06.jpg" in r.stdout
+
+
+def test_a_reel_instagram_is_slow_to_send_is_a_plain_answer_in_time(box):
+    r, took = timed(lambda: box.run(REEL, WATCH_SECONDS="5", STUB_MODE="slow"))
+    assert r.returncode == 0 and r.stderr == ""
+    assert took < 10
+    assert r.stdout.strip() == watch.SLOW_LINE
+    assert list(box.work_root.iterdir()) == []
+
+
+def test_a_terminated_run_deletes_its_download_and_stops_whisper(box):
+    p, whisper = box.start(REEL, STUB_WHISPER="slow")
+    p.send_signal(signal.SIGTERM)
+    assert p.wait(timeout=10) == 128 + signal.SIGTERM
+    assert not Path(box.workdir_file.read_text()).exists()
+    assert list(box.work_root.iterdir()) == []
+    assert gone(whisper)
+
+
+def test_the_next_run_deletes_what_a_run_killed_outright_left(box):
+    p, _ = box.start(REEL, STUB_WHISPER="slow")
+    os.killpg(p.pid, signal.SIGKILL)
+    p.wait(timeout=10)
+    left = Path(box.workdir_file.read_text())
+    assert (left / "DPxyz12abCD.mp4").exists()
+    box.whisper_pid_file.unlink()
+    r = box.run(REEL)
+    assert r.returncode == 0, r.stderr
+    assert not left.exists()
+    assert list(box.work_root.iterdir()) == []
+
+
+def test_the_work_folder_of_a_run_still_going_is_kept(box):
+    p, _ = box.start(REEL, STUB_WHISPER="slow")
+    try:
+        running = Path(box.workdir_file.read_text())
+        box.whisper_pid_file.unlink()
+        assert box.run(REEL).returncode == 0
+        assert (running / "DPxyz12abCD.mp4").exists()
+    finally:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait(timeout=10)
 
 
 def test_a_video_over_15_minutes_is_refused_without_a_download(box):
