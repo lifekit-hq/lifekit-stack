@@ -3472,9 +3472,17 @@ LIS-683): every message reaches Kit, which runs `watch.py` of the `youtube-trans
   PC, no proxy). **YouTube link or id:** captions through the PC tunnel, as `transcript.py` (no
   frames; YouTube refuses this host). **Telegram video file:** read in place from its saved path
   under `~/.openclaw/media/inbound/` and kept.
-- **Words:** ffmpeg to whisper `base`. **Frames:** one still every 5 s, at most 12, 512 px wide, in
+- **Words:** ffmpeg to whisper `base`, greedy decoding (the CLI's default 5 beams took 637 s for 120 s
+  of a reel on the gateway's CPU, greedy 81 s). **Frames:** one still every 5 s, at most 12, 512 px wide, in
   `WATCH_DIR` (default Kit's workspace, `watch/<id>/`), where Kit's file tools can open them; each
-  run deletes frame folders older than a day. The download is deleted at once.
+  run deletes frame folders older than a day.
+- **Time limit:** a run takes at most `WATCH_SECONDS` (300 s) in all, inside the exec's 1800 s
+  default. Every step gets what is left of it; whisper still going at the end is stopped, and the
+  output keeps the speech it printed so far with `The 300 s time limit stopped the speech at <N> s
+  of <length>.` A download Instagram does not finish in time is a `watch unavailable - ...` line.
+- **Download:** in `$TMPDIR/watch-work/<pid>-*` (the gateway's `/tmp`), deleted when the run ends,
+  by SIGTERM or SIGHUP too. A run killed outright leaves its folder; the next run deletes the folder
+  of every run whose pid is gone.
 - **Caps:** 15 minutes and 100 MB. Over them, or a reel Instagram hides from a server, or the PC
   off, is one `watch unavailable - ...` line, exit 0.
 - **Limits:** stills, not motion; whisper can mishear names and numbers; Instagram may hide some

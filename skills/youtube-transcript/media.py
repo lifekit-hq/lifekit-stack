@@ -27,6 +27,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -55,6 +56,18 @@ FALLBACK_LANG = "en"
 TOO_LONG_WORDS = re.compile(
     r"does not pass filter|larger than max-filesize", re.IGNORECASE
 )
+DOWNLOAD_TIMED_OUT = "yt-dlp timed out"
+# A segment whisper prints as it decodes ("[01:02.500 --> 01:05.000]  text",
+# with hours first past an hour). It writes its .txt file only once the whole
+# file is heard, so these lines are all a stopped run leaves.
+SEGMENT = re.compile(
+    r"^\[[\d:.]+ --> (?:(\d+):)?(\d+):(\d+(?:\.\d+)?)\]\s?(.*)$", re.MULTILINE
+)
+# Greedy decoding, with one sample when a window falls back to a higher
+# temperature: the defaults of whisper's own transcribe(). The CLI's defaults,
+# 5 beams and 5 samples, took 637 s for the first 120 s of a reel on the
+# gateway's CPU, greedy 81 s for text of the same length (LIS-692's reel).
+WHISPER_DECODING = ["--beam_size", "None", "--best_of", "None"]
 
 
 # --- the egress -------------------------------------------------------------------
@@ -122,12 +135,14 @@ def download(
     proxy: str | None,
     media: bool = True,
     video: bool = False,
+    timeout: float = 240,
 ) -> tuple[Path | None, dict, str]:
     """(media file, yt-dlp's info, error). With media=False only the info is
     fetched; with video=True the file is the best single file of at most 720p
     (frames are cut from it), else the best audio. No file and no error means
     the video was skipped for its length or size; the error is yt-dlp's own
-    text otherwise. proxy None goes direct."""
+    text otherwise, or DOWNLOAD_TIMED_OUT after timeout seconds. proxy None
+    goes direct."""
     base = yt_dlp_cmd()
     if not base:
         return None, {}, "yt-dlp is not installed"
@@ -153,10 +168,10 @@ def download(
     cmd += ["--", url]
     try:
         r = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=240, check=False
+            cmd, capture_output=True, text=True, timeout=timeout, check=False
         )
     except subprocess.TimeoutExpired:
-        return None, {}, "yt-dlp timed out"
+        return None, {}, DOWNLOAD_TIMED_OUT
     said = f"{r.stdout}\n{r.stderr}".strip()
     info: dict = {}
     for f in work.glob("*.info.json"):
@@ -355,31 +370,46 @@ def captions(vid: str, proxy: str, langs: str) -> tuple[str | None, str, str, st
 # --- audio --------------------------------------------------------------------------
 
 
-def extract_audio(media: Path, wav: Path) -> bool:
+def extract_audio(media: Path, wav: Path, timeout: float = 600) -> bool:
+    """True when ffmpeg wrote the audio; raises subprocess.TimeoutExpired
+    after timeout seconds."""
     ffmpeg = os.environ.get("VIDEO_FFMPEG", "ffmpeg")
-    try:
-        subprocess.run(
-            [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
-            + ["-i", str(media), "-vn", "-ar", "16000", "-ac", "1", "-f", "wav"]
-            + [str(wav)],
-            capture_output=True,
-            timeout=600,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return False
+    subprocess.run(
+        [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
+        + ["-i", str(media), "-vn", "-ar", "16000", "-ac", "1", "-f", "wav"]
+        + [str(wav)],
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
     return wav.is_file() and wav.stat().st_size > 0
 
 
-def transcribe(wav: Path, out: Path) -> tuple[str, str, str]:
-    """(text, detected language, error). Whisper prints the language it detected
-    on stdout; a forced VIDEO_WHISPER_LANG is reported as given."""
+def heard_so_far(said: str) -> tuple[str, float]:
+    """The text of the segments whisper printed, and the second the last ends at."""
+    segments = SEGMENT.findall(said)
+    text = " ".join(" ".join(s[3] for s in segments).split())
+    if not segments:
+        return text, 0.0
+    hours, minutes, seconds = segments[-1][:3]
+    return text, int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+def transcribe(
+    wav: Path, out: Path, timeout: float = 1800
+) -> tuple[str, str, str, float | None]:
+    """(text, detected language, error, stopped at). stopped at is None when
+    whisper heard the whole file; when timeout seconds stopped it first, it is
+    the second the printed segments reach, and text is those segments. Whisper
+    prints the language it detected; a forced VIDEO_WHISPER_LANG is reported
+    as given."""
     cmd = [
         os.environ.get("VIDEO_WHISPER", "whisper"),
         "--model",
         os.environ.get("VIDEO_WHISPER_MODEL", "base"),
         "--fp16",
         "False",
+        *WHISPER_DECODING,
         "--output_format",
         "txt",
         "--output_dir",
@@ -389,23 +419,47 @@ def transcribe(wav: Path, out: Path) -> tuple[str, str, str]:
     if forced:
         cmd += ["--language", forced]
     cmd.append(str(wav))
-    try:
-        r = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=1800, check=False
-        )
-    except subprocess.TimeoutExpired:
-        return "", "", "whisper timed out"
+    log = out / "whisper.log"
+    stopped = False
+    # stdout goes to a file, unbuffered, so the segments printed before a
+    # timeout's kill are there to read.
+    with log.open("w") as f:
+        try:
+            r = subprocess.run(
+                cmd,
+                stdout=f,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=timeout,
+                check=False,
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            )
+        except subprocess.TimeoutExpired:
+            stopped = True
+    said = log.read_text(errors="replace")
+    seen = re.search(r"Detected language:\s*(\S+)", said)
+    lang = forced or (seen.group(1) if seen else "unknown")
+    if stopped:
+        text, end = heard_so_far(said)
+        return text, lang, "", end
     txt = out / f"{wav.stem}.txt"
     if r.returncode != 0 or not txt.is_file():
-        return "", "", last_error(r.stderr or r.stdout or "whisper produced no text")
-    seen = re.search(r"Detected language:\s*(\S+)", r.stdout)
-    lang = forced or (seen.group(1) if seen else "unknown")
-    return " ".join(txt.read_text(errors="replace").split()), lang, ""
+        error = last_error(r.stderr or said or "whisper produced no text")
+        return "", "", error, None
+    return " ".join(txt.read_text(errors="replace").split()), lang, "", None
 
 
-def speech(media: Path, work: Path) -> tuple[str, str, str]:
-    """(text, language, error) for a media file; empty text means no speech."""
+def speech(
+    media: Path, work: Path, timeout: float = 2400
+) -> tuple[str, str, str, float | None]:
+    """(text, language, error, stopped at) for a media file in at most about
+    timeout seconds; empty text means no speech, or none heard before the stop.
+    stopped at is None when the whole file was heard (transcribe())."""
+    end = time.monotonic() + timeout
     wav = work / "audio.wav"
-    if not extract_audio(media, wav):
-        return "", "", ""
-    return transcribe(wav, work)
+    try:
+        if not extract_audio(media, wav, min(600.0, timeout)):
+            return "", "", "", None
+    except subprocess.TimeoutExpired:
+        return "", "", "", 0.0
+    return transcribe(wav, work, max(1.0, end - time.monotonic()))

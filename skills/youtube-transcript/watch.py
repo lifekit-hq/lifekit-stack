@@ -10,15 +10,27 @@ A saved video file, such as a Telegram video, is read where it lies and kept.
 
 Speech is ffmpeg to whisper (media.py). Frames are one still every 5 s, at most
 12, 512 px wide, written under WATCH_DIR so the agent's file tools can open
-them; each run deletes frames older than a day. A download is deleted at once.
-Videos over 15 minutes or 100 MB are refused.
+them; each run deletes frames older than a day. Videos over 15 minutes or
+100 MB are refused.
+
+A reel or a file takes at most WATCH_SECONDS (300 s) in all, well inside an
+agent's exec limit (OpenClaw's default is 1800 s): every step gets what is left
+of it, and when whisper is still going at the end it is stopped and the speech
+it printed so far is kept, with the second it reached. Whisper on the gateway's
+CPU can take longer than the video itself.
+
+A download and its audio live in a work folder under the temp dir
+(watch-work/<pid>-...), deleted when the run ends, by a SIGTERM or SIGHUP too;
+a run killed outright leaves its folder, and the next run deletes the folder of
+every run that is gone.
 
 stdout is the words, then the frame paths. A line starting "watch unavailable
-- " is a normal answer (Instagram hides the reel from a server, the PC is off,
-too long, too big): exit 0. Exit 1 is an unexpected failure (reason on
-stderr), exit 2 a usage error.
+- " is a normal answer (Instagram hides the reel from a server or does not send
+it in time, the PC is off, too long, too big): exit 0. Exit 1 is an unexpected
+failure (reason on stderr), exit 2 a usage error.
 
-Env: WATCH_DIR  where frames go (default Kit's workspace, watch/)
+Env: WATCH_DIR      where frames go (default Kit's workspace, watch/)
+     WATCH_SECONDS  the time limit of a run (default 300)
      plus media.py's and transcript.py's (YT_DLP, VIDEO_FFMPEG, VIDEO_WHISPER ...)
 """
 
@@ -27,6 +39,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -45,6 +58,11 @@ FRAME_EVERY = 5
 MAX_FRAMES = 12
 FRAME_WIDTH = 512
 FRAMES_KEPT_SECONDS = 24 * 3600
+TIME_LIMIT = 300
+DOWNLOAD_SECONDS = 240
+FRAMES_SECONDS = 300
+# Kept back from whisper for what follows it: reading its output and printing.
+WRAP_UP_SECONDS = 5
 DEFAULT_WATCH_DIR = "/home/node/.openclaw/agents/kit/workspace/watch"
 MEDIA_SUFFIXES = {
     ".mp4",
@@ -71,6 +89,69 @@ HIDDEN = re.compile(
 HIDDEN_LINE = "watch unavailable - instagram does not show this reel to a server with no sign-in (private, removed or hidden)"
 TOO_LONG_LINE = "watch unavailable - this video is over 15 minutes or 100 MB"
 NO_FFMPEG_LINE = "watch unavailable - this file is not a video ffmpeg can read"
+SLOW_LINE = "watch unavailable - instagram did not send this reel in time"
+
+
+class Clock:
+    """The run's time limit: what each step may still take."""
+
+    def __init__(self, seconds: float) -> None:
+        self.limit = seconds
+        self.end = time.monotonic() + seconds
+
+    def left(self, cap: float, keep: float = 0) -> float:
+        """At most cap seconds, and no more than is left after keeping keep
+        seconds back; at least one, so a late step still runs and fails fast."""
+        return max(1.0, min(cap, self.end - time.monotonic() - keep))
+
+
+def time_limit() -> float:
+    try:
+        seconds = float(os.environ.get("WATCH_SECONDS", ""))
+    except ValueError:
+        return TIME_LIMIT
+    return seconds if seconds > 0 else TIME_LIMIT
+
+
+def stop(signum: int, _frame: object) -> None:
+    # Python's default for these signals ends the process at once, which skips
+    # the temporary folders' cleanup: the 70 MB download a killed run left
+    # (LIS-692). An exit runs it, and subprocess.run kills the running step.
+    raise SystemExit(128 + signum)
+
+
+def gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def work_root() -> Path:
+    """watch-work under the temp dir, 0700 and ours, holding one folder per run
+    named after its pid; the folders of runs that are gone are deleted first.
+    The plain temp dir when that folder is not ours."""
+    tmp = Path(tempfile.gettempdir())
+    root = tmp / "watch-work"
+    try:
+        root.mkdir(mode=0o700, exist_ok=True)
+        st = root.lstat()
+    except OSError:
+        return tmp
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        return tmp
+    for d in root.iterdir():
+        pid = d.name.split("-", 1)[0]
+        if pid.isdigit() and not d.is_symlink() and d.is_dir() and gone(int(pid)):
+            shutil.rmtree(d, ignore_errors=True)
+    return root
+
+
+def work_dir() -> tempfile.TemporaryDirectory:
+    return tempfile.TemporaryDirectory(prefix=f"{os.getpid()}-", dir=work_root())
 
 
 def instagram_link(arg: str) -> str | None:
@@ -98,7 +179,7 @@ def saved_video(arg: str) -> Path | None:
     return p if ok else None
 
 
-def probe_seconds(path: Path) -> float | None:
+def probe_seconds(path: Path, timeout: float = 60) -> float | None:
     ffprobe = os.environ.get("VIDEO_FFPROBE", "ffprobe")
     try:
         r = subprocess.run(
@@ -106,7 +187,7 @@ def probe_seconds(path: Path) -> float | None:
             + ["-of", "default=nw=1:nk=1", str(path)],
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=timeout,
             check=False,
         )
         return float(r.stdout.strip())
@@ -127,7 +208,7 @@ def prune(root: Path, now: float) -> None:
             shutil.rmtree(d, ignore_errors=True)
 
 
-def cut_frames(path: Path, out: Path) -> list[Path]:
+def cut_frames(path: Path, out: Path, timeout: float) -> list[Path]:
     """One still every FRAME_EVERY seconds, at most MAX_FRAMES, FRAME_WIDTH wide."""
     ffmpeg = os.environ.get("VIDEO_FFMPEG", "ffmpeg")
     out.mkdir(parents=True, exist_ok=True)
@@ -138,7 +219,7 @@ def cut_frames(path: Path, out: Path) -> list[Path]:
             + ["-vf", f"fps=1/{FRAME_EVERY},scale={FRAME_WIDTH}:-2"]
             + ["-frames:v", str(MAX_FRAMES), "-q:v", "4", str(out / "frame-%02d.jpg")],
             capture_output=True,
-            timeout=300,
+            timeout=timeout,
             check=False,
         )
     except subprocess.TimeoutExpired:
@@ -146,17 +227,21 @@ def cut_frames(path: Path, out: Path) -> list[Path]:
     return sorted(out.glob("frame-*.jpg"))
 
 
-def watch(path: Path, source: str, seconds: float | None, watch_dir: Path) -> int:
+def watch(
+    path: Path, source: str, seconds: float | None, watch_dir: Path, clock: Clock
+) -> int:
     """Print the words and the frames of a media file. Never deletes the file."""
     prune(watch_dir, time.time())
     out = watch_dir / uuid.uuid4().hex[:12]
-    frames = cut_frames(path, out)
+    frames = cut_frames(path, out, clock.left(FRAMES_SECONDS))
     if not frames:
         shutil.rmtree(out, ignore_errors=True)
         print(NO_FFMPEG_LINE)
         return 0
-    with tempfile.TemporaryDirectory(prefix="watch-") as tmp:
-        text, lang, err = media.speech(path, Path(tmp))
+    with work_dir() as tmp:
+        text, lang, err, stopped_at = media.speech(
+            path, Path(tmp), clock.left(clock.limit, keep=WRAP_UP_SECONDS)
+        )
     if err:
         print(f"watch failed: {err}", file=sys.stderr)
         return 1
@@ -170,6 +255,14 @@ def watch(path: Path, source: str, seconds: float | None, watch_dir: Path) -> in
             "Speech (whisper, can mishear names and numbers):",
             text,
         ]
+        if stopped_at is not None:
+            of = f" of {length}" if seconds else ""
+            lines.append(
+                f"The {clock.limit:.0f} s time limit stopped the speech at "
+                f"{stopped_at:.0f} s{of}."
+            )
+    elif stopped_at is not None:
+        lines += ["", f"Speech: none heard before the {clock.limit:.0f} s time limit"]
     else:
         lines += ["", "Speech: none heard (music or silence)"]
     lines += [
@@ -184,10 +277,20 @@ def watch(path: Path, source: str, seconds: float | None, watch_dir: Path) -> in
     return 0
 
 
-def watch_instagram(url: str, watch_dir: Path) -> int:
-    with tempfile.TemporaryDirectory(prefix="watch-dl-") as tmp:
+def watch_instagram(url: str, watch_dir: Path, clock: Clock) -> int:
+    with work_dir() as tmp:
         work = Path(tmp)
-        got, info, err = media.download(url, work, MAX_SECONDS, None, video=True)
+        got, info, err = media.download(
+            url,
+            work,
+            MAX_SECONDS,
+            None,
+            video=True,
+            timeout=clock.left(DOWNLOAD_SECONDS),
+        )
+        if err == media.DOWNLOAD_TIMED_OUT:
+            print(SLOW_LINE)
+            return 0
         if err:
             if media.yt_dlp_cmd() and HIDDEN.search(err):
                 print(HIDDEN_LINE)
@@ -200,20 +303,20 @@ def watch_instagram(url: str, watch_dir: Path) -> int:
         if got.stat().st_size > MAX_BYTES:
             print(TOO_LONG_LINE)
             return 0
-        seconds = info.get("duration") or probe_seconds(got)
-        return watch(got, url, seconds, watch_dir)
+        seconds = info.get("duration") or probe_seconds(got, clock.left(60))
+        return watch(got, url, seconds, watch_dir, clock)
     # the temporary folder, and with it the download, is gone here
 
 
-def watch_file(path: Path, watch_dir: Path) -> int:
+def watch_file(path: Path, watch_dir: Path, clock: Clock) -> int:
     if path.stat().st_size > MAX_BYTES:
         print(TOO_LONG_LINE)
         return 0
-    seconds = probe_seconds(path)
+    seconds = probe_seconds(path, clock.left(60))
     if seconds is not None and seconds > MAX_SECONDS:
         print(TOO_LONG_LINE)
         return 0
-    return watch(path, path.name, seconds, watch_dir)
+    return watch(path, path.name, seconds, watch_dir, clock)
 
 
 def main(argv: list[str]) -> int:
@@ -226,15 +329,18 @@ def main(argv: list[str]) -> int:
         return 2
     arg = argv[1].strip()
     watch_dir = Path(os.environ.get("WATCH_DIR", DEFAULT_WATCH_DIR))
+    clock = Clock(time_limit())
     os.umask(0o022)
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, stop)
     if transcript.video_id(arg) and not saved_video(arg):
         return transcript.main(["transcript.py", arg])
     link = instagram_link(arg)
     if link:
-        return watch_instagram(link, watch_dir)
+        return watch_instagram(link, watch_dir, clock)
     path = saved_video(arg)
     if path:
-        return watch_file(path, watch_dir)
+        return watch_file(path, watch_dir, clock)
     print(
         f"not an Instagram or YouTube video link or a saved video file: {arg}",
         file=sys.stderr,

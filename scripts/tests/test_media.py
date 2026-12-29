@@ -237,9 +237,20 @@ def test_no_yt_dlp_is_an_error_not_a_traceback(tmp_path, monkeypatch):
 def test_speech_is_whispers_text_and_detected_language(tools):
     clip = tools.work / "clip.m4a"
     clip.write_bytes(b"audio")
-    assert media.speech(clip, tools.work) == ("Hello there", "Ukrainian", "")
+    assert media.speech(clip, tools.work) == ("Hello there", "Ukrainian", "", None)
     argv = tools.calls()[0]
     assert argv[argv.index("--model") + 1] == "base" and "--language" not in argv
+
+
+def test_whisper_decodes_greedily(tools):
+    # LIS-701: the CLI's default 5 beams and 5 samples made the speech step run
+    # about 2.7 times a reel's length on the gateway's CPU.
+    clip = tools.work / "clip.m4a"
+    clip.write_bytes(b"audio")
+    media.speech(clip, tools.work)
+    argv = tools.calls()[0]
+    assert argv[argv.index("--beam_size") + 1] == "None"
+    assert argv[argv.index("--best_of") + 1] == "None"
 
 
 def test_a_forced_whisper_language_and_model_are_used_and_reported(tools, monkeypatch):
@@ -247,7 +258,7 @@ def test_a_forced_whisper_language_and_model_are_used_and_reported(tools, monkey
     monkeypatch.setenv("VIDEO_WHISPER_LANG", "uk")
     clip = tools.work / "clip.m4a"
     clip.write_bytes(b"audio")
-    assert media.speech(clip, tools.work) == ("Hello there", "uk", "")
+    assert media.speech(clip, tools.work) == ("Hello there", "uk", "", None)
     argv = tools.calls()[0]
     assert argv[argv.index("--model") + 1] == "small"
     assert argv[argv.index("--language") + 1] == "uk"
@@ -259,5 +270,5 @@ def test_audio_ffmpeg_cannot_extract_is_no_speech_and_whisper_never_runs(
     monkeypatch.setenv("FFMPEG_MODE", "fail")
     clip = tools.work / "clip.m4a"
     clip.write_bytes(b"audio")
-    assert media.speech(clip, tools.work) == ("", "", "")
+    assert media.speech(clip, tools.work) == ("", "", "", None)
     assert tools.calls() == []
