@@ -16,7 +16,7 @@ them; each run deletes frames older than a day. Videos over 15 minutes or
 A reel or a file takes at most WATCH_SECONDS (3540 s) in all, a minute inside
 the exec deadline the skill tells the agent to give it (3600 s), and once the
 video's length is known, no longer than its speech needs: a minute to start,
-then 3.5 times the length, so a 15-minute video gets 54 minutes. Every step gets
+then 3.8 times the length, so a 15-minute video gets 58 minutes. Every step gets
 what is left of it, and when whisper is still going at the end it is stopped and
 the speech it printed so far is kept, with the second it reached. While it runs,
 a "Progress: " line every 5 minutes keeps OpenClaw's 15-minute no-output notice
@@ -72,11 +72,12 @@ FRAMES_KEPT_SECONDS = 24 * 3600
 EXEC_SECONDS = 3600
 TIME_LIMIT = EXEC_SECONDS - 60
 # What whisper base needs for a video's speech: a minute to start, then up to
-# 3.5 times the video's length. It ran at about 1.7 times on the gateway's busy
-# CPU (LIS-692's proof turn) and 2.2 in a gateway-image container while the box
-# ran builds (LIS-711), and 15 minutes at 3.5 times fits inside TIME_LIMIT.
+# 3.8 times the video's length, the most that still fits 15 minutes inside
+# TIME_LIMIT. It ran at about 1.7 times on the gateway's busy CPU (LIS-692's
+# proof turn), and at 3.5 over a 29-minute run in a gateway-image container
+# while the box ran other builds (LIS-711, load average 26 to 73).
 SPEECH_START_SECONDS = 60
-SPEECH_FACTOR = 3.5
+SPEECH_FACTOR = 3.8
 # Under OpenClaw's 15-minute no-output notice (EXEC_STALL_QUIET_MS), which an
 # agent read as a hung run and killed (LIS-692).
 PROGRESS_SECONDS = 300

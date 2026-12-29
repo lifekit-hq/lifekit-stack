@@ -3478,12 +3478,12 @@ LIS-683): every message reaches Kit, which runs `watch.py` of the `youtube-trans
   run deletes frame folders older than a day.
 - **Time limit:** a run takes at most `WATCH_SECONDS` (3540 s) in all, a minute inside the exec
   deadline the skill tells Kit to pass (`timeoutSeconds: 3600`; OpenClaw's 1800 s default is too
-  short). Once the length is known, it takes no longer than a minute plus 3.5 times the length, so
-  a 15-minute video gets 54 minutes; whisper ran at about 1.7 times the length on the gateway's
-  busy CPU and 2.2 while the box ran builds. Every step gets what is left of it; whisper still
-  going at the end is stopped, and the output keeps the speech it printed so far with
-  `The <limit> s time limit stopped the speech at <N> s of <length>.` A download Instagram does not
-  finish in time is a `watch unavailable - ...` line.
+  short). Once the length is known, it takes no longer than a minute plus 3.8 times the length, so
+  a 15-minute video gets 58 minutes; whisper ran at about 1.7 times the length on the gateway's
+  busy CPU, and 3.5 over a 29-minute run while the box ran other builds. Every step gets what is
+  left of it; whisper still going at the end is stopped, and the output keeps the speech it printed
+  so far with `The <limit> s time limit stopped the speech at <N> s of <length>.` A download
+  Instagram does not finish in time is a `watch unavailable - ...` line.
 - **The wait:** a run longer than the exec's wait returns a handle, Kit says in one line that it is
   watching, and the turn ends; the exit wakes Kit's conversation, and that turn's reply carries the
   answer. A `Progress:` line every 5 minutes keeps OpenClaw's 15-minute no-output notice from

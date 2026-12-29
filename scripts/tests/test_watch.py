@@ -22,7 +22,7 @@ log outside the workspace, and its shell read of that log waited 30 minutes for
 an approval, so no reply carried the transcript in time; and the 300 s limit
 stopped the speech at 139 s of a 300 s reel. A run's last line now names a file
 beside the frames holding the whole output, the limit gives a video up to 15
-minutes 3.5 times its length, and a long run says how far it has heard while it
+minutes 3.8 times its length, and a long run says how far it has heard while it
 runs.
 
 yt-dlp, ffmpeg, ffprobe and whisper are stubs that log their argv, so nothing
@@ -228,8 +228,8 @@ def test_the_last_line_names_a_file_beside_the_frames_with_the_whole_output(box)
 @pytest.mark.parametrize(
     "seconds,minutes",
     [
-        ("57", 5),  # 60 s to start + 3.5 x 57 s = 259.5 s
-        ("900", 54),  # the 15-minute cap: 60 s + 3.5 x 900 s = 3210 s
+        ("57", 5),  # 60 s to start + 3.8 x 57 s = 276.6 s
+        ("900", 58),  # the 15-minute cap: 60 s + 3.8 x 900 s = 3480 s
     ],
 )
 def test_a_progress_line_with_the_run_s_limit_is_out_while_whisper_runs(
