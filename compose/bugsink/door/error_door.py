@@ -158,13 +158,23 @@ def mark_started() -> None:
         marker.write_text(str(int(time.time())))
 
 
-def spool_file_name(rid: str) -> str:
-    """A request id as one flat file name, whatever built it (no separators, no dots)."""
-    return re.sub(r"[^A-Za-z0-9_-]", "-", rid)
+def spool_file(rid: str, prefix: str = "", suffix: str = "") -> str:
+    """The path of one spooled note, always directly inside pending/.
+
+    The request id carries Bugsink-supplied text, so the name is flattened and the
+    normalised result is checked against the directory before any file call; the check is
+    the form CodeQL's path-injection query recognises as a guard.
+    """
+    base = os.path.normpath(str(SPOOL / "pending"))
+    name = prefix + re.sub(r"[^A-Za-z0-9_-]", "-", rid) + suffix
+    full = os.path.normpath(os.path.join(base, name))
+    if os.path.dirname(full) != base:
+        raise ValueError(f"spool name leaves the spool: {rid!r}")
+    return full
 
 
 def spool_path(rid: str) -> Path:
-    return SPOOL / "pending" / spool_file_name(rid)
+    return Path(spool_file(rid))
 
 
 def spool_note(rid: str, body: str) -> None:
@@ -175,9 +185,11 @@ def spool_note(rid: str, body: str) -> None:
         log.error("spool over %d notes; dropping %s", SPOOL_LIMIT, old.name)
         old.unlink(missing_ok=True)
         _counts["dropped"] += 1
-    tmp = pending / f".{spool_file_name(rid)}.tmp"
-    tmp.write_text(body)
-    os.replace(tmp, spool_path(rid))
+    tmp = spool_file(rid, prefix=".", suffix=".tmp")
+    final = spool_file(rid)
+    with open(tmp, "w") as handle:
+        handle.write(body)
+    os.replace(tmp, final)
 
 
 def send_one(rid: str, body: str) -> int:
