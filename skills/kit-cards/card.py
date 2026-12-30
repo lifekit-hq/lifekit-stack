@@ -551,9 +551,15 @@ def main(argv=None) -> int:
     i.add_argument("error")
     c = sub.add_parser("check")
     c.add_argument("--text", required=True)
-    n = sub.add_parser("push")
-    n.add_argument("--check", action="store_true")
-    n.add_argument("--now")
+    n = sub.add_parser(
+        "push", help="another agent's new decisions, sent to the owner as they open"
+    )
+    n.add_argument(
+        "--check",
+        action="store_true",
+        help="print PUSH idle or PUSH wake <ids> and write nothing (the row's gate)",
+    )
+    n.add_argument("--now", help="ISO time to judge at, instead of the clock")
     args = p.parse_args(argv)
     return {
         "brief": cmd_brief,
