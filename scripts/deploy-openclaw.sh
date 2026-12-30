@@ -392,11 +392,7 @@ if [[ -n "${GATEWAY_CTR}" ]]; then
 fi
 
 say "docker compose build"
-openclaw_compose build openclaw-gateway
-# The signed-in browser is built here, from OpenClaw's recipe at the gateway's tag
-# (compose/openclaw/kit-browser/Dockerfile); `up -d` alone would never rebuild it.
-say "docker compose build kit-browser"
-openclaw_compose build kit-browser || fail_later "kit-browser did not build (output above; docs/runbook.md, \"The signed-in browser\")"
+openclaw_compose build openclaw-gateway; openclaw_compose build kit-browser || fail_later "kit-browser did not build (output above; docs/runbook.md, \"The signed-in browser\")"
 
 RUNNING_VER="$(openclaw_compose \
   exec -T openclaw-gateway openclaw --version 2>/dev/null | awk '{print $2}' || true)"
