@@ -22,27 +22,48 @@ Group=lifekit
 # key as well as for no route. So once the PC answers, every failed pull fails
 # the unit, a refused key included. Only a pull that succeeded then writes
 # .synced-at beside the data (the UTC time of that pull, replaced atomically),
-# so a stale copy says how stale it is (#691). The rsync filter excludes
-# .synced-at, so the next pull's --delete keeps it.
-ExecStart=/bin/sh -c 'if ! /usr/bin/ssh-keyscan -T 15 -t ed25519 @HOST@ 2>/dev/null | grep -q " ssh-ed25519 "; then \
-  echo "@HOST@ did not answer ssh: the PC is off, so the copy is kept as it was"; exit 0; fi; \
+# so a stale copy says how stale it is (#691).
+# Every run also writes .last-result beside the data: the run's UTC time and one
+# word for what it found, pulled, pc-off, key-refused or failed. A stale
+# .synced-at alone reads the same for a PC that is off and one that refuses the
+# key, and the morning turn can read files but not the journal. key-refused is
+# ssh's "Permission denied (publickey,password)" in rsync's output (a refused
+# key, or a from= that does not admit the pull); rsync's own "Permission denied
+# (13)" on a file has digits there, so it stays failed, as does a changed host
+# key or a partial transfer. rsync's output still reaches the journal, after it
+# ends. The rsync filter excludes .synced-at and .last-result, so the next
+# pull's --delete keeps them.
+ExecStart=/bin/sh -c 'note() { date -u "+%%Y-%%m-%%dT%%H:%%M:%%SZ $$1" > /var/lib/lifekit/learnharness/data/.last-result.new && \
+  mv -f /var/lib/lifekit/learnharness/data/.last-result.new /var/lib/lifekit/learnharness/data/.last-result; }; \
+  if ! /usr/bin/ssh-keyscan -T 15 -t ed25519 @HOST@ 2>/dev/null | grep -q " ssh-ed25519 "; then \
+  echo "@HOST@ did not answer ssh: the PC is off, so the copy is kept as it was"; note pc-off; exit 0; fi; \
+  err=$$(mktemp); \
   /usr/bin/rsync -rt --delete --chmod=D750,F640 \
   "--include=/chats/***" "--include=/graph/***" "--include=/jobs/***" "--exclude=*" \
   -e "ssh -i @KEYDIR@/id_ed25519 -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=@KEYDIR@/known_hosts" \
-  @USER@@@HOST@:./ /var/lib/lifekit/learnharness/data/ || exit $$?; \
+  @USER@@@HOST@:./ /var/lib/lifekit/learnharness/data/ 2>"$$err"; code=$$?; cat "$$err" >&2; \
+  if [ "$$code" -ne 0 ]; then \
+  if grep -Eq "Permission denied [(][a-z,-]+[)]" "$$err"; then note key-refused; else note failed; fi; \
+  rm -f "$$err"; exit "$$code"; fi; rm -f "$$err"; \
   date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ > /var/lib/lifekit/learnharness/data/.synced-at.new && \
-  mv -f /var/lib/lifekit/learnharness/data/.synced-at.new /var/lib/lifekit/learnharness/data/.synced-at'
+  mv -f /var/lib/lifekit/learnharness/data/.synced-at.new /var/lib/lifekit/learnharness/data/.synced-at && note pulled'
 # Name every session, newest first, in index.json beside the data: the morning turn
 # cannot list chats/. It runs after a skipped pull too, over the kept copy. The
 # pull's --exclude keeps index.json from --delete, as for .synced-at.
 ExecStartPost=/usr/bin/python3 -I -B @SRC@/index.py /var/lib/lifekit/learnharness/data
 # Then refresh the copy inside learnclaw's workspace (@MIRROR@), .synced-at
-# included: learnclaw's isolated morning turn has only the read tool, and read
-# reaches the agent's workspace and the vault, not ~/.life-state (#611). Same
-# files, same modes, the same record and nothing else; a leading - keeps a host
-# without that workspace (agent not created yet) from failing the unit.
+# and .last-result included: learnclaw's isolated morning turn has only the read
+# tool, and read reaches the agent's workspace and the vault, not ~/.life-state
+# (#611). Same files, same modes, the same record and nothing else; a leading -
+# keeps a host without that workspace (agent not created yet) from failing the unit.
 ExecStartPost=-/usr/bin/rsync -rt --delete --chmod=D750,F640 \
   /var/lib/lifekit/learnharness/data/ @MIRROR@/
+# A failed pull skips both steps above, and the copy would keep an earlier run's
+# result: this copies .last-result alone into the workspace after every run, a
+# failed one included. rsync replaces it atomically; -p because --chmod sets the
+# mode of a file already there only with it; - as above.
+ExecStopPost=-/usr/bin/rsync -tp --chmod=F640 \
+  /var/lib/lifekit/learnharness/data/.last-result @MIRROR@/.last-result
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/lifekit/learnharness -@MIRROR@
