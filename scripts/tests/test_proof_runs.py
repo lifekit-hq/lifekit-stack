@@ -557,6 +557,10 @@ elif args[:2] == ["cron", "list"]:
     print(json.dumps({"jobs": list(jobs.values())}))
 elif args[:3] == ["gateway", "call", "cron.add"]:
     params = json.loads(args[args.index("--params") + 1])
+    # The gateway's cron.add refuses a trigger on a one-time schedule.
+    if "trigger" in params and params["schedule"]["kind"] not in ("every", "cron", "stream"):
+        print(json.dumps({"error": {"message": "invalid cron.add params: cron triggers require an every, cron, or stream schedule; schedule.kind=\"at\" cannot include trigger."}}))
+        sys.exit(1)
     (root / "added.json").write_text(json.dumps(params))
     job = json.loads((fx / "cron-add-proof-copy.json").read_text())
     job.update(name=params["name"])
@@ -691,6 +695,19 @@ def test_a_row_proof_runs_a_copy_that_delivers_nowhere_and_removes_it(box):
     copy_id = PROOF_COPY["id"]
     assert f"removed: proof copy {copy_id}" in r.stdout
     assert copy_id not in box.jobs() and LIVE_ROW["id"] in box.jobs()
+
+
+def test_a_row_with_a_gate_proof_runs_a_copy_on_a_recurring_schedule(box, tmp_path):
+    # needs-you-push is a cron row with a gate trigger: the gateway refuses a trigger
+    # on a one-time copy, so the copy keeps the trigger on a schedule that is not due.
+    gated = {**LIVE_ROW, "trigger": {"script": "return { fire: false };"}}
+    (tmp_path / "jobs.json").write_text(json.dumps({LIVE_ROW["id"]: gated}))
+    r = box("row", LIVE_ROW["id"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    added = box.added()
+    assert added["trigger"] == gated["trigger"]
+    assert added["schedule"]["kind"] == "cron"
+    assert added["schedule"]["expr"] == "0 0 1 1 *"
 
 
 def test_a_failed_proof_run_exits_nonzero_masks_chats_and_still_removes_the_copy(box):

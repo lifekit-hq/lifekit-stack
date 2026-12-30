@@ -124,6 +124,11 @@ copy.update(
     delivery={"mode": "none"},
     failureAlert=False,
 )
+# The gateway refuses a trigger on a one-time schedule (cron.add: a trigger needs
+# every, cron or stream). A gated row's copy keeps its gate on a cron that is not
+# due: 1 January 00:00 UTC, when the script has long removed it.
+if job.get("trigger") is not None:
+    copy["schedule"] = {"kind": "cron", "expr": "0 0 1 1 *", "tz": "UTC"}
 # A session:<id> row keeps its own session between runs; the copy gets its own.
 if target.startswith("session:"):
     copy["sessionTarget"] = "session:" + copy_name
