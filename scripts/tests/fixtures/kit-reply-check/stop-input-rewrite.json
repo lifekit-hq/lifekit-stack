@@ -1,0 +1,19 @@
+{
+ "session_id": "8e03bcb7-8510-48c9-a3ea-aeac451124a7",
+ "transcript_path": "/home/node/.claude/projects/-home-node--openclaw-agents-kit-workspace/8e03bcb7-8510-48c9-a3ea-aeac451124a7.jsonl",
+ "cwd": "/home/node/.openclaw/agents/kit/workspace",
+ "prompt_id": "957f9e4a-15f2-4ff9-b75c-937995707075",
+ "permission_mode": "default",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "claude-opus-5-5",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "Stop",
+ "stop_hook_active": true,
+ "last_assistant_message": "**Eat a banana an hour before.**\n- Add peanut butter if you train long\n- Drink a glass of water",
+ "background_tasks": [],
+ "session_crons": []
+}

@@ -99,6 +99,13 @@ COPY --chown=node:node --chmod=0500 sops-resolver.py /opt/lifekit-secrets/sops-r
 # root-owned copy cannot be changed from inside the container. Finance facts
 # live only in finance-sentry, so Ledger must have nowhere of its own to keep
 # them (docs/openclaw-agent-design.md "Finance data and Ledger").
+# The same file holds the Stop hook that sends an overlong Kit chat reply back
+# once for a rewrite (kit-cards card.py stop; docs/message-format.md, "Kit chat
+# replies"). It must live here: OpenClaw runs its Claude turns with no user or
+# project settings and with disableAllHooks, which managed hooks outrank. It
+# runs at every stop of every agent, so `|| true` keeps a missing or failing
+# card.py (an image run with no Kit workspace) from ever blocking one: Claude
+# Code reads exit 2, which python3 gives for a missing script, as a block.
 # BuildKit applies COPY --chmod to the parent dir it creates too (0644 = no
 # search bit, nobody can open it), so create the dir 0755 first.
 RUN install -d -m 0755 /etc/claude-code

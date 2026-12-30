@@ -2,5 +2,18 @@
   "autoMemoryEnabled": false,
   "env": {
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py stop || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }

@@ -1,8 +1,9 @@
 """The shape every Kit message card keeps (docs/message-format.md, "Agent cards").
 
-One module owns the rules: card.py checks a card with it before it is sent, and
-the daily unrouted check (scripts/unrouted/shape.py) checks what Kit
-delivered with it, so the two cannot drift apart. It also owns the message
+One module owns the rules: card.py checks a card with it before it is sent,
+card.py stop checks each of Kit's chat replies with it before it leaves
+(reply_faults), and the daily unrouted check (scripts/unrouted/shape.py) checks
+what Kit delivered with it, so they cannot drift apart. It also owns the message
 tool arguments of every redraw (edit_call), so each card's edit names its chat
 the same way.
 """
@@ -12,6 +13,9 @@ from __future__ import annotations
 import re
 
 MAX_LINES = 10
+# A reply's word budget, Kit's SOUL.md "Answer shape" rule 2 (the reply-shape
+# block, defaults/agents/shared/reply-shape.md).
+MAX_WORDS = 75
 MAX_CALLBACK_BYTES = 62  # Telegram's 64 minus the 2 bytes OpenClaw keeps
 MAX_ROW_BUTTONS = 3
 
@@ -68,6 +72,29 @@ def card_faults(text: str) -> list[str]:
     for ln in text_lines(text):
         if FAULT.search(ln):
             out.append(f"fault line: {ln.strip()[:60]}")
+    return out
+
+
+# The owner's words that lift the word budget (SOUL.md rule 2: more words "only
+# when the owner asks").
+DEPTH_ASK = re.compile(r"\b(details?|deep[- ]?dive|why)\b", re.IGNORECASE)
+TAG = re.compile(r"</?[a-z][^>]*>", re.IGNORECASE)
+
+
+def word_count(text: str) -> int:
+    """Words the owner can read, a folded <details> body included: folding a
+    long reply shut does not make it short. A token with no letter or digit,
+    such as a bullet's "-", is not a word."""
+    return sum(1 for tok in TAG.sub(" ", text or "").split() if re.search(r"\w", tok))
+
+
+def reply_faults(text: str, asked: str = "") -> list[str]:
+    """card.py check's faults plus the word budget, which the owner's own
+    words (`asked`) lift when they ask for depth."""
+    out = card_faults(text)
+    words = word_count(text)
+    if words > MAX_WORDS and not DEPTH_ASK.search(asked or ""):
+        out.append(f"{words} words, at most {MAX_WORDS}")
     return out
 
 
