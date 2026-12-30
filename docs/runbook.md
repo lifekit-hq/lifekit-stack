@@ -4876,7 +4876,14 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
     while the copy went stale, and a PC that was off failed the unit about one run in twenty. A
     failed run's journal (`sudo journalctl -u learnharness-sync.service`) shows ssh's own line.
     Only a pull that succeeded then writes `.synced-at` beside the data, the pull's UTC time
-    (`2026-12-07T07:10:03Z`), so a stale copy says since when (#691). After each
+    (`2026-12-07T07:10:03Z`), so a stale copy says since when (#691). Every run, a failed one
+    included, also writes `.last-result` beside the data, the run's UTC time and one word:
+    `pulled`, `pc-off` (no SSH server answered), `key-refused` (the PC answered and ssh said
+    `Permission denied (publickey,...)`: a refused key, or a `from=` that does not admit the pull)
+    or `failed` (any other failed pull, such as a changed host key or a partial transfer). A
+    stale `.synced-at` reads the same for a PC that is off and one that refuses the key, and the
+    morning turn reads files, not the journal; an `ExecStopPost` step copies `.last-result` into
+    learnclaw's workspace after every run, since a failed pull skips the copy below. After each
     pull, and after a skipped one, `index.py` writes `index.json` beside the data: every session newest
     first, with the quiz answers the owner missed, so a turn that cannot list `chats/` finds the newest
     session and a gap. The unit then refreshes a copy in learnclaw's workspace for the morning job, `.synced-at` included (see
@@ -5095,15 +5102,19 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
 
 - **What is sent.** At most three lines: (1) today's one LearnHarness session to open, or the one goal on the
   learning page, and the gap it closes; (2) one practical output; (3) the mirror's state, read from the mirror
-  and its `.synced-at` (#691): `mirror newest session <date>, synced <date>` when the last pull that succeeded
-  is at most 30 minutes old, `mirror newest session <date>, PC off since <date>` when it is older (a stale copy,
-  never `mirror unreadable`), `mirror newest session <date>, never synced` only when the file is absent;
-  `mirror unreadable` stands in for the first part only when the mirror holds no session file. The weekly
+  with its `.synced-at` (#691) and `.last-result`: `mirror newest session <date>, synced <date>` when the last
+  pull that succeeded is at most 30 minutes old. When it is older (a stale copy, never `mirror unreadable`), the
+  sync's last run says why, if that run is at most 30 minutes old: `..., PC off since <date>` for `pc-off`,
+  `..., PC refused the sync key, last synced <date>` for `key-refused`, `..., sync failing, last synced <date>`
+  for `failed`; with no `.last-result`, an older one or another word, `..., not synced since <date>`, which
+  claims no cause (an installed unit older than `.last-result` writes none). `mirror newest session <date>,
+  never synced` only when `.synced-at` is absent; `mirror unreadable` stands in for the first part only when
+  the mirror holds no session file. The weekly
   count line (#620) went with its writer: the 07:10 `learnclaw-weekcount` job was declared but never created
   live, and issue 840 dropped both ("Retired cron rows"). The live row keeps the four-line prompt until
   `ensure-learnclaw-morning.sh` re-applies it: the deploy runs it while the component is behind main
   ("Deploy ends needs host step"), or by hand `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh`. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
-- **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at`) and the vault page `domains/learning/learning.md`, and nothing
+- **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at` and `.last-result`) and the vault page `domains/learning/learning.md`, and nothing
   else. Its `read` tool reaches only the agent's workspace, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
   `/home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror`. `learnharness-sync.service` refreshes
@@ -5125,7 +5136,7 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
 
 **Apply** (once, after the PR merges and the deploy has run; the `reading` account must already be enabled and
 bound to learnclaw, see "Daily LeetCode problem"). The sync unit is host state, so re-render it (#611, and
-again after every change to the unit, such as #691's `.synced-at`), then pull and apply:
+again after every change to the unit, such as #691's `.synced-at` or `.last-result`), then pull and apply:
 
 ```bash
 LH_SYNC_HOST=<PC tailnet name> LH_SYNC_USER=<PC account> \
@@ -5137,8 +5148,10 @@ sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh
 **Blocked / allowed check.** Allowed: with the copy filled (`ls /srv/openclaw/config/agents/learnclaw/workspace/learnharness-mirror/chats`
 lists files and `cat .../learnharness-mirror/.synced-at` prints a time minutes old), the test run below delivers a
 line 3 `mirror newest session <date>, synced <date>`; with the PC off for more than 30 minutes it is `..., PC off since
-<date>`. Blocked: empty or remove that directory's contents and run it again; line 3 is `mirror unreadable, never
-synced` and line 1 says so. Restart the sync unit afterwards.
+<date>`, and with the PC on but its `authorized_keys` line missing it is `..., PC refused the sync key, last synced
+<date>` (`cat .../learnharness-mirror/.last-result` ends in `pc-off` or `key-refused`). Blocked: empty or
+remove that directory's contents and run it again; line 3 is `mirror unreadable, never synced` and line 1 says
+so. Restart the sync unit afterwards.
 
 **Test run** (one real delivery, in learnclaw's chat; a manual run ignores the schedule, so it delivers on any day):
 
