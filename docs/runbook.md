@@ -2471,8 +2471,9 @@ start on demand.
     is asked again, 0.5 s after each cut, for up to 20 s: what runs past the cap is reading
     the record's pages after the host evicted them from its cache, and the stopped attempt
     leaves them cached, so the next one answers. Past 20 s it exits 75 naming how many times the count
-    was cut. The journal line of a read ends `cuts=<n>` (`journalctl -t kit-relay`), which
-    shows how often the app cuts it.
+    was cut. Every journal line of `steps` and `day` ends `cuts=<n>` (`journalctl -t kit-relay`),
+    a refused read's too (`0` when it was refused before it asked the record), which shows how
+    often the app cuts a read, the reads that fail included.
   - `day [<YYYY-MM-DD>]`, Kit's key only: that day (default today, a calendar day in
     Europe/Dublin) as `{"schema":"kit-relay-day.v1","zone","day","cards_answered","changes_merged"}`.
     `cards_answered` counts the cards the owner closed with one of their buttons that day (the
