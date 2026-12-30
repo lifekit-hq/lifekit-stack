@@ -34,10 +34,12 @@ LEGACY_INTENT_LINE = (
 )
 REPLY_SHAPE = REPO / "defaults/agents/shared/reply-shape.md"
 REPLY_SHAPE_BEGIN = "<!-- lifekit:reply-shape:begin -->"
+REPLY_FORMAT = REPO / "defaults/agents/shared/reply-format.md"
+REPLY_FORMAT_BEGIN = "<!-- lifekit:reply-format:begin -->"
 BLOCKS = 3
 # Kit and Ledger also get the standing-intents block.
 INTENT_AGENTS = ("kit", "finance")
-# Kit alone gets the reply-shape block.
+# Kit alone gets the reply-shape and reply-format blocks.
 REPLY_SHAPE_AGENTS = ("kit",)
 
 # What each agent's persona holds before the block lands (host state: free text).
@@ -52,18 +54,18 @@ PERSONAS = {
 
 def block_text(agent: str = "career") -> str:
     """The shared blocks as they land in a SOUL.md: dev-problems, a2a, receipts,
-    standing-intents for Kit and Ledger, and reply-shape for Kit."""
+    standing-intents for Kit and Ledger, and reply-shape and reply-format for Kit."""
     parts = (
         (SHARED, A2A, RECEIPTS)
         + ((INTENTS,) if agent in INTENT_AGENTS else ())
-        + ((REPLY_SHAPE,) if agent in REPLY_SHAPE_AGENTS else ())
+        + ((REPLY_SHAPE, REPLY_FORMAT) if agent in REPLY_SHAPE_AGENTS else ())
     )
     return "\n\n".join(p.read_text().strip("\n") for p in parts)
 
 
 def block_count(agents) -> int:
     return sum(
-        BLOCKS + (a in INTENT_AGENTS) + (a in REPLY_SHAPE_AGENTS) for a in agents
+        BLOCKS + (a in INTENT_AGENTS) + 2 * (a in REPLY_SHAPE_AGENTS) for a in agents
     )
 
 
@@ -128,7 +130,8 @@ def test_a_changed_block_replaces_in_place_without_a_second_copy(tmp_path):
     assert soul(root, "kit") == (
         f"# Kit\n\nintro\n\n{BEGIN}\n## Development-class problems\n\nnew text\n{END}"
         f"\n\nafter the block\n\n{A2A.read_text().strip()}\n\n{RECEIPTS.read_text().strip()}"
-        f"\n\n{INTENTS.read_text().strip()}\n\n{REPLY_SHAPE.read_text().strip()}\n"
+        f"\n\n{INTENTS.read_text().strip()}\n\n{REPLY_SHAPE.read_text().strip()}"
+        f"\n\n{REPLY_FORMAT.read_text().strip()}\n"
     )
     assert "dev-problem block updated" in r.stdout
     assert "a2a-envelope block installed" in r.stdout
@@ -411,8 +414,9 @@ def test_the_standing_intents_block_replaces_the_one_line_rule_in_place(tmp_path
 
 def test_kits_budget_line_becomes_the_reply_shape_block_with_the_card_cap(tmp_path):
     # Intent: the owner's ask that Kit's chat replies follow the card's rule, at
-    # most cardshape.MAX_LINES lines (docs/message-format.md, "Kit chat replies");
-    # the cap Kit reads is the one the unrouted check counts.
+    # most cardshape.MAX_LINES lines (docs/message-format.md, "Kit chat replies"),
+    # within the word budget the reply check at every stop holds (cardshape.MAX_WORDS):
+    # the caps Kit reads are the ones the checks count.
     sys.path.insert(0, str(REPO / "skills/kit-cards"))
     import cardshape
 
@@ -430,6 +434,32 @@ def test_kits_budget_line_becomes_the_reply_shape_block_with_the_card_cap(tmp_pa
     assert budget not in kit
     assert kit.startswith(seed.split(budget)[0] + block + "\n3. ")
     assert f"at most {cardshape.MAX_LINES} lines" in block
+    assert f"≤{cardshape.MAX_WORDS} words for a reply" in block
     second = run(root)
     assert "reply-shape block unchanged" in second.stdout
+    assert run(root, "--check").returncode == 0
+
+
+def test_kits_format_line_becomes_bullets_by_default_in_place(tmp_path):
+    # Intent: the owner's ask for short, sharp replies with bullets; Kit's persona
+    # makes bullets its default answer shape (docs/message-format.md, "Kit chat
+    # replies").
+    seed = (REPO / "defaults/agents/kit/workspace/SOUL.md").read_text()
+    (fmt,) = [line for line in seed.split("\n") if line.startswith("6. Format:")]
+    root = state(tmp_path, {**PERSONAS, "kit": seed})
+    r = run(root)
+    assert r.returncode == 0, r.stderr
+    assert "agent 'kit': reply-format block installed" in r.stdout
+    for agent in PERSONAS:
+        assert soul(root, agent).count(REPLY_FORMAT_BEGIN) == (agent == "kit")
+    kit = soul(root, "kit")
+    (budget,) = [line for line in seed.split("\n") if line.startswith("2. Budget:")]
+    shape = REPLY_SHAPE.read_text().strip("\n")
+    block = REPLY_FORMAT.read_text().strip("\n")
+    assert fmt not in kit
+    assert kit.startswith(seed.split(fmt)[0].replace(budget, shape) + block + "\n7. ")
+    (rule,) = [line for line in block.split("\n") if line.startswith("6. ")]
+    assert rule.startswith("6. Format: bullets by default:")
+    second = run(root)
+    assert "reply-format block unchanged" in second.stdout
     assert run(root, "--check").returncode == 0

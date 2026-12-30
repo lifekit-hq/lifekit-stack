@@ -10,6 +10,11 @@
                                            2 days), minus ticked and snoozed ones; it
                                            records what the brief will show (LIS-500)
   card.py check --text '<message>'         the shape faults of any Kit message
+  card.py stop < <Claude Code Stop hook input>
+                                           the gateway's check of each Kit chat reply
+                                           (compose/openclaw-gateway/managed-settings.json):
+                                           check's faults plus the 75-word budget; a
+                                           reply with any goes back once for a rewrite
   card.py fault '<source>' '<error line>' [--label L]
                                            writes the one-line relay note of a failed
                                            source (secondmate-relay/body.txt)
@@ -521,6 +526,102 @@ def cmd_check(args) -> int:
     return 1 if faults else 0
 
 
+def turn_prompt(transcript: str, prompt_id: str) -> dict | None:
+    """The record of the turn's own prompt in Claude Code's transcript: the
+    first user record with the hook's prompt_id that is not a tool result.
+    Later records of the turn carry the same id, such as a host note (isMeta)
+    added while it runs. The file is read from its end, where the turn is."""
+    if not prompt_id:
+        return None
+    try:
+        lines = Path(transcript).read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return None
+    found = None
+    for raw in reversed(lines):
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict) or rec.get("type") != "user":
+            continue
+        if rec.get("promptId") != prompt_id:
+            if found is not None and rec.get("promptId"):
+                break
+            continue
+        content = (rec.get("message") or {}).get("content")
+        if isinstance(content, str) or (
+            isinstance(content, list)
+            and not any(
+                isinstance(c, dict) and c.get("type") == "tool_result" for c in content
+            )
+        ):
+            found = rec
+    return found
+
+
+def prompt_text(rec: dict) -> str:
+    content = (rec.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    return "\n".join(
+        c.get("text", "")
+        for c in content or []
+        if isinstance(c, dict) and c.get("type") == "text"
+    )
+
+
+def owner_turn(rec: dict) -> bool:
+    """Whether the owner's own message started the turn. OpenClaw hands Claude a
+    scheduled run, an exec completion or another session's result as a host
+    message (isMeta, promptSource "system"), and a scheduled run follows its
+    own prompt (SOUL.md rule 2)."""
+    if rec.get("isMeta") or rec.get("promptSource") == "system":
+        return False
+    return not any(ln.startswith("[cron:") for ln in prompt_text(rec).splitlines())
+
+
+def rewrite_reason(faults: list[str]) -> str:
+    return (
+        f"Kit's answer shape: this reply has {'; '.join(faults)}. Rewrite it once:"
+        " the answer in the first line, then short bullets, one fact each, at most"
+        f" {cardshape.MAX_WORDS} words and {cardshape.MAX_LINES} lines. Write only"
+        " the new reply, with no word about this check. If the owner asked for the"
+        " whole text (a draft, a list or a plan), send it again unchanged."
+    )
+
+
+def cmd_stop(args) -> int:
+    """Claude Code's Stop hook, which the gateway image runs at the end of every
+    Claude turn of every agent. Kit's reply to the owner's own message goes back
+    once when it breaks the shape: the block's reason reaches the model and
+    OpenClaw drops the draft. Everything else stops as it is, and so does a turn
+    this cannot read, since a scheduled run told from a reply only by its prompt
+    must not be cut to a reply's budget. Prints the hook's JSON decision, or
+    nothing; always exits 0."""
+    try:
+        hook = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return 0
+    # stop_hook_active: this stop ends the rewrite, which goes out as written.
+    if not isinstance(hook, dict) or hook.get("stop_hook_active"):
+        return 0
+    text, cwd = hook.get("last_assistant_message"), hook.get("cwd")
+    if not isinstance(text, str) or not text.strip() or not isinstance(cwd, str):
+        return 0
+    if Path(cwd).resolve() != workspace().resolve():
+        return 0
+    rec = turn_prompt(
+        str(hook.get("transcript_path") or ""), str(hook.get("prompt_id") or "")
+    )
+    if rec is None or not owner_turn(rec):
+        return 0
+    faults = cardshape.reply_faults(text, prompt_text(rec))
+    if faults:
+        print(json.dumps({"decision": "block", "reason": rewrite_reason(faults)}))
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="card.py")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -560,6 +661,7 @@ def main(argv=None) -> int:
         help="print PUSH idle or PUSH wake <ids> and write nothing (the row's gate)",
     )
     n.add_argument("--now", help="ISO time to judge at, instead of the clock")
+    sub.add_parser("stop")
     args = p.parse_args(argv)
     return {
         "brief": cmd_brief,
@@ -567,6 +669,7 @@ def main(argv=None) -> int:
         "fault": cmd_fault,
         "intake": cmd_intake,
         "check": cmd_check,
+        "stop": cmd_stop,
         "digest": cmd_digest,
         "urgent": cmd_urgent,
         "push": cmd_push,

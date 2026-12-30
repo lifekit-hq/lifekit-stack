@@ -37,3 +37,5 @@ The owner pressed the brief's or the digest's Decide button. The `needs-you` ski
 
 `python3 /home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py check --text '<message>'` prints each fault of a message and exits 1
 when it has any. A multi-line message goes on the one command line with each line break written `\n`; the lines inside a `<details>` section are folded shut in Telegram and do not count, its `<summary>` does.
+
+Your reply to the owner's own message is also checked when you finish it: a fault, more than 10 lines, or more than 75 words (a folded `<details>` body counts) when they did not ask for "detail", "deep dive" or "why" sends it back once with the faults named. Write it again in the shape, with no word about the check; only the rewrite reaches the owner.
