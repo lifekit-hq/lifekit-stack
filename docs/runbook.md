@@ -4864,10 +4864,19 @@ each open topic still lacks. Nothing stores that state separately. Other agents 
   - `scripts/learnharness-sync/` pulls the record (`chats/`, `graph/`, `jobs/` only, never
     `settings.json` or keys) every 10 minutes into `/var/lib/lifekit/learnharness/data`, the
     gateway's `~/.life-state/learnharness/data`. The PC side is one `authorized_keys` line,
-    `rrsync -ro` on the LearnHarness data folder, tailnet only, which the installer prints. The PC
-    off is ssh exit 255, which the unit treats as success: the copy is kept as it was. Only a pull that
-    succeeded then writes `.synced-at` beside the data, the pull's UTC time (`2026-12-07T07:10:03Z`), so a
-    stale copy says since when (#691). After each
+    `rrsync -ro` on the LearnHarness data folder, which the installer prints. Its `from=` admits the
+    tailnet range and loopback: when only Windows runs Tailscale and forwards port 22 to
+    `127.0.0.1` with `tailscale serve`, WSL's sshd sees the pull come from loopback, and a
+    tailnet-only line refuses the key with a bare `Permission denied (publickey)`. Each run first
+    asks `ssh-keyscan` whether an SSH server answers at the PC's name. None answering (the PC
+    asleep or off, or Windows up with WSL down) is the PC off: the unit succeeds and the copy is
+    kept as it was. Once the PC answers, every failed pull fails the unit, a refused key or a
+    changed host key included. rsync's exit code cannot tell the two apart: it reports the same
+    failed ssh as 255 or 12, whichever it notices first, so a refused key passed as the PC off
+    while the copy went stale, and a PC that was off failed the unit about one run in twenty. A
+    failed run's journal (`sudo journalctl -u learnharness-sync.service`) shows ssh's own line.
+    Only a pull that succeeded then writes `.synced-at` beside the data, the pull's UTC time
+    (`2026-12-07T07:10:03Z`), so a stale copy says since when (#691). After each
     pull, and after a skipped one, `index.py` writes `index.json` beside the data: every session newest
     first, with the quiz answers the owner missed, so a turn that cannot list `chats/` finds the newest
     session and a gap. The unit then refreshes a copy in learnclaw's workspace for the morning job, `.synced-at` included (see

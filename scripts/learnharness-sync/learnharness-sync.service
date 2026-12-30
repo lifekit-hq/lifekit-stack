@@ -14,12 +14,19 @@ Group=lifekit
 # The PC side is rrsync -ro on the LearnHarness data folder, so this key can only
 # read that folder. Only the learning record is copied (chats, graph, jobs);
 # settings.json and anything holding keys stay on the PC.
-# 255 is ssh failing to connect: the PC is off, which is normal, not a fault, so
-# the unit succeeds and the copy is kept as it was. Only a pull that succeeded
-# then writes .synced-at beside the data (the UTC time of that pull, replaced
-# atomically), so a stale copy says how stale it is (#691). The rsync filter
-# excludes .synced-at, so the next pull's --delete keeps it.
-ExecStart=/bin/sh -c '/usr/bin/rsync -rt --delete --chmod=D750,F640 \
+# The PC being off is ssh-keyscan finding no SSH server at @HOST@ (asleep, off,
+# or Windows up with WSL down, whose sshd the PC's Tailscale serve forward then
+# cannot reach). That is normal, not a fault: the unit succeeds and the copy is
+# kept as it was. rsync's own exit code cannot say so: for the same failed ssh it
+# reports 255 or 12, whichever it notices first, and ssh exits 255 for a refused
+# key as well as for no route. So once the PC answers, every failed pull fails
+# the unit, a refused key included. Only a pull that succeeded then writes
+# .synced-at beside the data (the UTC time of that pull, replaced atomically),
+# so a stale copy says how stale it is (#691). The rsync filter excludes
+# .synced-at, so the next pull's --delete keeps it.
+ExecStart=/bin/sh -c 'if ! /usr/bin/ssh-keyscan -T 15 -t ed25519 @HOST@ 2>/dev/null | grep -q " ssh-ed25519 "; then \
+  echo "@HOST@ did not answer ssh: the PC is off, so the copy is kept as it was"; exit 0; fi; \
+  /usr/bin/rsync -rt --delete --chmod=D750,F640 \
   "--include=/chats/***" "--include=/graph/***" "--include=/jobs/***" "--exclude=*" \
   -e "ssh -i @KEYDIR@/id_ed25519 -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=@KEYDIR@/known_hosts" \
   @USER@@@HOST@:./ /var/lib/lifekit/learnharness/data/ || exit $$?; \
@@ -36,7 +43,6 @@ ExecStartPost=/usr/bin/python3 -I -B @SRC@/index.py /var/lib/lifekit/learnharnes
 # without that workspace (agent not created yet) from failing the unit.
 ExecStartPost=-/usr/bin/rsync -rt --delete --chmod=D750,F640 \
   /var/lib/lifekit/learnharness/data/ @MIRROR@/
-SuccessExitStatus=255
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/lifekit/learnharness -@MIRROR@
