@@ -3,6 +3,7 @@ append-only closed.jsonl and the receipt."""
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import subprocess
@@ -35,7 +36,9 @@ def open_args(i, opts=("Go", "Wait")):
 
 
 def test_open_returns_receipt_and_keeps_the_publisher_shape(tmp_path):
+    before = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     _, r = run(tmp_path, *open_args("one"), "--context", "https://x/1")
+    after = datetime.datetime.now(datetime.timezone.utc)
     assert r["ok"] and r["op"] == "open" and r["id"] == "one" and r["open"] == 1
     entries = json.loads((tmp_path / "needs-you/open.json").read_text())
     assert entries == [
@@ -46,8 +49,14 @@ def test_open_returns_receipt_and_keeps_the_publisher_shape(tmp_path):
             "origin": "main",
             "context": "https://x/1",
             "opened": entries[0]["opened"],
+            "opened_at": entries[0]["opened_at"],
         }
     ]
+    # The push (card.py push) sends another agent's decision only within an hour of
+    # this moment, so it is the write's own UTC time (the owner's ask: a decision
+    # another agent needs reaches their Telegram as it opens).
+    at = datetime.datetime.strptime(entries[0]["opened_at"], "%Y-%m-%dT%H:%M:%SZ")
+    assert before <= at.replace(tzinfo=datetime.timezone.utc) <= after
 
 
 @pytest.mark.parametrize(

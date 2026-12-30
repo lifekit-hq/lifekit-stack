@@ -23,10 +23,15 @@ The ledger is two files in NEEDS_YOU_DIR (default: `needs-you/` in the agent
 workspace this skill is installed into): `open.json`, a JSON array of the open
 decisions, and `closed.jsonl`, one JSON line per closed decision.
 
-An open entry may carry `asked`, the days (YYYY-MM-DD) a sent digest listed
-it, and `moved`, the day the digest filed it for firstmate's Monday card and
-stopped listing it. Only `record_digest` (called by kit-cards' `card.py sent`)
-and `ask-again` write them; `close` keeps both on the closed line.
+An entry `open` writes carries `opened_at`, the moment it was written (UTC,
+YYYY-MM-DDTHH:MM:SSZ): kit-cards' `card.py push` sends another agent's decision
+to the owner's Telegram only within an hour of it.
+
+An open entry may carry `asked`, the days (YYYY-MM-DD) a sent digest or a push
+listed it, and `moved`, the day the digest filed it for firstmate's Monday card
+and stopped listing it. Only `record_digest` (called by kit-cards' `card.py
+sent` and `card.py push`) and `ask-again` write them; `close` keeps both on the
+closed line.
 
 Every write holds an exclusive flock on `.lock` in that directory, so two
 writers (a main session and a scheduled run) queue instead of overwriting each
@@ -75,6 +80,10 @@ class LedgerError(Exception):
 
 def today() -> str:
     return datetime.date.today().isoformat()
+
+
+def now_utc() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def read_open(path: Path) -> list[dict]:
@@ -175,6 +184,7 @@ def cmd_open(args: argparse.Namespace) -> dict:
     if args.context:
         entry["context"] = args.context
     entry["opened"] = opened
+    entry["opened_at"] = now_utc()
     d = ledger_dir()
     with Locked(d):
         entries = read_open(d / "open.json")

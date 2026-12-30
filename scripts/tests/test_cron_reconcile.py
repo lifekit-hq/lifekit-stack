@@ -714,6 +714,24 @@ def test_both_needs_you_rows_are_created_on_an_empty_store(tmp_path):
     assert t["needs-you-mail-reader"][0] == t["needs-you-digest"][0] == "ok"
 
 
+# The owner's ask: a decision another agent needs reaches their Telegram chat as
+# it opens, between 08:00 and 22:00 Dublin, and nothing else is sent per tool call
+# (docs/runbook.md, "Pushing another agent's decision as it opens").
+def test_the_push_row_is_created_gated_and_announcing_to_the_owner(tmp_path):
+    box = Box(tmp_path, manifest=None)
+    box.run("apply")
+    push = box.jobs()["needs-you-push"]
+    owner_route = {"channel": "telegram", "accountId": "default", "to": OWNER}
+    assert push["agentId"] == "kit" and push["sessionTarget"] == "isolated"
+    assert push["schedule"]["expr"] == "* 8-21 * * *"
+    assert push["schedule"]["tz"] == "Europe/Dublin"
+    assert push["delivery"] == {"mode": "announce", **owner_route, "bestEffort": False}
+    assert push["failureAlert"] == {"after": 3, "mode": "announce", **owner_route}
+    assert set(push["payload"]["toolsAllow"]) == {"exec", "message"}
+    gate = (REPO / "scripts/needs-you-push-gate/gate.js").read_text()
+    assert push["trigger"] == {"script": gate}
+
+
 def test_a_live_gate_that_is_not_the_repo_file_is_drift_and_apply_puts_it_back(
     tmp_path,
 ):
