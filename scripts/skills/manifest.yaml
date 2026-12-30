@@ -255,3 +255,8 @@ unmanaged:
   - name: problem-routine
     agent: learnclaw
     why: written by the learnclaw agent through the skill workshop in November 2026 (agent/workshop-skills), no source in the repo
+  - name: axi-review
+    agent: finance
+    why: >-
+      written by the finance agent through the skill workshop in December 2026 (agent/workshop-skills)
+      to review agent-facing tools against the AXI principles, no source in the repo
