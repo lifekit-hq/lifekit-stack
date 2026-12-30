@@ -155,3 +155,24 @@ def test_apply_since_with_an_unknown_commit_names_the_failure(since_box):
     r = box.run("apply", "--since", "0" * 40)
     assert r.returncode == 1
     assert "apply stopped" in r.stderr
+
+
+def test_apply_since_disables_a_row_a_merge_paused_with_paused_until(since_box):
+    # Source: the OpenClaw deploy that failed when apply --since met the first
+    # paused_until row: json could not encode the date YAML reads it as.
+    box, repo = since_box
+    base = git(repo, "rev-parse", "HEAD")
+    manifest = repo / "scripts/cron/manifest.yaml"
+    # A pause far ahead, so the row is wanted disabled whenever the test runs.
+    manifest.write_text(
+        SINCE_MANIFEST.replace(
+            "schedule: {every: 2m}",
+            "paused_until: 2099-01-03\n    schedule: {every: 2m}",
+        )
+    )
+    git(repo, "commit", "-q", "-am", "merge")
+
+    r = box.run("apply", "--since", base)
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.jobs()["pulse"]["enabled"] is False

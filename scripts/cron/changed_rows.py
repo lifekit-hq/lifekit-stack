@@ -94,7 +94,8 @@ def changed_rows(manifest: dict, since: str | None) -> tuple[set[str] | None, bo
         return {j["name"] for j in manifest["jobs"]}, True
     out = set()
     for job in manifest["jobs"]:
-        uses_model = "{{cron_model}}" in json.dumps(job)
+        # YAML reads paused_until as a datetime.date, which json cannot encode.
+        uses_model = "{{cron_model}}" in json.dumps(job, default=str)
         if (
             before.get(job["name"]) != job
             or referenced_paths(job) & paths
