@@ -52,7 +52,8 @@
 #
 # steps and day read the record through one count (RECORD_READ below), which
 # asks again while the app cuts the query at its panels' 250 ms cap, for up to
-# RECORD_DEADLINE; the journal line of each read ends cuts=<how many>.
+# RECORD_DEADLINE. Every journal line of steps and day ends cuts=<how many>, a
+# refused one too, so the journal keeps the cut rate of reads that fail.
 #
 # infinitary-axi takes a note's words as an argument only, so while a note is in
 # flight (up to AXI_TIMEOUT) they are on the command line, which every local
@@ -117,8 +118,12 @@ readonly HOME_RETIRED='notes go to the Infinitary Inbox and take no home word; d
 
 say_log() { logger -t kit-relay -p auth.notice -- "$*" 2>/dev/null || true; }
 
+# How many times the record cut this read's count: steps and day set it, 0 before
+# their read starts, and refuse() ends their journal line with it.
+cuts=
+
 refuse() {  # <exit> <reason>
-  say_log "refused: $2"
+  say_log "refused: $2${cuts:+ cuts=$cuts}"
   printf 'kit-relay: refused: %s\n' "$2" >&2
   exit "$1"
 }
@@ -140,13 +145,21 @@ axi_env=(env -i "HOME=$HOME" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8)
 # in the cache, so the same count asked again soon answers, even on the fresh
 # query process each cut leaves. Every other refusal is final.
 readonly RECORD_READ='
-import json, subprocess, sys, time
+import atexit, json, subprocess, sys, time
 axi, zone, limit, deadline, asked = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4]), sys.argv[5]
 PAUSE = 0.5    # seconds between a cut and the next attempt
 ATTEMPT = 2.0  # seconds an attempt gets at least: a cut answers in 250 ms, plus a fresh query process
 # Named apart from the start and end each verb counts between.
 count_until = time.monotonic() + deadline
 cuts = 0
+
+@atexit.register
+def tell_cuts():
+    # The last line of every run, a refused one and a traceback too: the
+    # interpreter writes the reason sys.exit() gives and a traceback to stderr
+    # before it calls atexit, and stdout shares the pipe, so it is flushed first.
+    sys.stdout.flush()
+    print("cuts=%d" % cuts, file=sys.stderr, flush=True)
 
 def count(query, params, views):
     """The one row of a count over the published views the query names."""
@@ -183,20 +196,24 @@ def count(query, params, views):
         return row
 
 def answer(line):
-    # The relay prints the first line and keeps the second for its journal line.
     print(json.dumps(line, separators=(",", ":")))
-    print("cuts=%d" % cuts)
 '
 
 # <verb> <program> <word>: runs RECORD_READ and the verb's program; prints the
 # verb's line and sets cuts for its journal line, or refuses 75 with the reason.
 read_count() {
-  local status=0 out
+  local status=0 out last
   out=$("${axi_env[@]}" python3 -I -c "$RECORD_READ$2" "$AXI_BIN" "$STEPS_ZONE" \
     "$AXI_TIMEOUT" "$RECORD_DEADLINE" "$3" 2>&1) || status=$?
+  last=${out##*$'\n'}
+  # A run killed before its exit handler ran told no count; its line logs none.
+  cuts=
+  if [[ $last =~ ^cuts=([0-9]+)$ ]]; then
+    cuts=${BASH_REMATCH[1]}
+    if [ "$out" = "$last" ]; then out=; else out=${out%$'\n'*}; fi
+  fi
   [ "$status" -eq 0 ] || refuse 75 "$1 not read from Infinitary (${out##*$'\n'}); try again later"
-  cuts=${out##*$'\n'}
-  printf '%s\n' "${out%$'\n'*}"
+  printf '%s\n' "$out"
 }
 
 # stdin -> $tmp, $size, $sha: refused, never truncated, when it is empty, over
@@ -364,6 +381,7 @@ json.dump({
     printf '%s\n' "$out"
     ;;
   steps)
+    cuts=0
     [ "$SENDER" = kit ] || refuse 64 "steps is Kit's read; this key has note and receipts"
     [ "${#words[@]}" -le 2 ] || refuse 64 "usage: steps [<YYYY-MM>]"
     month=${words[1]-}
@@ -414,9 +432,10 @@ answer({
                month(before, start, mid, counts["before_closed"], counts["before_merged"])],
 })
 ' "$month"
-    say_log "steps month=${month:-last} exit=0 $cuts"
+    say_log "steps month=${month:-last} exit=0 cuts=$cuts"
     ;;
   day)
+    cuts=0
     [ "$SENDER" = kit ] || refuse 64 "day is Kit's read; this key has note and receipts"
     [ "${#words[@]}" -le 2 ] || refuse 64 "usage: day [<YYYY-MM-DD>]"
     day=${words[1]-}
@@ -451,7 +470,7 @@ except (ValueError, KeyError, TypeError):
 answer({"schema": "kit-relay-day.v1", "zone": zone, "day": day.isoformat(),
         "cards_answered": answered, "changes_merged": merged})
 ' "$day"
-    say_log "day day=${day:-today} exit=0 $cuts"
+    say_log "day day=${day:-today} exit=0 cuts=$cuts"
     ;;
   app)
     [ "$SENDER" = kit ] || refuse 64 "app is Kit's; this key has note and receipts"

@@ -6,6 +6,11 @@ on a panel query stops one attempt. Right after a deploy on 28 Dec 2026, three r
 in a row were refused that way and exited 75, and the next thirty answered: Kit
 filed the lane as not read, and the review would have shown steps as not readable.
 
+Intent (a follow-up of that fix): every journal line of steps and day ends with its
+cut count, a refused read's too. The evening journal's read of 28 Dec 2026 was
+refused after the app did not answer in 15 s, and its line had no cuts= field, so
+the journal lost that read's cuts.
+
 The app's stand-in and its record are test_kit_relay_steps.py's and
 test_kit_relay_day.py's; here it also answers the first queries with the refusal the
 app sends when it stops one at its cap.
@@ -94,6 +99,7 @@ def test_a_count_the_app_keeps_cutting_gives_up_before_kits_reader_does(relay):
     assert said, err
     # The relay's 20 s for every attempt of a count.
     assert int(said[1]) <= 20
+    assert relay.logged().splitlines()[-1].endswith(f" cuts={cuts}")
     # lens.py day waits this long for the relay, then calls the lane not read
     # with no reason; the relay's own reason reaches the crew instead.
     assert took < lens.READER_SECONDS
@@ -106,3 +112,33 @@ def test_only_a_cut_is_asked_again(relay, cmd, mode):
     result = relay.run(cmd)
     assert result.returncode == 75
     assert len(relay.calls()) == 1
+
+
+@pytest.mark.parametrize(
+    "cmd, ending",
+    [(cmd, ending) for cmd in READS for ending in ("closed", "sql-refused", "garbage")]
+    # An app that does not answer costs the relay's 15 s; day is the read it stopped.
+    + [("day 2026-12-27", "stalls")],
+)
+def test_a_read_refused_after_cuts_logs_them(relay, cmd, ending):
+    relay.cut(2, then=ending)
+    result = relay.run(cmd)
+    assert result.returncode == 75
+    assert len(relay.calls()) == 3
+    err = result.stderr.decode()
+    assert err.startswith("kit-relay: refused: ") and err.endswith("\n"), err
+    reason = err.removeprefix("kit-relay: refused: ").removesuffix("\n")
+    assert relay.logged().splitlines()[-1] == (
+        f"-t kit-relay -p auth.notice -- refused: {reason} cuts=2"
+    )
+
+
+@pytest.mark.parametrize(
+    "cmd, sender",
+    [("steps 2026-13", ()), ("day 2026-02-30", ()), ("day", ("dashboard",))],
+)
+def test_a_read_refused_before_it_asks_logs_no_cut(relay, cmd, sender):
+    result = relay.run(cmd, sender=sender)
+    assert result.returncode == 64
+    assert relay.calls() == []
+    assert relay.logged().splitlines()[-1].endswith(" cuts=0")

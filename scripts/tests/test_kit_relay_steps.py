@@ -48,11 +48,21 @@ STEPS_AXI = (
     left = cut.read_text() if cut.exists() else "0"
     if left != "0":
         if left != "every":
-            cut.write_text(str(int(left) - 1))
+            left = str(int(left) - 1)
+            cut.write_text(left)
+            # The mode the app answers in once it stops cutting.
+            then = state / "then"
+            if left == "0" and then.exists():
+                (state / "mode").write_text(then.read_text())
         # The app's answer, word for word (sqlService.ts timedOut, SQL_LIMITS.timeMs).
         value = {"refused": "sql_timeout",
                  "message": "the query ran past 250 ms and was stopped;"
                             " narrow it with a WHERE or a LIMIT"}
+    elif mode == "stalls":
+        # The app takes the query and never answers: the evening journal's read
+        # of 28 Dec 2026.
+        time.sleep(30)
+        sys.exit(1)
     elif mode == "sql-refused" or not named <= set(ask["views"]):
         value = {"refused": "sql_view_not_declared",
                  "message": 'the query reads "v_tasks_v1"; a query reads only these'
@@ -74,9 +84,12 @@ class StepsRelay(Relay):
         super().__init__(tmp)
         write_exec(self.axi, STEPS_AXI)
 
-    def cut(self, queries: int | str) -> None:
-        """The app stops this many of the next queries at its 250 ms cap ("every": all)."""
+    def cut(self, queries: int | str, then: str | None = None) -> None:
+        """The app stops this many of the next queries at its 250 ms cap ("every": all),
+        then answers in the mode `then` names."""
         (self.state / "cut").write_text(str(queries))
+        if then is not None:
+            (self.state / "then").write_text(then)
 
     def record(self, rows: list[dict]) -> None:
         """The app's task record as its published view v_tasks_v1 shows it."""
