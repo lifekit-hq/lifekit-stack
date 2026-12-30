@@ -35,7 +35,9 @@ import os
 import re
 import subprocess
 import sys
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import yaml
 from block_edit import cut_block, wanted_tools
@@ -57,6 +59,7 @@ JOB_KEYS = {
     "create",
     "agent",
     "enabled",
+    "paused_until",
     "display_name",
     "description",
     "schedule",
@@ -102,13 +105,14 @@ def safe(text: object) -> str:
 # --- the manifest -----------------------------------------------------------
 
 
-def load_manifest(path: Path = MANIFEST) -> dict:
+def load_manifest(path: Path = MANIFEST, today: date | None = None) -> dict:
     try:
         data = yaml.safe_load(path.read_text())
     except (OSError, yaml.YAMLError) as e:
         raise BadManifest(f"cannot read {path}: {e}") from e
     if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
         raise BadManifest(f"{path}: want a mapping with a jobs list")
+    today = today or datetime.now(ZoneInfo("Europe/Dublin")).date()
     seen = set()
     for job in data["jobs"]:
         name = job.get("name") if isinstance(job, dict) else None
@@ -128,6 +132,12 @@ def load_manifest(path: Path = MANIFEST) -> dict:
             raise BadManifest(
                 f"{path}: {name}: a row has a turn or a command, not both"
             )
+        if "paused_until" in job:
+            if type(job["paused_until"]) is not date or job.get("enabled") is not True:
+                raise BadManifest(
+                    f"{path}: {name}: paused_until needs a date and enabled: true"
+                )
+            job["enabled"] = today > job["paused_until"]
         if job.get("create", True) and not job.get("agent"):
             raise BadManifest(f"{path}: {name}: a row the repo creates names its agent")
         trig, tools = job.get("trigger"), (job.get("turn") or {}).get("tools")
