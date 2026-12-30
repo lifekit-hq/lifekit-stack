@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from test_pin_host_key import scan_of_fresh_key
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts/ensure-learnclaw-morning.sh"
@@ -275,12 +276,12 @@ def test_a_live_row_in_the_wrong_timezone_fails_the_run(tmp_path, tz):
 SYNC = REPO / "scripts/learnharness-sync"
 
 
-def render_sync(mirror):
+def render_sync(mirror, host="pc"):
     r = subprocess.run(
         ["bash", str(SYNC / "install-learnharness-sync.sh"), "--print"],
         env={
             **os.environ,
-            "LH_SYNC_HOST": "pc",
+            "LH_SYNC_HOST": host,
             "LH_SYNC_USER": "u",
             "LH_MIRROR_DIR": str(mirror),
         },
@@ -379,7 +380,7 @@ def test_a_stale_copy_is_never_reported_unreadable(tmp_path):
     assert "its .synced-at file named in line 3" in msg.splitlines()[0]
 
 
-def pull_command(unit, data, rsync, source=None):
+def pull_command(unit, data, rsync, keyscan, source=None):
     """ExecStart of the rendered unit as systemd would run it: continuation
     lines joined, %% and $$ unescaped, then the real paths swapped for the
     test's own; a local source replaces the PC (rsync then ignores -e)."""
@@ -392,23 +393,48 @@ def pull_command(unit, data, rsync, source=None):
     text = text.removeprefix("ExecStart=").replace("%%", "%").replace("$$", "$")
     text = text.replace("/var/lib/lifekit/learnharness/data/", f"{data}/")
     text = text.replace("/usr/bin/rsync", str(rsync))
+    text = text.replace("/usr/bin/ssh-keyscan", str(keyscan))
     if source is not None:
         text = text.replace("u@pc:./", f"{source}/")
     return shlex.split(text)
 
 
+def systemd_verdict(unit, code):
+    """How systemd judges an ExecStart exit code: 0, or a code the unit's
+    SuccessExitStatus lists, is a success; anything else fails the unit."""
+    ok = {0}
+    for ln in unit.splitlines():
+        if ln.startswith("SuccessExitStatus="):
+            ok |= {int(c) for c in ln.split("=", 1)[1].split() if c.isdigit()}
+    return "success" if code in ok else "failed"
+
+
 def fake_rsync(tmp_path, code):
+    """rsync exiting `code`, leaving a mark that it ran."""
     rsync = tmp_path / f"rsync-{code}"
-    rsync.write_text(f"#!/bin/sh\nexit {code}\n")
+    rsync.write_text(f"#!/bin/sh\ntouch '{tmp_path}/rsync-ran'\nexit {code}\n")
     rsync.chmod(0o755)
     return rsync
+
+
+def answering_keyscan(tmp_path):
+    """ssh-keyscan as it answers for a PC whose sshd is up."""
+    answer = tmp_path / "keyscan-answer"
+    answer.write_text(scan_of_fresh_key(tmp_path, "pc", "pc_host_key"))
+    keyscan = tmp_path / "ssh-keyscan"
+    keyscan.write_text(f"#!/bin/sh\ncat '{answer}'\n")
+    keyscan.chmod(0o755)
+    return keyscan
 
 
 def test_a_pull_that_succeeds_stamps_the_data_before_the_mirror_copy(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     unit = render_sync(tmp_path / "ws/learnharness-mirror")
-    r = subprocess.run(pull_command(unit, data, fake_rsync(tmp_path, 0)), check=False)
+    r = subprocess.run(
+        pull_command(unit, data, fake_rsync(tmp_path, 0), answering_keyscan(tmp_path)),
+        check=False,
+    )
     assert r.returncode == 0
     stamp = (data / ".synced-at").read_text().strip()
     at = dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.UTC)
@@ -416,19 +442,48 @@ def test_a_pull_that_succeeds_stamps_the_data_before_the_mirror_copy(tmp_path):
     assert not (data / ".synced-at.new").exists()
 
 
-@pytest.mark.parametrize("code", [255, 23])
-def test_a_failed_pull_never_updates_the_stamp(tmp_path, code):
-    # 255 (the PC off) still counts as success for the unit; 23 fails it. Neither
-    # touches .synced-at, so its age says how old the copy is.
+@pytest.mark.parametrize("code", [255, 12, 23])
+def test_a_failed_pull_from_a_pc_that_answers_fails_the_unit(tmp_path, code):
+    # Bug fixed: the PC answered and refused the sync key ("Permission denied
+    # (publickey,password)" in the journal), and rsync exited 255 or 12 for it,
+    # whichever it noticed first. 255 counted as the PC being off, so a refused
+    # key mostly passed as success while the copy went stale. Every failed pull
+    # from a PC that answers now fails the unit (23 is a partial transfer), and
+    # none touches .synced-at, so its age says how old the copy is.
     data = tmp_path / "data"
     data.mkdir()
     (data / ".synced-at").write_text("2026-12-01T07:10:03Z\n")
     unit = render_sync(tmp_path / "ws/learnharness-mirror")
     r = subprocess.run(
-        pull_command(unit, data, fake_rsync(tmp_path, code)), check=False
+        pull_command(
+            unit, data, fake_rsync(tmp_path, code), answering_keyscan(tmp_path)
+        ),
+        check=False,
     )
-    assert r.returncode == code
+    assert systemd_verdict(unit, r.returncode) == "failed"
     assert (data / ".synced-at").read_text() == "2026-12-01T07:10:03Z\n"
+
+
+def test_a_pc_that_does_not_answer_keeps_the_copy_and_the_unit_succeeds(tmp_path):
+    # Bug fixed: with the PC off, ssh timed out and rsync exited 12 instead of
+    # 255 about one run in twenty, which failed the unit for a PC that was only
+    # off. The PC off is now ssh-keyscan finding no host, decided before rsync
+    # runs. The real ssh-keyscan finds no host at a .invalid name (RFC 6761), as
+    # it finds none for a PC that is off; the rsync stand-in exits 12, as rsync did.
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / ".synced-at").write_text("2026-12-01T07:10:03Z\n")
+    unit = render_sync(tmp_path / "ws/learnharness-mirror", host="pc.invalid")
+    r = subprocess.run(
+        pull_command(unit, data, fake_rsync(tmp_path, 12), "/usr/bin/ssh-keyscan"),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert systemd_verdict(unit, r.returncode) == "success", r.stderr
+    assert not (tmp_path / "rsync-ran").exists()
+    assert (data / ".synced-at").read_text() == "2026-12-01T07:10:03Z\n"
+    assert "pc.invalid did not answer ssh" in r.stdout
 
 
 def seed_pull(tmp_path):
@@ -447,7 +502,9 @@ def test_a_real_pull_refreshes_the_record_and_restamps_it(tmp_path):
     src, data = seed_pull(tmp_path)
     (data / "index.json").write_text("kept\n")
     unit = render_sync(tmp_path / "ws/learnharness-mirror")
-    cmd = pull_command(unit, data, "/usr/bin/rsync", source=src)
+    cmd = pull_command(
+        unit, data, "/usr/bin/rsync", answering_keyscan(tmp_path), source=src
+    )
     r = subprocess.run(cmd, check=False, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert (data / "chats/a.json").exists()
@@ -469,7 +526,7 @@ def test_a_real_pulls_delete_keeps_the_stamp_when_the_pull_then_fails(tmp_path):
     partial.chmod(0o755)
     unit = render_sync(tmp_path / "ws/learnharness-mirror")
     r = subprocess.run(
-        pull_command(unit, data, partial, source=src),
+        pull_command(unit, data, partial, answering_keyscan(tmp_path), source=src),
         check=False,
         capture_output=True,
         text=True,
