@@ -45,5 +45,9 @@ sudo systemctl enable --now learnharness-sync.timer
 sudo bash "$here/../lib/install-stamp.sh" learnharness-sync
 echo "installed: learnharness-sync.timer (every 10 minutes)"
 echo "add this line to ${LH_SYNC_USER}'s ~/.ssh/authorized_keys on the PC:"
-printf 'restrict,from="100.64.0.0/10",command="/usr/bin/rrsync -ro %s/" %s\n' \
+# The tailnet range admits a Tailscale running inside WSL. When only Windows runs
+# Tailscale and forwards port 22 to 127.0.0.1 (tailscale serve), WSL's sshd sees
+# the pull arrive from loopback, and a tailnet-only from= refuses the key with a
+# bare "Permission denied (publickey)". Neither path takes a LAN address.
+printf 'restrict,from="100.64.0.0/10,127.0.0.1,::1",command="/usr/bin/rrsync -ro %s/" %s\n' \
   "$LH_DATA_ON_PC" "$(sudo cat "$KEYDIR/id_ed25519.pub")"
