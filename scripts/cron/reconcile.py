@@ -35,7 +35,9 @@ import os
 import re
 import subprocess
 import sys
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import yaml
 from block_edit import cut_block, wanted_tools
@@ -57,6 +59,7 @@ JOB_KEYS = {
     "create",
     "agent",
     "enabled",
+    "paused_until",
     "display_name",
     "description",
     "schedule",
@@ -102,13 +105,15 @@ def safe(text: object) -> str:
 # --- the manifest -----------------------------------------------------------
 
 
-def load_manifest(path: Path = MANIFEST) -> dict:
+def load_manifest(path: Path = MANIFEST, today: date | None = None) -> dict:
+    """The manifest, with each paused row's `enabled` set for `today` (Europe/Dublin)."""
     try:
         data = yaml.safe_load(path.read_text())
     except (OSError, yaml.YAMLError) as e:
         raise BadManifest(f"cannot read {path}: {e}") from e
     if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
         raise BadManifest(f"{path}: want a mapping with a jobs list")
+    today = today or datetime.now(ZoneInfo("Europe/Dublin")).date()
     seen = set()
     for job in data["jobs"]:
         name = job.get("name") if isinstance(job, dict) else None
@@ -128,6 +133,16 @@ def load_manifest(path: Path = MANIFEST) -> dict:
             raise BadManifest(
                 f"{path}: {name}: a row has a turn or a command, not both"
             )
+        if "paused_until" in job:
+            until = job["paused_until"]
+            if type(until) is not date:
+                raise BadManifest(f"{path}: {name}: paused_until is a YYYY-MM-DD date")
+            if job.get("enabled") is not True:
+                raise BadManifest(
+                    f"{path}: {name}: a paused row declares enabled: true, the state it returns to"
+                )
+            # Paused through the end date (inclusive), enabled from the day after.
+            job["enabled"] = today > until
         if job.get("create", True) and not job.get("agent"):
             raise BadManifest(f"{path}: {name}: a row the repo creates names its agent")
         trig, tools = job.get("trigger"), (job.get("turn") or {}).get("tools")

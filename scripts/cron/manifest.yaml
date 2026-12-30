@@ -14,6 +14,9 @@
 #                   drift, apply never creates or removes it (default true)
 #   agent           agentId
 #   enabled         true: apply re-enables a paused row
+#   paused_until    a YYYY-MM-DD date, with enabled true: the row is wanted disabled
+#                   through that day (Europe/Dublin) and enabled from the day after,
+#                   so the check reads the pause and the return from this file
 #   display_name, description
 #   schedule        {cron, tz, exact} (exact: no stagger) or {every: <n>s|m|h}
 #   session         isolated, or session:<key> (a pinned session)
@@ -186,9 +189,11 @@ jobs:
     delivery: {channel: telegram, account: default, to: owner}
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
+  # Paused until 3 Jan 2027 (paused_until); enabled again from 4 Jan, the first home day after.
   - name: learnclaw-morning
     agent: learnclaw
     enabled: true
+    paused_until: 2027-01-03
     display_name: Learnclaw morning learning message
     description: >-
       At most 3 lines at 07:15 Monday to Saturday in learnclaw's own Telegram
@@ -212,6 +217,7 @@ jobs:
   - name: leetcode-daily
     agent: learnclaw
     enabled: true
+    paused_until: 2027-01-03
     display_name: Daily LeetCode problem
     description: >-
       One LeetCode problem (name and link) on home days at 17:30, in
