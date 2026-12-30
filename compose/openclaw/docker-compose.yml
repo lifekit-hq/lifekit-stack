@@ -10,7 +10,10 @@
 #   google-workspace-mcp - taylorwilsdon/google_workspace_mcp, internal-only on :8000 (reached via compose DNS); Kit's personal connector
 #   google-workspace-mcp-fleet - the same image as the fleet's own Google identity (all fleet Drive writes), internal-only on :8000
 #   searxng              - searxng/searxng, the self-hosted search backend behind OpenClaw's web_search, internal-only on :8080
-#   openclaw-browser     - Browserless's Chromium image, the browser tool's browser, on a network of its own shared with the gateway only
+#   openclaw-browser     - Browserless's Chromium image, the browser tool's browser for public pages,
+#                          on a network of its own shared with the gateway and kit-browser
+#   kit-browser          - headed Chromium from OpenClaw's sandbox browser recipe; keeps the owner's
+#                          site sign-ins on a named volume; same network
 #
 # Relative paths resolve from this directory (compose/openclaw/).
 #
@@ -24,7 +27,7 @@
 # no `container_name` is set. Scripts find the gateway by its compose labels
 # (com.docker.compose.project=openclaw, com.docker.compose.service=openclaw-gateway),
 # never by name. No named volumes: every mount is a host bind, so the project
-# name does not re-prefix any data.
+# name does not re-prefix any data (the one exception is kit-browser's profile volume).
 #
 # The x-policy anchor is a copy of the platform file's (YAML anchors do not
 # cross files); keep the two in step. It drops every capability and sets
@@ -176,6 +179,9 @@ services:
       OPENCLAW_CONFIG_DIR: /home/node/.openclaw
       OPENCLAW_WORKSPACE_DIR: /home/node/.openclaw/workspace
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+      # The relay token of kit-browser, expanded into the `signed-in` profile's
+      # cdpUrl by the platform patch (docs/runbook.md, "The signed-in browser").
+      KIT_BROWSER_CDP_TOKEN: ${KIT_BROWSER_CDP_TOKEN:-}
       # Inbound hooks (openclaw-gateway/platform.patch.json): openclaw.json
       # holds these as literal ${VAR} references and resolves them from this
       # environment, so neither the hook token, the non-guessable hook path
@@ -456,6 +462,7 @@ services:
       OPENCLAW_DISABLE_BONJOUR: "1"
       OPENCLAW_WORKSPACE_DIR: /home/node/.openclaw/workspace
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+      KIT_BROWSER_CDP_TOKEN: ${KIT_BROWSER_CDP_TOKEN:-}
       # Mirror of the gateway's hook references: the CLI loads the same
       # openclaw.json and warns on every run about a ${VAR} it cannot resolve.
       OPENCLAW_HOOK_TOKEN: ${OPENCLAW_HOOK_TOKEN:-}
@@ -753,8 +760,8 @@ services:
       - /tmp
       - /downloads
       - /home/blessuser:uid=999,gid=999,mode=0700
-    # Only the gateway joins this network and nothing is published: the control
-    # port answers no one else. The bridge has its own name, outside the host
+    # Only the gateway (and kit-browser, which shares this network) can reach
+    # this container, and nothing is published: the control port answers no one else. The bridge has its own name, outside the host
     # firewall's `br-*` allowance, so scripts/firewall/lifekit-firewall.nft
     # decides what it may reach (public addresses only).
     networks:
@@ -777,6 +784,74 @@ services:
       retries: 3
       start_period: 30s
 
+  kit-browser:
+    <<: *policy
+    # The browser that keeps the owner's site sign-ins (docs/runbook.md, "The
+    # signed-in browser"): OpenClaw's own sandbox browser recipe at the gateway's
+    # tag, built at deploy with four fixes and a relay change (kit-browser/Dockerfile, entrypoint.patch). Headed on a
+    # virtual display, noVNC off: the owner signs in through the dashboard's
+    # Browser panel (Take control), over CDP. Next to openclaw-browser, which
+    # stays the browser for public pages and keeps nothing.
+    build:
+      context: ./kit-browser
+      args:
+        # The ISO week, exported by the deploy: a new week rebuilds the apt layer.
+        BUILD_WEEK: ${KIT_BROWSER_BUILD_WEEK:-0}
+    image: lifekit-kit-browser:local
+    # Chromium refuses a profile whose lock names another host, and a container
+    # gets a new random hostname on every recreate.
+    hostname: kit-browser
+    labels:
+      lifekit.contract: "none"  # OpenClaw's recipe, not a product
+      lifekit.config-files: "browser-seccomp.json"
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./browser-seccomp.json
+    environment:
+      OPENCLAW_BROWSER_CDP_PORT: "9222"
+      OPENCLAW_BROWSER_CDP_AUTH_TOKEN: ${KIT_BROWSER_CDP_TOKEN:-}
+      # No OPENCLAW_BROWSER_CDP_SOURCE_RANGE: the relay would drop the container's
+      # own 127.0.0.1 calls (healthcheck, deploy checks) too, and the token plus
+      # a network of its own already decide who reaches port 9222.
+      OPENCLAW_BROWSER_ENABLE_NOVNC: "0"
+      OPENCLAW_BROWSER_HEADLESS: "0"
+    # The entrypoint stops Chromium alone and waits up to 25 s for it to exit
+    # before it stops Xvfb; Docker's default 10 s would cut that wait short.
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1536m
+          pids: 512
+    shm_size: 1g
+    read_only: true
+    # A private home in memory; the profile alone lives on the named volume.
+    # The cache stays in the tmpfs, so its size counts against the memory limit.
+    tmpfs:
+      - /tmp
+      - /tmp/openclaw-home:uid=1000,gid=1000,mode=0700,size=384m
+    volumes:
+      # Left out of the off-box backup on purpose: it holds the owner's live
+      # sessions, and a copy restored later would be signed out anyway.
+      - kit-browser-profile:/tmp/openclaw-home/.chrome
+    networks:
+      - browser
+    dns:
+      - 9.9.9.9
+      - 149.112.112.112
+    expose:
+      - "9222"
+    healthcheck:
+      # Any HTTP answer from the relay (401 without the token) proves it is up;
+      # the check script asks with the token (scripts/openclaw-browser-checks.sh).
+      test:
+        - CMD-SHELL
+        - 'curl -s -o /dev/null -m 4 -w "%{http_code}" http://127.0.0.1:9222/json/version | grep -qx 401'
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 45s
+
 # ── Networks ────────────────────────────────────────────────────────────────
 # `default` is this project's own network (openclaw_default): the gateway
 # reaches google-workspace-mcp and searxng on it. `lifekit-shared` is the EXTERNAL
@@ -797,9 +872,15 @@ networks:
     external: true
   wger-gateway:
     external: true
-  # The gateway and openclaw-browser, nobody else. The fixed bridge name is
+  # The gateway, openclaw-browser and kit-browser, nobody else. The fixed bridge name is
   # what scripts/firewall/lifekit-firewall.nft keys its rules on.
   browser:
     name: openclaw-browser
     driver_opts:
       com.docker.network.bridge.name: lifekit-browser
+
+# The signed-in browser's profile (cookies and local storage). A named volume:
+# every other mount in this project is a host bind, but this one must survive
+# the container and nothing else should read it.
+volumes:
+  kit-browser-profile: {}

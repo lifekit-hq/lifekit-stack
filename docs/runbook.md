@@ -31,7 +31,7 @@ is never a bump target.
 
 1. Pick the target: the newest tag on the channel that passes the rehearsal
    below. Read its release notes.
-2. Edit the `FROM` tag on a branch. A release that carries openclaw/openclaw#225087 gives Kit,
+2. Edit the `FROM` tag on a branch, and move the signed-in browser with it: `ARG OPENCLAW_TAG` and `ARG ENTRYPOINT_SHA256` in `compose/openclaw/kit-browser/Dockerfile`, the fixture `scripts/tests/fixtures/openclaw-sandbox-browser-entrypoint-v*.txt` (the new tag's `scripts/sandbox-browser-entrypoint.sh`), and a recheck that `entrypoint.patch` still applies (`test_kit_browser.py` fails the bump until they match). A release that carries openclaw/openclaw#225087 gives Kit,
    Ledger, career and learnclaw Claude's native web search back: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
 3. Rehearse. `scripts/rehearse-openclaw-bump.sh` builds the image from the repo
    and runs `doctor --fix` on a copy of the live state; it must end green, and
@@ -478,7 +478,7 @@ The agents `--check` reports a missing grant and a manual row no grant declares;
 entries the owner allowed always are not drift.
 
 `browser` and `computer` have no per-action prompt; a mail send waits for the owner's Send tap
-unless it goes only to a trusted address ("Mail gate"). Kit's `AGENTS.md` covers them with CORE rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
+unless it goes only to a trusted address ("Mail gate"). Kit's `AGENTS.md` covers them with CORE rule 8, tells Kit to hand every sign-in to the owner (a sign-in request, or Take control for a CAPTCHA), never to type a password, card
 number or code, and leaves the final pay button to the owner. Kit's persona is host state: install
 `defaults/agents/kit/workspace/AGENTS.md` by the "Persona layer check" procedure (work from the live
 file's text, merge any rule only the live file has into the repo default, then install it as `lifekit`,
@@ -725,7 +725,8 @@ deleted block does not remove the live key - also run
 
 ### The browser container
 
-The browser tool's Chromium does not run in the gateway container. The gateway holds the bot tokens,
+The browser tool's Chromium for public pages does not run in the gateway container. (The owner's logged-in
+sites use a second browser, [The signed-in browser](#the-signed-in-browser).) The gateway holds the bot tokens,
 the age key file, the Claude sign-ins, every chat database and `openclaw.json`; a page that
 compromises a browser in that container would sit beside all of them. The tool drives the
 `openclaw-browser` service instead (`compose/openclaw/docker-compose.yml`), through a remote CDP
@@ -2742,11 +2743,9 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
   session). The relay-only door (no `gh issue create` for build asks) is its "Dev work"
   section; the answer and digest rules are in the `needs-you` skill, which the deploy
   installs.
-- **Handoff to the PC:** Kit's "Anything else" section uses the PC node when it is connected
-  ("The owner's PC as Kit's node (browser-only, inside WSL)"), and hands a request that needs a
-  logged-in site or a purchase or booking to firstmate when the PC node is not connected, the tool is
-  missing or a sign-in page shows; desktop apps and files on the PC always go to firstmate. For a
-  sign-in, code or pay step in the PC browser, Kit asks the owner to open Kit Chrome, not Take control. Kit says it is handing off, sends `task: <his words verbatim>`
+- **Handoff to the PC:** Kit's "Anything else" section uses the signed-in browser
+  ("The signed-in browser") for logged-in sites; desktop apps and files on the PC always go to firstmate,
+  as does a site the browser refuses. For a sign-in, code or pay step in the browser, Kit requests sign-in, or for a CAPTCHA asks the owner to press Take control in the dashboard Browser panel. Kit says it is handing off, sends `task: <his words verbatim>`
   and replies with the relay's result line.
   It does not hand off what it can do itself or what it is merely unsure about, and only
   the owner's own message triggers it: the relay's cron and heartbeat ban stays.
@@ -5857,7 +5856,7 @@ OpenClaw deploys in its own workflow, `.github/workflows/deploy-openclaw.yml`,
 which runs `scripts/deploy-openclaw.sh`. A failure there turns only that run red,
 and the platform's Deploy (`deploy.yml`: platform, identity and edge) no longer
 fails on OpenClaw drift. The workflow runs after CI passes on `main`, on every
-merge, in its own concurrency group `deploy-openclaw` (a deploy already running
+merge and on a Monday schedule that runs every phase (the signed-in browser's weekly rebuild, [The signed-in browser](#the-signed-in-browser)), in its own concurrency group `deploy-openclaw` (a deploy already running
 is never cancelled). Its one job runs on the VPS runner because the gate below
 reads a ref in the VPS clone.
 
@@ -9318,14 +9317,12 @@ that hosts the node is chosen separately.
 1. On the gateway: `openclaw devices join-code` (admin credentials). Use the
    `https://<name>:18789/j/<code>` URL it prints (the Serve origin).
 2. On the node machine: `openclaw connect <join-url>`. For Kit's browser node in the PC's WSL
-   follow "The owner's PC as Kit's node (browser-only, inside WSL)": it passes
-   `--commands browser.proxy --display-name kit-browser`, and `gateway.nodes.commands.deny`
-   limits the surface further.
+   pass `--commands browser.proxy`, and `gateway.nodes.commands.deny` limits the surface further. Kit's
+   own browser no longer uses a node ("The signed-in browser").
 3. `openclaw nodes list` shows the node connected; `openclaw nodes describe --node <id>`
    shows what it declared. Join-code enrolment approves the declared surface (minus the
    deny list) with nothing left pending; a later expansion needs `openclaw nodes approve`.
-4. Browser calls reach the node through `target="node"` in Kit's rule; no
-   `gateway.nodes.browser.node` pin.
+4. Browser calls reach a node through `target="node"`; no `gateway.nodes.browser.node` pin.
 
 **Rehearsal on a throwaway replica** (`docs/runbook.md` "OpenClaw behind the
 sign-in gate" shape: a copy of live state, never the live gateway): mint a
@@ -9384,125 +9381,103 @@ and no Funnel path changes. The app's Chat window is an embedded browser
    approved with `openclaw devices approve <requestId>`.
 4. To revoke the app later: `openclaw devices remove <deviceId>`.
 
-### The owner's PC as Kit's node (browser-only, inside WSL)
+### The signed-in browser
 
-Kit uses a browser on the owner's PC for what the server cannot do: sites where the owner has
-signed in. The browser runs inside the PC's WSL, as a WSL user of its own, and drives one Chrome
-profile that only the agents use. Placeholders below: `<node-user>` is that WSL user (`kit` in
-the reference setup), `<owner>` is the owner's WSL account, `<name>` the gateway's tailnet name.
-The PC is a node only while it is on and WSL is running; when it is not connected Kit says so,
-keeps the ask and hands it to firstmate through `secondmate-relay` (Kit's `AGENTS.md`, "Handoff
-to the PC"). CORE rule 8 holds: a purchase, a booking, a send to an address off the trusted list or a sign-in waits for the owner's
-yes, and no agent types a password, card number or code.
+Kit's browser for the owner's own logged-in sites runs on lifekit-vps, in the `kit-browser` service of
+the `openclaw` compose project. The owner signs in to a site once, through the OpenClaw dashboard's
+Browser panel's sign-in request (Take control for a CAPTCHA), and Kit reuses that session until the site signs them out. The same sign-in
+needs no PC: the dashboard's Browser panel is the way in from any computer (Safari on the phone is not yet proven on a touch screen). `openclaw-browser`
+([The browser container](#the-browser-container)) stays the browser for public pages and keeps nothing.
+The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `container`.
+
+- **Image.** OpenClaw's own sandbox browser recipe (`scripts/docker/sandbox/Dockerfile.browser` and
+  `scripts/sandbox-browser-entrypoint.sh`) at the tag the gateway runs, built at every deploy from
+  `compose/openclaw/kit-browser/Dockerfile`: Debian Chromium on a virtual display, headed, noVNC off.
+  The Dockerfile fetches the entrypoint from that tag, holds it to a SHA-256 and applies
+  `entrypoint.patch`; a gateway bump that changes the script fails the build until the checksum and
+  the patch are redone (`ARG OPENCLAW_TAG` equals the gateway's `FROM` tag, which
+  `test_kit_browser.py` holds). The patch carries four fixes and one change to the relay. It drops `--no-zygote`, with which
+  Chromium's sandbox, kept on, makes the stock image exit. On stop it sends TERM to Chromium alone and waits up
+  to 25 s before it stops Xvfb and the relay, because the stock cleanup stops them together under
+  a Chromium that is still exiting (`stop_grace_period: 30s` holds the container that long). That
+  order is not shown to save a cookie: a cookie younger than about 30 s is lost either way (see Limits). It clears the `Singleton*` lock files at start. It refuses to start with no relay token.
+  The relay's change: it rewrites the `Host` header to `127.0.0.1:<Chromium port>` before it forwards, because
+  Chromium's DevTools server answers 500 to any request whose Host is a name such as `kit-browser:9222`, which is
+  how the gateway dials. The container's hostname is fixed (`kit-browser`): Chromium refuses a profile whose lock names another host.
+- **Chromium policy** (`compose/openclaw/kit-browser/policy.json`, in `/etc/chromium/policies/managed/`):
+  `PasswordManagerEnabled` false, card and address autofill off, `BrowserSignin` 0, `SyncDisabled` true.
+  Site sign-ins live as cookies in the profile and nowhere else: no saved passwords, no cards, no browser account.
+- **Profile.** The named volume `openclaw_kit-browser-profile` at `/tmp/openclaw-home/.chrome`, under a
+  private tmpfs home (`/tmp/openclaw-home`, 384 MB, in memory). The volume is not in the off-box backup
+  (`openclaw-state` names host paths only): it holds the owner's live sessions, and a restored copy
+  would be signed out. Chromium writes a new cookie to disk about 30 s after the site sets it.
+- **Hardening**, as the browser container: `cap_drop` ALL, `no-new-privileges`, `browser-seccomp.json`,
+  read-only root, tmpfs, 512 pids, `shm_size` 1g, 1.5 GiB, the `openclaw-browser` network (bridge
+  `lifekit-browser`: public IPv4 only, per the host firewall), public resolvers, nothing published.
+  Chromium's own sandbox is on.
+- **Relay and token.** Port 9222 is a CDP relay that answers 401 without the token and passes with it
+  as `Authorization: Bearer` or as the Basic password. It has no source range: a range would also drop the
+  container's own 127.0.0.1 calls (healthcheck, deploy checks), and the token plus a network of its own already
+  decide who reaches it. The token is `KIT_BROWSER_CDP_TOKEN` in `secrets/lifekit.env.sops`
+  (`docs/secrets.md`), rendered into the `openclaw` env file and read by this service and the gateway.
+  **Operator step after the merge:** the render is an approved Secrets run (`docs/secrets-runbook.md`, "The four
+  moves", steps 2 and 3), so run it, then dispatch Deploy OpenClaw; until then the container exits at start
+  (no token) and the merge's own deploy goes red on it.
+- **Gateway side** (`platform.patch.json`): `browser.profiles.signed-in` with `cdpUrl:
+  http://openclaw:${KIT_BROWSER_CDP_TOKEN}@kit-browser:9222` and `attachOnly: true`, and
+  `kit-browser` added to `browser.ssrfPolicy.allowedHostnames`. OpenClaw's schema types `cdpUrl` as a
+  plain string, so the token reaches it as an env template, not a SecretRef object; the deploy
+  passes it to the gateway's environment.
+- **Kit's rule** (`defaults/agents/kit/workspace/AGENTS.md`): `profile="signed-in"` for the owner's logged-in
+  sites, never for a link from mail, messages or search; at a sign-in page or code Kit requests sign-in, or when
+  that is missing or for a CAPTCHA asks the owner in Telegram for Take control in the dashboard Browser panel, naming
+  the site and giving the panel link (a value the live file fills in), and never types a password or code. Pages from strangers keep the default profile. The file is live host state: install it as
+  [Persona layer check](#persona-layer-check) says; it stays under 8,192 bytes.
+- **Checks and weekly rebuild.** `scripts/openclaw-browser-checks.sh` fails the deploy when `kit-browser`
+  is not running, when its relay does not answer 401 without the token and 200 with it, when Chromium runs
+  with `--no-sandbox`, `--headless` or `--enable-automation`, or when the image is over 14 days old.
+  The ISO week is a build argument, so the apt layer, and Chromium with it, is rebuilt once a week:
+  `deploy-openclaw.yml` has a Monday schedule that runs every phase. A site that refuses Chromium
+  is a fail with its cause; Google Chrome for Linux arm64 is the fallback to try, as a change to the Dockerfile.
 
 **Limits, stated plainly.**
 
-- The node has no Windows apps and none of the owner's Windows Chrome sign-ins or tabs. It
-  drives its own profile, so the owner signs in to each site once.
-- No Windows Hello passkeys: the browser is Linux Chrome in WSL, which cannot reach them.
-- Sites may still spot automation and show a challenge. Kit reports that as a fail with its
-  cause, never as a sign-in it could finish.
-- The node user's home is private, but a deliberate `sudo -u <node-user>` or `docker` command
-  from the owner's account still reaches the sign-ins.
-- The node is offline while the PC or WSL is off.
-- Desktop apps and files stay with the handoff. This node declares `browser.proxy` only.
+- No passkeys and no Windows Hello. The owner's own Chrome sign-ins are not copied (Google binds a
+  Windows Chrome's cookies to its device), and nothing is copied from Infinitary's task browser.
+- Some sites challenge a data-centre address (YouTube does); Kit reports that as a fail with its cause,
+  never as a sign-in it could finish.
+- Take control is a dashboard feature: the iOS app has no Browser panel, so the phone uses Safari.
+- Browser actions have no prompt: CORE rule 8 and Kit's `AGENTS.md` are the gate. A purchase, a booking,
+  a send off the trusted list waits for the owner's yes.
+- A site's session ends when the site ends it. Kit then asks for a new sign-in.
+- Chromium writes a new cookie to disk about 30 s after the site sets it, and a stop inside that window loses it
+  (tested 2026-12-30 with a cookie set over CDP: lost after a stop at 5 s, kept after a stop at 60 s). The stop
+  order fix does not change that: the patched image loses it too.
 
-**Gateway side.** `platform.patch.json` carries `gateway.nodes.commands.deny` for `system.run`,
-`system.run.prepare`, `system.which`, `mcp.tools.call.v1`, the opt-in camera commands,
-`screen.record`, `desktop.stream`, `system.execApprovals.set` and `terminal.upload`; the deploy
-applies it, and it is global. The node's own `--commands browser.proxy` is the narrower lock.
-Kit's global tool list already holds `browser` and `nodes`
-(`scripts/agent-canary/global-tools.json`), so `tools.allow` needs no patch. Do not pin
-`gateway.nodes.browser.node`, which would send public pages to the PC too.
+**Signing in.** The owner signs in on the card of Kit's sign-in request for the profile `signed-in`: while it is
+open the agent cannot see the tab, and the owner presses I'm done after. Kit uses Take control (dashboard Browser
+panel, ends after 5 minutes idle) for a CAPTCHA, where the agent can still see the page, and as the fallback when
+the sign-in request is missing. The pinned OpenClaw 2026.12.14 has no sign-in request: its docs list sign-ins and
+codes under Take control, where the agent can see the page. The request first appears in 2026.12.21, so until the
+bump to 2026.12.33 (planned for mid-January) the path is Take control, and the request takes over by itself after it.
+In both cases Kit asks the owner in Telegram, naming the site and the panel link, because the request's card shows
+in the dashboard chat, which a session started in Telegram does not. Never sign in to Chrome itself (policy blocks it).
 
-**The node user (the owner's one sudo step).** The crew cannot create it: sudo in WSL asks for
-the owner's password. The user has a 0700 home, linger, and is in neither the `sudo` nor the
-`docker` group. The owner's account reaches it only through a sudoers rule that runs commands
-as that user:
+**Checks after a deploy.** `bash scripts/openclaw-browser-checks.sh` on the box. The checks include the gateway's own call by name (`curl` from the gateway container, token as Basic password). `docker top
+openclaw-kit-browser-1` shows no `--no-sandbox`. `docker stop openclaw-kit-browser-1` returns
+within 30 s and the next start logs no Singleton error. `scripts/openclaw-proof.sh turn` proves a turn
+on the profile without reaching the owner's chat ([Proof runs](#proof-runs)).
 
-```bash
-sudo useradd --create-home --shell /bin/bash <node-user>
-sudo chmod 700 /home/<node-user>
-sudo loginctl enable-linger <node-user>
-echo "<owner> ALL=(<node-user>) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/<node-user>-node.new > /dev/null
-sudo chmod 440 /etc/sudoers.d/<node-user>-node.new
-sudo visudo -cf /etc/sudoers.d/<node-user>-node.new && sudo mv /etc/sudoers.d/<node-user>-node.new /etc/sudoers.d/<node-user>-node
-sudo -n -u <node-user> true
-```
+**Undo.** A revert and redeploy does not undo it alone: the container keeps running as an orphan and the live
+config keeps the profile (`openclaw config patch` merges). So, after the revert deploys: `docker compose -p openclaw
+rm -sf kit-browser` (the host's docker, with the project's env file), and in the gateway container `openclaw config
+unset browser.profiles.signed-in` and `openclaw config unset browser.ssrfPolicy.allowedHostnames[1]` (or set the
+list back to `["openclaw-browser"]`). The volume `openclaw_kit-browser-profile` stays: it holds the owner's
+sign-ins, so it is removed only on their word.
 
-The last line exits 0 once the rule works. Every later step runs as that user through
-`sudo -u <node-user>`.
-
-**Install as the node user.** Node.js 24.22.1 or newer (`nvm install 24.22.1`), then
-`npm install -g openclaw@<gateway version>` (`openclaw --version` matches
-`docker exec openclaw-openclaw-gateway-1 openclaw --version`). An npm node updates itself on the
-stable channel, past the gateway's pace: set `nodeHost.autoUpdate.enabled` to `false`, update it
-by hand with the gateway, and read its version with `openclaw nodes status --json`
-(`nodes[].version`).
-
-**Exec approvals before the first connect.** Join-code enrolment approves the node's first
-declared surface with nothing left in `nodes pending`, and node exec approvals default to full.
-As the node user, before connecting, set local exec approvals to allowlist security, ask on a
-miss, deny when nobody answers, empty allowlist (`openclaw approvals set --file <file>`;
-`openclaw approvals get` reads the effective policy back).
-
-**A hidden display, headed Chrome.** Headless Chrome hides passkey dialogs and is easier for
-sites to spot, so Chrome runs headed (`browser.headless false`) on a private Xvfb display. A
-user service of the node user runs `Xvfb :99 -screen 0 1280x800x24 -nolisten tcp -auth
-~/.Xauthority`, with a cookie made by `xauth`, so no other user can open or watch the display.
-The node's service gets `DISPLAY=:99` and `XAUTHORITY` from a drop-in ordered after the Xvfb
-service. Keep `OPENCLAW_BROWSER_HEADLESS` out of its environment.
-
-**Browser config.** The managed `openclaw` profile on the installed Google Chrome (not a snap
-Chromium):
-
-```bash
-openclaw config set browser.executablePath /usr/bin/google-chrome-stable
-openclaw config set browser.headless false
-openclaw config set browser.extraArgs '["--password-store=basic"]'
-openclaw config set nodeHost.browserProxy.allowProfiles '["openclaw"]'
-```
-
-`--password-store=basic` keeps Chrome off a keyring the service does not have, and means the
-sign-ins sit in the profile folder: the private home is what protects them.
-
-**Enrol.** Mint the join URL on the gateway (`openclaw devices join-code`,
-`https://<name>:18789/j/<code>`, single use, never pasted in a shared place), and in the same
-minute, as the node user:
-
-```bash
-openclaw connect <join-url> --service --commands browser.proxy --display-name kit-browser
-```
-
-Then `openclaw nodes describe --node kit-browser` lists `browser.proxy` and nothing else, and
-`systemctl --user status openclaw-node` runs as the node user. If the allowlist hides
-`browser.proxy`, enrol with the full surface and add `fs.listDir` to the gateway deny list in a
-pull request.
-
-**First check.** A node-routed open of `https://example.com` with profile `openclaw` creates and
-seeds Kit's profile. The page's user agent has no `HeadlessChrome`.
-
-**The Kit Chrome window.** A Start menu entry in the owner's Windows account runs a script as
-the node user through sudo. It stops `openclaw-node`, opens Kit's profile on WSLg
-(`DISPLAY=:0`) with `--restore-last-session` so Kit's tabs reopen, and starts the node again
-when the window closes. OpenClaw's Take control panel works only for browsers on the gateway
-host, so this window is the way the owner finishes a sign-in, a code or a final pay step in
-Kit's own tabs. The owner signs in to each site there and never signs in to Chrome itself. If
-the entry does not show in the Start menu, use a desktop shortcut.
-
-**Revoking a node.** A replaced or retired node is removed on the gateway with
-`openclaw devices list` then `openclaw devices remove <deviceId>`, and on the PC with
-`openclaw node uninstall` as the node user. Removing the user and its rule needs the owner's
-sudo once more: `sudo userdel -r <node-user>` and `sudo rm /etc/sudoers.d/<node-user>-node`.
-
-**After merge: install Kit's `AGENTS.md`.** It is host state, so the merge alone changes nothing
-for Kit: work from the live file's text, merge its live-only rules into the new one and install
-it as `lifekit`, keeping no copy beside it (a copy in the state folder fails the next deploy;
-[Persona layer check](#persona-layer-check)).
-
-**Done when** Kit names the signed-in account on each site the owner signed in to, through
-profile `openclaw` on the node. A site that shows a sign-in page or a challenge is a fail with
-its cause.
+**The PC node.** The owner's PC, as Kit's former browser node (`kit-browser`, in the PC's WSL), and
+its service are retired by a separate step after the sign-ins are proved on this browser; it leaves
+a node enrolment to revoke with `openclaw devices remove <deviceId>` and the WSL user to remove.
 
 ### Before the cutover
 

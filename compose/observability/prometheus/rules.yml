@@ -23,7 +23,7 @@ groups:
         expr: >-
           sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="compose", oneoff="false"}),
             "name", "platform", "", ""))
-          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff="false"}),
+          or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|kit-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff="false"}),
             "name", "openclaw", "", ""))
           or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes{project="finance-sentry", oneoff="false"}),
             "name", "finance-sentry", "", ""))
@@ -43,7 +43,7 @@ groups:
             "name", "bugsink", "", ""))
           or sum by (name) (label_replace(sum(docker_container_memory_usage_bytes unless (
               docker_container_memory_usage_bytes{project="compose", oneoff="false"}
-              or docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff="false"}
+              or docker_container_memory_usage_bytes{project="openclaw", service=~"openclaw-gateway|openclaw-browser|kit-browser|searxng|google-workspace-mcp|google-workspace-mcp-fleet", oneoff="false"}
               or docker_container_memory_usage_bytes{project="finance-sentry", oneoff="false"}
               or docker_container_memory_usage_bytes{project="backstage", oneoff="false"}
               or docker_container_memory_usage_bytes{project="basket", oneoff="false"}

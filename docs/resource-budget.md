@@ -57,7 +57,7 @@ no history under that name (wger, learn-mcp and reminder-bot).
 
 | Group | Budget (GiB) | Contains | Basis |
 | --- | --- | --- | --- |
-| openclaw | 3.5 | `openclaw-gateway`, `openclaw-browser`, `searxng`, `google-workspace-mcp` and `google-workspace-mcp-fleet` (compose project `openclaw`), live containers only | Kept at 3.5 by decision. The busiest 2 hours of the 30 days read 4.5 GiB, but that figure counts one-off gateway runs, which no longer count; the group has not yet been measured without them, and the next window does that |
+| openclaw | 3.5 | `openclaw-gateway`, `openclaw-browser`, `kit-browser`, `searxng`, `google-workspace-mcp` and `google-workspace-mcp-fleet` (compose project `openclaw`), live containers only | Kept at 3.5 by decision. `kit-browser` (the signed-in browser, limit 1.5 GiB) measured 0.24 GiB idle and 0.58 GiB with three heavy pages in the 2026-12 test, so the group's 2.70 GiB stays under 3.5 with it. The busiest 2 hours of the 30 days read 4.5 GiB, but that figure counts one-off gateway runs, which no longer count; the group has not yet been measured without them, and the next window does that |
 | platform | 1.75 | prometheus, loki, grafana, tempo, otel-collector, node-exporter, container-exporter, notify-relay (compose project `compose`) | busiest 2 hours 1.35 GiB, plus 15% = 1.55, rounded up |
 | finance-sentry | 1.5 | api, postgres, mcp, gateway, frontend (compose project `finance-sentry`) | busiest 2 hours 1.22 GiB, plus 15% = 1.40, rounded up |
 | identity and edge | 0.5 | logto, postgres (compose project `identity`); traefik and oauth2-proxy (compose project `edge`) | busiest 2 hours 0.29 GiB for the two projects (0.21 + 0.08, so an upper bound), plus 15% = 0.33, rounded up |

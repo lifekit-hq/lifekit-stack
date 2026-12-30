@@ -12,13 +12,18 @@ run-name: Deploy OpenClaw ${{ github.event.workflow_run.head_sha || github.sha }
 # one merge. The phases run only when an OpenClaw path changed since OpenClaw's
 # own last green deploy, a ref on the box (scripts/lib/openclaw-paths.sh), which
 # is why this is one VPS job and not a GitHub-hosted diff like the project
-# deploys. A dispatch runs every phase.
+# deploys. A dispatch and the weekly schedule run every phase.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
   workflow_dispatch:
+  # The signed-in browser's weekly rebuild: its image is built at deploy, and a
+  # week of no OpenClaw change would leave Chromium unpatched (docs/runbook.md
+  # "The signed-in browser"). A schedule runs on main and deploys every phase.
+  schedule:
+    - cron: "23 5 * * 1"  # Mondays 05:23 UTC, off the top of the hour
 
 permissions:
   contents: read
@@ -31,7 +36,7 @@ jobs:
     # schedule run on main must not deploy either, hence the event check. A
     # dispatch runs on the ref it was started from: main only.
     if: >-
-      ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      ${{ ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main')
       || (github.event_name == 'workflow_run'
       && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.head_branch == 'main'

@@ -97,14 +97,14 @@ def test_browser_container_mounts_no_state_and_publishes_nothing():
     assert [k for k in BROWSER["environment"] if secrets.search(k)] == []
 
 
-def test_only_the_gateway_shares_the_browser_network():
+def test_only_the_gateway_and_the_two_browsers_share_the_browser_network():
     assert BROWSER["networks"] == ["browser"]
     members = [
         name
         for name, service in SERVICES.items()
         if "browser" in (service.get("networks") or [])
     ]
-    assert sorted(members) == ["openclaw-browser", "openclaw-gateway"]
+    assert sorted(members) == ["kit-browser", "openclaw-browser", "openclaw-gateway"]
     # The CLI shares the gateway's network namespace, so it is a member in fact;
     # that is the same container's own tool, not another peer.
     assert SERVICES["openclaw-cli"]["network_mode"] == "service:openclaw-gateway"
@@ -116,7 +116,7 @@ def test_remote_profile_points_at_the_browser_service_under_the_default_ssrf_pol
     assert profile["attachOnly"] is True
     host = re.fullmatch(r"http://([a-z-]+):3000", profile["cdpUrl"])
     assert host and host.group(1) in SERVICES
-    assert browser["ssrfPolicy"] == {"allowedHostnames": [host.group(1)]}
+    assert browser["ssrfPolicy"] == {"allowedHostnames": [host.group(1), "kit-browser"]}
     assert BROWSER["environment"]["EXTERNAL"] == f"ws://{host.group(1)}:3000"
     # Private-network navigation stays blocked: nothing opens it up.
     assert "dangerouslyAllowPrivateNetwork" not in browser["ssrfPolicy"]

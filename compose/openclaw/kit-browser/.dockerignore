@@ -1,0 +1,4 @@
+*
+!Dockerfile
+!entrypoint.patch
+!policy.json

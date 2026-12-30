@@ -79,7 +79,10 @@ openclaw_compose() {
   if [[ "${mode}" == "trusted-proxy" ]]; then
     files+=(-f "${OPENCLAW_TRUSTED_PROXY_FILE}")
   fi
-  docker compose -p "${OPENCLAW_PROJECT}" --env-file "${OPENCLAW_ENV_FILE}" "${files[@]}" "$@"
+  # The ISO week rebuilds the signed-in browser's image weekly (the deploy
+  # workflow's Monday run is what makes it happen).
+  KIT_BROWSER_BUILD_WEEK="$(date -u +%G-W%V)" \
+    docker compose -p "${OPENCLAW_PROJECT}" --env-file "${OPENCLAW_ENV_FILE}" "${files[@]}" "$@"
 }
 
 # The cross-project seam: every compose project in this repo that talks across
