@@ -269,7 +269,20 @@ lines (`cardshape.MAX_LINES`), what is empty left out, never working notes. Meth
 until the owner asks ("detail", "why"), and the detail also comes in at most 10 lines. A reply that runs past
 the cap anyway is folded by the gateway like every Kit message (Agent cards). Kit reads the rule in
 its `SOUL.md` "Answer shape" section, whose budget line the shared `reply-shape` block replaces
-(`defaults/agents/shared/reply-shape.md`, `docs/runbook.md` "Kit's chat replies keep the card shape").
+(`defaults/agents/shared/reply-shape.md`, `docs/runbook.md` "Kit's chat replies keep the card shape"), and
+whose format line the shared `reply-format` block replaces: bullets by default, a bold answer line and up to 5
+short bullets, one fact each (`defaults/agents/shared/reply-format.md`).
+
+Every reply to the owner's own message is checked before it goes out. The gateway image's Claude Code Stop hook
+(`compose/openclaw-gateway/managed-settings.json`) runs `card.py stop` at the end of each turn. A reply with
+a card fault, more than 10 lines, or more than 75 words (`cardshape.MAX_WORDS`) when the owner's message did not
+ask for "detail", "deep dive" or "why" goes back once, with the faults named. The model writes it again and
+OpenClaw sends only the rewrite: the draft never reaches Telegram. The rewrite goes out as written, whatever its
+length, so a turn goes back at most once, and the gateway's fold still caps its lines. A scheduled run, a
+message from another agent or a tool's completion, another agent's turn and a turn whose transcript the check
+cannot read stop as they are. The check lives in Claude Code and not in OpenClaw because OpenClaw
+2026.12.14 does not run its own `before_agent_finalize` revise hook for Claude CLI turns, and runs those turns
+with every user and project hook off; a machine policy hook still runs.
 
 Working notes on Telegram, as a scratch gateway showed them (OpenClaw 2026.12.14, Claude CLI runtime, a fake
 Bot API and model):

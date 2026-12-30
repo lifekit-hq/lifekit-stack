@@ -2802,23 +2802,39 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
 Every Kit message, a free-form chat reply included, follows the card's rule: the answer first, at most 10 lines,
 details only when the owner asks, no working notes (`docs/message-format.md`, "Kit chat replies"). Kit carries it as
 the persona block `reply-shape`, which also tells a scheduled run to write no text before or between its tool calls,
-since the run's announce sends every text of the run joined.
+since the run's announce sends every text of the run joined, and the block `reply-format`: bullets by default, a
+bold answer line and up to 5 short bullets.
 
 - **One source:** `defaults/agents/shared/reply-shape.md`, between its `lifekit:reply-shape` marker lines,
   spliced by `scripts/ensure-dev-problem-block.sh` into Kit's `SOUL.md` only. Where the markers are absent, it
   replaces in place the "2. Budget: ≤75 words ..." line of Kit's "Answer shape" section, which it extends, so the
   file stays under the persona layer check's 8,192-byte cap ([Persona layer check](#persona-layer-check)).
+  `defaults/agents/shared/reply-format.md` replaces the "6. Format: ..." line of the same section the same way.
 - **Working notes:** `platform.patch.json` pins `channels.telegram.streaming.mode` to `progress`, so a sentence
   before a tool call is only the headline of a status draft, deleted when the reply lands. A scratch gateway
   showed `off` gluing it into the reply.
-- **Check:** the daily unrouted check ("Daily unrouted check", **Shape**) files each Kit session of a day with a
+- **Check before it goes out:** the gateway image's Claude Code Stop hook
+  (`compose/openclaw-gateway/managed-settings.json`, baked to `/etc/claude-code/managed-settings.json`) runs
+  `skills/kit-cards/card.py stop` from Kit's workspace at the end of every turn of every agent. Only Kit's reply to
+  the owner's own message is checked: a card fault, more than 10 lines, or more than 75 words when the owner did
+  not ask for "detail", "deep dive" or "why" sends it back once for a rewrite, and OpenClaw delivers only the
+  rewrite. A turn the check cannot read stops as it is, and so does any turn while Kit's workspace lacks the
+  script: the hook ends in `|| true`, because Claude Code reads exit 2 (Python's for a missing script) as a block.
+- **Check after:** the daily unrouted check ("Daily unrouted check", **Shape**) files each Kit session of a day with a
   delivered message over 10 lines or opening with working notes.
 
-No operator step: the deploy installs the block and runs `--check` ("The deploy installs it" below), and the
-platform patch applies without a gateway restart. **Verify:** `grep -c 'lifekit:reply-shape:begin'
-/srv/openclaw/config/agents/kit/workspace/SOUL.md` prints 1, and the Answer shape section holds no second budget
-line. **Rollback:** revert the block in git, then replace the text between and including the two
-`lifekit:reply-shape` marker lines with the budget line the block replaced.
+No operator step: the deploy installs the blocks and runs `--check` ("The deploy installs it" below), rebuilds
+the gateway image with the hook when `managed-settings.json` changes, and the platform patch applies without a
+gateway restart. **Verify:** `grep -c 'lifekit:reply-shape:begin\|lifekit:reply-format:begin'
+/srv/openclaw/config/agents/kit/workspace/SOUL.md` prints 2, and the Answer shape section holds no second budget
+or format line. `docker exec openclaw-openclaw-gateway-1 python3
+/home/node/.openclaw/agents/kit/workspace/skills/kit-cards/card.py stop </dev/null; echo $?` prints `0` (a
+`card.py` without the check prints its usage and `2`). A proof turn (`scripts/openclaw-proof.sh turn --agent kit
+...`, "Proof runs") that drafts a long answer prints the rewrite, and its Claude transcript holds a "Stop hook
+feedback:" record. **Rollback:** revert in git. The next deploy rebuilds the image without the hook and puts the
+older `reply-shape` block back, but leaves the `reply-format` block, which the reverted script no longer knows:
+replace the text between and including its two marker lines with the format line it replaced, "6. Format: bold
+the answer line at most; bullets only for 3+ parallel items; no headers or tables in chat."
 
 #### Development-class problems: file and carry on
 

@@ -24,6 +24,9 @@
 #                 It replaces in place the budget line of Kit's "Answer shape"
 #                 section (LEGACY below), which it extends; SOUL.md stays under
 #                 the persona layer check's size cap that way.
+#   reply-format  (defaults/agents/shared/reply-format.md): Kit only (id kit):
+#                 bullets are the default answer shape. It replaces in place the
+#                 format line of the same section (LEGACY below).
 #
 # One source per block: the text lives only in its shared file. The script
 # finds every workspace under <config>/agents/*/workspace and replaces each
@@ -63,6 +66,7 @@
 #   RECEIPTS_BLOCK_FILE     the receipts block to install (default: the shared file)
 #   STANDING_INTENTS_BLOCK_FILE  the standing-intents block (default: the shared file)
 #   REPLY_SHAPE_BLOCK_FILE  the reply-shape block (default: the shared file)
+#   REPLY_FORMAT_BLOCK_FILE the reply-format block (default: the shared file)
 #   AGENT_DEFS_DIR          the agent definitions (default: the repo's defaults/agents)
 #   DRY_RUN=1               same as --dry-run: report what would change, write nothing
 set -euo pipefail
@@ -91,6 +95,7 @@ blocks=(
   "receipts|receipts|${RECEIPTS_BLOCK_FILE:-${repo_root}/defaults/agents/shared/receipts.md}|"
   "standing-intents|standing-intents|${STANDING_INTENTS_BLOCK_FILE:-${repo_root}/defaults/agents/shared/standing-intents.md}|kit finance"
   "reply-shape|reply-shape|${REPLY_SHAPE_BLOCK_FILE:-${repo_root}/defaults/agents/shared/reply-shape.md}|kit"
+  "reply-format|reply-format|${REPLY_FORMAT_BLOCK_FILE:-${repo_root}/defaults/agents/shared/reply-format.md}|kit"
 )
 for spec in "${blocks[@]}"; do
   file="${spec%|*}"
@@ -154,6 +159,8 @@ LEGACY = {
     " reminder is a scheduled task instead.",
     "reply-shape": "2. Budget: ≤75 words for a reply. A scheduled digest or brief follows its"
     ' own prompt. Go longer only when the owner asks ("detail", "deep dive", "why").',
+    "reply-format": "6. Format: bold the answer line at most; bullets only for 3+ parallel"
+    " items; no headers or tables in chat.",
 }
 path, mode = sys.argv[1], sys.argv[2]
 dry = bool(mode)
