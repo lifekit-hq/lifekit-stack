@@ -60,7 +60,7 @@ STEPS_AXI = (
                             " narrow it with a WHERE or a LIMIT"}
     elif mode == "stalls":
         # The app takes the query and never answers: the evening journal's read
-        # of 28 Dec 2026 at 21:31 Dublin time.
+        # of 28 Dec 2026.
         time.sleep(30)
         sys.exit(1)
     elif mode == "sql-refused" or not named <= set(ask["views"]):

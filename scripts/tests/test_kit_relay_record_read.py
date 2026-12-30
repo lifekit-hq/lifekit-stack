@@ -7,9 +7,9 @@ in a row were refused that way and exited 75, and the next thirty answered: Kit
 filed the lane as not read, and the review would have shown steps as not readable.
 
 Intent (a follow-up of that fix): every journal line of steps and day ends with its
-cut count, a refused read's too. The evening journal's read of 28 Dec 2026 at 21:31
-Dublin time was refused after the app did not answer in 15 s, and its line had no
-cuts= field, so the journal lost that read's cuts.
+cut count, a refused read's too. The evening journal's read of 28 Dec 2026 was
+refused after the app did not answer in 15 s, and its line had no cuts= field, so
+the journal lost that read's cuts.
 
 The app's stand-in and its record are test_kit_relay_steps.py's and
 test_kit_relay_day.py's; here it also answers the first queries with the refusal the
