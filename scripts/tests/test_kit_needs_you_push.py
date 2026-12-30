@@ -29,6 +29,9 @@ GATE = REPO / "scripts/needs-you-push-gate/gate.js"
 sys.path.insert(0, str(REPO / "skills/kit-cards"))
 import cardshape  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_cron_reconcile as rc  # noqa: E402
+
 TODAY = "2026-12-30"
 # Winter: Dublin keeps UTC, so these moments read the same on the owner's clock.
 OPENED_AT = "2026-12-30T17:28:49Z"
@@ -326,3 +329,20 @@ def test_the_gate_throws_on_an_answer_it_cannot_read(ws):
     out, ran = gate(ws)
     assert ran == [GATE_CMD]
     assert out.startswith("THROW card.py push --check: Traceback"), out
+
+
+# The row the deploy creates for this: per minute in the waking hours, Kit's own
+# isolated turn with only exec and message, delivering to the owner, gated by the
+# repo's gate file.
+def test_the_push_row_is_created_gated_and_announcing_to_the_owner(tmp_path):
+    box = rc.Box(tmp_path, manifest=None)
+    box.run("apply")
+    push = box.jobs()["needs-you-push"]
+    owner_route = {"channel": "telegram", "accountId": "default", "to": rc.OWNER}
+    assert push["agentId"] == "kit" and push["sessionTarget"] == "isolated"
+    assert push["schedule"]["expr"] == "* 8-21 * * *"
+    assert push["schedule"]["tz"] == "Europe/Dublin"
+    assert push["delivery"] == {"mode": "announce", **owner_route, "bestEffort": False}
+    assert push["failureAlert"] == {"after": 3, "mode": "announce", **owner_route}
+    assert set(push["payload"]["toolsAllow"]) == {"exec", "message"}
+    assert push["trigger"] == {"script": GATE.read_text()}
