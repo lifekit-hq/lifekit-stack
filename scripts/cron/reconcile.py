@@ -106,7 +106,6 @@ def safe(text: object) -> str:
 
 
 def load_manifest(path: Path = MANIFEST, today: date | None = None) -> dict:
-    """The manifest, with each paused row's `enabled` set for `today` (Europe/Dublin)."""
     try:
         data = yaml.safe_load(path.read_text())
     except (OSError, yaml.YAMLError) as e:
@@ -134,15 +133,11 @@ def load_manifest(path: Path = MANIFEST, today: date | None = None) -> dict:
                 f"{path}: {name}: a row has a turn or a command, not both"
             )
         if "paused_until" in job:
-            until = job["paused_until"]
-            if type(until) is not date:
-                raise BadManifest(f"{path}: {name}: paused_until is a YYYY-MM-DD date")
-            if job.get("enabled") is not True:
+            if type(job["paused_until"]) is not date or job.get("enabled") is not True:
                 raise BadManifest(
-                    f"{path}: {name}: a paused row declares enabled: true, the state it returns to"
+                    f"{path}: {name}: paused_until needs a date and enabled: true"
                 )
-            # Paused through the end date (inclusive), enabled from the day after.
-            job["enabled"] = today > until
+            job["enabled"] = today > job["paused_until"]
         if job.get("create", True) and not job.get("agent"):
             raise BadManifest(f"{path}: {name}: a row the repo creates names its agent")
         trig, tools = job.get("trigger"), (job.get("turn") or {}).get("tools")
