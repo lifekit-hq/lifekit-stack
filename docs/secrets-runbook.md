@@ -213,9 +213,6 @@ sudo rm -v /srv/openclaw/config/state/openclaw.sqlite.bak-* /srv/openclaw/config
 sudo rm -v /srv/lifekit-stack/compose/.env /srv/lifekit-stack/compose/.env.bak*
 # the on-box OpenClaw backup tarball, once a copy is off the box
 # sudo rm -v /srv/openclaw/backups/*-openclaw-backup.tar.gz
-# stale finance-sentry plaintext env (still the env file of finance-sentry-postgres:
-# recreate that container from finance-sentry's deploy first)
-# sudo rm -v /srv/finance-sentry/docker/.env
 # the devclaw env backups (pre-devclaw-token copies of /srv/devclaw/.env; the
 # live file is not matched by the glob) and the no-mistakes evidence env files
 sudo rm -v /srv/devclaw/.env.bak-*
