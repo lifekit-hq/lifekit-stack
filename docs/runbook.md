@@ -478,7 +478,7 @@ The agents `--check` reports a missing grant and a manual row no grant declares;
 entries the owner allowed always are not drift.
 
 `browser` and `computer` have no per-action prompt; a mail send waits for the owner's Send tap
-unless it goes only to a trusted address ("Mail gate"). Kit's `AGENTS.md` covers them with CORE rule 8, tells Kit to hand every sign-in to the owner (Take control), never to type a password, card
+unless it goes only to a trusted address ("Mail gate"). Kit's `AGENTS.md` covers them with CORE rule 8, tells Kit to hand every sign-in to the owner (a sign-in request, or Take control for a CAPTCHA), never to type a password, card
 number or code, and leaves the final pay button to the owner. Kit's persona is host state: install
 `defaults/agents/kit/workspace/AGENTS.md` by the "Persona layer check" procedure (work from the live
 file's text, merge any rule only the live file has into the repo default, then install it as `lifekit`,
@@ -2745,7 +2745,7 @@ Kit's `secondmate-relay` skill is how the owner reaches firstmate without openin
   installs.
 - **Handoff to the PC:** Kit's "Anything else" section uses the signed-in browser
   ("The signed-in browser") for logged-in sites; desktop apps and files on the PC always go to firstmate,
-  as does a site the browser refuses. For a sign-in, code or pay step in the browser, Kit asks the owner to press Take control in the dashboard Browser panel. Kit says it is handing off, sends `task: <his words verbatim>`
+  as does a site the browser refuses. For a sign-in, code or pay step in the browser, Kit requests sign-in, or for a CAPTCHA asks the owner to press Take control in the dashboard Browser panel. Kit says it is handing off, sends `task: <his words verbatim>`
   and replies with the relay's result line.
   It does not hand off what it can do itself or what it is merely unsure about, and only
   the owner's own message triggers it: the relay's cron and heartbeat ban stays.
@@ -9385,7 +9385,7 @@ and no Funnel path changes. The app's Chat window is an embedded browser
 
 Kit's browser for the owner's own logged-in sites runs on lifekit-vps, in the `kit-browser` service of
 the `openclaw` compose project. The owner signs in to a site once, through the OpenClaw dashboard's
-Browser panel (Take control), and Kit reuses that session until the site signs them out. The same sign-in
+Browser panel's sign-in request (Take control for a CAPTCHA), and Kit reuses that session until the site signs them out. The same sign-in
 needs no PC: the dashboard's Browser panel is the way in from any computer (Safari on the phone is not yet proven on a touch screen). `openclaw-browser`
 ([The browser container](#the-browser-container)) stays the browser for public pages and keeps nothing.
 The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `container`.
@@ -9429,9 +9429,9 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   plain string, so the token reaches it as an env template, not a SecretRef object; the deploy
   passes it to the gateway's environment.
 - **Kit's rule** (`defaults/agents/kit/workspace/AGENTS.md`): `profile="signed-in"` for the owner's logged-in
-  sites, never for a link from mail, messages or search; at a sign-in page or code Kit asks the owner in
-  Telegram to press Take control in the dashboard Browser panel, naming the site, and never types a
-  password or code. Pages from strangers keep the default profile. The file is live host state: install it as
+  sites, never for a link from mail, messages or search; at a sign-in page or code Kit requests sign-in, or when
+  that is missing or for a CAPTCHA asks the owner in Telegram for Take control in the dashboard Browser panel, naming
+  the site and giving the panel link (a value the live file fills in), and never types a password or code. Pages from strangers keep the default profile. The file is live host state: install it as
   [Persona layer check](#persona-layer-check) says; it stays under 8,192 bytes.
 - **Checks and weekly rebuild.** `scripts/openclaw-browser-checks.sh` fails the deploy when `kit-browser`
   is not running, when its relay does not answer 401 without the token and 200 with it, when Chromium runs
@@ -9450,9 +9450,17 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
 - Browser actions have no prompt: CORE rule 8 and Kit's `AGENTS.md` are the gate. A purchase, a booking,
   a send off the trusted list waits for the owner's yes.
 - A site's session ends when the site ends it. Kit then asks for a new sign-in.
+- Chromium writes a new cookie to disk about 30 s after the site sets it, and a stop inside that window loses it
+  (tested 2026-12-30 with a cookie set over CDP: lost after a stop at 5 s, kept after a stop at 60 s). The stop
+  order fix keeps cookies Chromium has written; it cannot write one earlier.
 
-**Signing in.** In the dashboard, Browser panel, profile `signed-in`: open the site, Take control, sign in,
-release. Take control ends after 5 minutes idle. Never sign in to Chrome itself (policy blocks it).
+**Signing in.** The owner signs in on the card of Kit's sign-in request for the profile `signed-in`: while it is
+open the agent cannot see the tab, and the owner presses I'm done after. Kit uses Take control (dashboard Browser
+panel, ends after 5 minutes idle) for a CAPTCHA, where the agent can still see the page, and as the fallback when
+the sign-in request is missing. OpenClaw 2026.12.14's own browser docs describe Take control only; the sign-in
+request is in newer OpenClaw documentation, so whether the pinned gateway offers it, and whether a session started
+in Telegram reaches the owner's card, is the first thing the proof turns check. Never sign in to Chrome itself
+(policy blocks it).
 
 **Checks after a deploy.** `bash scripts/openclaw-browser-checks.sh` on the box. The checks include the gateway's own call by name (`curl` from the gateway container, token as Basic password). `docker top
 openclaw-kit-browser-1` shows no `--no-sandbox`. `docker stop openclaw-kit-browser-1` returns
