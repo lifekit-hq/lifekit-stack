@@ -1,0 +1,51 @@
+--- sandbox-browser-entrypoint.sh
++++ sandbox-browser-entrypoint.sh
+@@ -54,7 +54,18 @@
+   local pids=()
+   local pid
+
+-  for pid in "${WEBSOCKIFY_PID:-}" "${X11VNC_PID:-}" "${CDP_RELAY_PID:-}" "${CHROME_PID:-}" "${XVFB_PID:-}"; do
++  # Chromium first, alone: it writes fresh cookies to the profile only when it
++  # exits on its own, and Xvfb going away under it makes it die without that.
++  if [[ -n "${CHROME_PID:-}" ]]; then
++    kill -TERM "${CHROME_PID}" 2>/dev/null || true
++    for _ in {1..125}; do
++      kill -0 "${CHROME_PID}" 2>/dev/null || break
++      sleep 0.2
++    done
++    kill -KILL "${CHROME_PID}" 2>/dev/null || true
++  fi
++
++  for pid in "${WEBSOCKIFY_PID:-}" "${X11VNC_PID:-}" "${CDP_RELAY_PID:-}" "${XVFB_PID:-}"; do
+     if [[ -n "${pid:-}" ]]; then
+       pids+=("$pid")
+     fi
+@@ -90,6 +101,10 @@
+
+ mkdir -p "${HOME}" "${HOME}/.chrome" "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}"
+
++# A container that stopped without Chromium's own shutdown leaves these behind,
++# and the next Chromium then refuses the profile as in use by another host.
++rm -f "${HOME}/.chrome/SingletonLock" "${HOME}/.chrome/SingletonCookie" "${HOME}/.chrome/SingletonSocket"
++
+ # Headless Chromium does not use a display server. Keep the headed/noVNC path
+ # unchanged, including when noVNC itself is disabled but Chromium is headed.
+ if [[ "${HEADLESS}" != "1" ]]; then
+@@ -114,7 +129,6 @@
+   "--disable-background-networking"
+   "--disable-breakpad"
+   "--disable-crash-reporter"
+-  "--no-zygote"
+   "--metrics-recording-only"
+   "--password-store=basic"
+   "--use-mock-keychain"
+@@ -180,7 +194,8 @@
+ echo "[sandbox] CDP ready. Starting relay..."
+
+ if [[ -z "${CDP_AUTH_TOKEN}" ]]; then
+-  echo "[sandbox-browser] WARNING: CDP auth token unset; CDP relay will not start." >&2
++  echo "[sandbox-browser] ERROR: CDP auth token unset; refusing to run a browser nobody can reach." >&2
++  exit 1
+ else
+   OPENCLAW_BROWSER_CHROME_CDP_PORT="${CHROME_CDP_PORT}" python3 - <<'PY' &
+ import base64

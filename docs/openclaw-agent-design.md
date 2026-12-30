@@ -122,7 +122,7 @@ States: **Reachable** runs on the box today. **Partly** runs in part, with the g
 
 | Grok Bot ability | Our state | Held by | OpenClaw docs that bound it | Documented caveat (maturity) | Open work |
 | --- | --- | --- | --- | --- | --- |
-| A computer with your sign-ins | Partly | kit | [Browser profiles](https://docs.openclaw.ai/tools/browser/profiles) | Take control ends after 5 minutes idle and skips node browsers (browser: M3 Beta). Computer use is a Labs feature, off by default. Kit's node is browser-only in the PC's WSL, as its own WSL user: no Windows apps, no Windows Chrome sign-ins, no Windows Hello passkeys; sites may spot automation | A browser-only WSL node with its own Chrome profile and sign-ins |
+| A computer with your sign-ins | Partly | kit | [Browser profiles](https://docs.openclaw.ai/tools/browser/profiles) | Kit's `signed-in` browser profile is a Chromium on lifekit-vps that keeps your site sign-ins; you sign in once through the dashboard's Browser panel (Take control, which ends after 5 minutes idle; browser: M3 Beta), and Kit reuses the session until the site ends it. No passkeys, no copy of your own Chrome sign-ins, some sites challenge a data-centre address, and the iOS app has no Browser panel (the phone uses Safari). Computer use is a Labs feature, off by default; desktop apps and files go to firstmate | A signed-in Chromium container with its own profile volume; no PC needed |
 | Learns a task by watching you | Out of reach | none | [Skill Workshop](https://docs.openclaw.ai/tools/skill-workshop) | Learns from the conversation or named sources only; background review does not run on claude-cli | Capturing a person's steps as a skill; OpenClaw documents no such path |
 | Memory and skills learned from chat | Partly | kit | [Memory](https://docs.openclaw.ai/concepts/memory) | "Does not enforce policy"; the knowledge flush never runs for CLI sessions (memory: M3 Beta) | Asked-for saves and `/learn` work under claude-cli (scripted-model proof, 2026-12-24); background review and unused-skill cleanup never run on claude-cli; automatic learning is off. Unproven with a real model |
 | Connectors to your apps | Reachable | kit, finance | [MCP](https://docs.openclaw.ai/tools/mcp) | Per-person sign-in needs a public HTTPS origin (external apps: M2 Alpha) | Per-person sign-in for connectors, which needs a public origin we do not run |
@@ -142,7 +142,7 @@ Count: 4 reachable, 8 partly, 3 out of reach.
 
 **Where the docs are silent for claude-cli.** Treat these as unknown, not as working:
 
-- Whether Take control works in a headless browser: the browser login page says a headless shell "cannot show a login window".
+- Whether Take control works in a headless browser: the browser login page says a headless shell "cannot show a login window". The signed-in browser runs headed on a virtual display for that reason.
 - Whether Goal turns continue automatically on claude-cli: the Goal page says other external runtimes do not start them and does not name claude-cli.
 - Whether memory-core's pre-compaction flush runs when Claude compacts natively.
 - Whether deep research's "configured search/fetch tools" include Claude Code's own WebSearch.

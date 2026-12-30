@@ -1,5 +1,11 @@
 """scripts/openclaw-browser-checks.sh and the deploy line that runs it.
 
+Intent (the signed-in browser task, "Extend openclaw-browser-checks.sh"): the
+deploy goes red when kit-browser is not running, when its CDP relay does not
+answer 401 without the token and 200 with it, when Chromium runs with
+--no-sandbox, --headless or --enable-automation, or when its image is over 14
+days old.
+
 Intent: a merge that leaves the browser container unable to launch Chromium
 goes red on its deploy, though its healthcheck (/pressure) stays green. A
 healthy container can still fail every launch, as when a read-only home leaves
@@ -21,12 +27,24 @@ FRESH = "2099-01-01T00:00:00Z"
 STALE = "2020-01-01T00:00:00Z"
 
 
+CHROMIUM = (
+    "sandbox 4242 4200 0 09:18 ? 00:00:09 /usr/lib/chromium/chromium "
+    "--remote-debugging-address=127.0.0.1 --remote-debugging-port=9223 "
+    "--user-data-dir=/tmp/openclaw-home/.chrome --no-first-run about:blank"
+)
+
+
 def _docker(
     bin_dir: Path,
     answer: str,
     running: bool = True,
     created: str = FRESH,
     delegate: Path | None = None,
+    kit_running: bool = True,
+    kit_without_token: str = "401",
+    kit_with_token: str = "200",
+    kit_processes: str = CHROMIUM,
+    kit_created: str = FRESH,
 ):
     bin_dir.mkdir(exist_ok=True)
     docker = bin_dir / "docker"
@@ -38,11 +56,21 @@ def _docker(
         '  "inspect -f {{.State.Health.Status}} browser1") echo healthy ;;\n'
         '  "inspect --format {{.Image}} browser1") echo sha256:img ;;\n'
         f'  "image inspect --format {{{{.Created}}}} sha256:img") echo {created} ;;\n'
+        f'  "ps -q "*"service=kit-browser"*) {"echo kit1" if kit_running else ":"} ;;\n'
+        '  "inspect -f {{.State.Health.Status}} kit1") echo healthy ;;\n'
+        '  "inspect --format {{.Image}} kit1") echo sha256:kitimg ;;\n'
+        f'  "image inspect --format {{{{.Created}}}} sha256:kitimg") echo {kit_created} ;;\n'
+        f'  "exec kit1 curl "*) printf "%s" "{kit_without_token}" ;;\n'
+        f'  "exec kit1 bash -c "*) printf "%s" "{kit_with_token}" ;;\n'
+        f'  "top kit1") cat "{bin_dir}/kit.top" ;;\n'
         f'  "exec browser1 "*) printf "%s" "{answer}"; echo "$@" > "{bin_dir}/exec.args" ;;\n'
         + fallback
         + "esac\n"
     )
     docker.chmod(0o755)
+    (bin_dir / "kit.top").write_text(
+        "UID PID PPID C STIME TTY TIME CMD\n" + kit_processes + "\n"
+    )
     return bin_dir
 
 
@@ -79,6 +107,61 @@ def test_a_stopped_container_fails(tmp_path):
     assert "not running" in r.stderr
 
 
+def test_a_signed_in_browser_that_is_as_declared_passes(tmp_path):
+    r = _run(tmp_path, "200")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "relay 401 without the token, 200 with it" in r.stdout
+
+
+def test_a_stopped_signed_in_browser_fails_even_when_the_other_is_fine(tmp_path):
+    r = _run(tmp_path, "200", kit_running=False)
+
+    assert r.returncode == 1
+    assert "kit-browser) is not running" in r.stderr
+
+
+@pytest.mark.parametrize(
+    ("without_token", "with_token"),
+    [("200", "200"), ("401", "401"), ("", "")],
+    ids=["relay open without a token", "token refused", "no answer"],
+)
+def test_a_relay_that_does_not_gate_on_the_token_fails(
+    tmp_path, without_token, with_token
+):
+    r = _run(
+        tmp_path, "200", kit_without_token=without_token, kit_with_token=with_token
+    )
+
+    assert r.returncode == 1
+    assert "CDP relay answered" in r.stderr
+
+
+@pytest.mark.parametrize(
+    "flag", ["--no-sandbox", "--headless=new", "--enable-automation"]
+)
+def test_chromium_started_with_a_forbidden_flag_fails(tmp_path, flag):
+    r = _run(tmp_path, "200", kit_processes=CHROMIUM + " " + flag)
+
+    assert r.returncode == 1
+    assert f"runs Chromium with {flag.split('=')[0]}" in r.stderr
+
+
+def test_a_signed_in_browser_image_over_two_weeks_old_fails(tmp_path):
+    r = _run(tmp_path, "200", kit_created=STALE)
+
+    assert r.returncode == 1
+    assert "weekly rebuild has stopped" in r.stderr
+
+
+def test_a_failing_public_browser_does_not_hide_the_signed_in_check(tmp_path):
+    r = _run(tmp_path, "500", kit_without_token="200")
+
+    assert r.returncode == 1
+    assert "cannot launch Chromium" in r.stderr
+    assert "CDP relay answered" in r.stderr
+
+
 def test_an_old_image_only_warns(tmp_path):
     r = _run(tmp_path, "200", created=STALE)
 
@@ -95,7 +178,7 @@ def test_the_deploy_goes_red_when_the_checks_fail_and_not_otherwise(
     ok = {**env, "PATH": f"{tmp_path}/good:{env['PATH']}"}
     for name, answer in (("bad", "500"), ("good", "200")):
         _docker(tmp_path / name, answer, delegate=tmp_path / "bin/docker")
-    message = "the browser container cannot launch Chromium (output above"
+    message = "a browser container failed its check (output above"
 
     assert message in run_phases(failing, ["up"]).stderr
     assert message not in run_phases(ok, ["up"]).stderr

@@ -96,12 +96,17 @@
     "defaultProfile": "container",
     "ssrfPolicy": {
       "allowedHostnames": [
-        "openclaw-browser"
+        "openclaw-browser",
+        "kit-browser"
       ]
     },
     "profiles": {
       "container": {
         "cdpUrl": "http://openclaw-browser:3000",
+        "attachOnly": true
+      },
+      "signed-in": {
+        "cdpUrl": "http://openclaw:${KIT_BROWSER_CDP_TOKEN}@kit-browser:9222",
         "attachOnly": true
       }
     },

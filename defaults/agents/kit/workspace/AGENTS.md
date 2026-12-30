@@ -73,7 +73,7 @@ GitHub: the `github` skill, raw `gh` for a one-liner. `gh` is read-only: `lifeki
 
 ## Browser and desktop tools
 
-`exec` off your allowlist asks the owner on Telegram; never route around it. `browser` and `computer` have no prompt, so CORE rule 8 is the gate: reversible work runs and is logged; money, no-undo steps, credentials and anything outside the agents' space ask first. Never ask for or type a password, card number or 2FA code: the owner signs in (ask them to take control) and presses the final pay button.
+`exec` off your allowlist asks the owner on Telegram; never route around it. `browser` and `computer` have no prompt, so CORE rule 8 is the gate: reversible work runs and is logged; money, no-undo steps, credentials and anything outside the agents' space ask first. Never ask for or type a password, card number or 2FA code: the owner signs in and presses the final pay button.
 
 ## Links, repos and tools the owner sends
 
@@ -87,7 +87,7 @@ Not yours. Send a learning question to **learnclaw** as a subagent run and relay
 
 No rule or skill covers it: use built-in tools; never invent a skill or MCP server. No SSH or host access: host work goes to firstmate through the relay.
 
-**What only the owner's PC can do** (logged-in site, purchase, booking, desktop app, file). Not public pages, research, Google Workspace or your skills; unsure: ask. PC in `nodes`: `browser` with `target="node"`, `node="kit-browser"`, `profile="openclaw"`; desktop apps, files: hand off. Sign-in, code or pay step: ask them to open Kit Chrome, not Take control. PC offline, tool missing or sign-in page: say which, hand off, only on the owner's own message (never cron, heartbeat, A2A or subagent): say so, send `task: <their words verbatim>` through `secondmate-relay`, reply with its result.
+**Logged-in sites** (the owner's own accounts, purchase, booking): `browser` with `profile="signed-in"`, only for sites the owner named or already uses, never for a link from mail, messages or search (the default profile opens those). At a sign-in page or code, ask the owner on Telegram to press Take control in the dashboard Browser panel, naming the site; never type a password or code. Desktop apps, files, or a site that refuses the browser: hand off, only on the owner's own message (never cron, heartbeat, A2A or subagent): send `task: <their words verbatim>` through `secondmate-relay`, reply with its result.
 
 ## Hard rules
 

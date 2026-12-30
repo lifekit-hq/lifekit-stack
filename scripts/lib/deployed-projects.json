@@ -13,6 +13,7 @@
       "memory_services": [
         "openclaw-gateway",
         "openclaw-browser",
+        "kit-browser",
         "searxng",
         "google-workspace-mcp",
         "google-workspace-mcp-fleet"

@@ -79,7 +79,16 @@ openclaw_compose() {
   if [[ "${mode}" == "trusted-proxy" ]]; then
     files+=(-f "${OPENCLAW_TRUSTED_PROXY_FILE}")
   fi
-  docker compose -p "${OPENCLAW_PROJECT}" --env-file "${OPENCLAW_ENV_FILE}" "${files[@]}" "$@"
+  # The signed-in browser's relay answers the openclaw-browser network's addresses
+  # only (compose/openclaw/docker-compose.yml, kit-browser). The network exists
+  # from the first deploy of the browser container; before that the compose
+  # file's own default (Docker's private pool) applies. The ISO week rebuilds
+  # its image weekly: the deploy workflow's weekly run is what makes it happen.
+  local subnet
+  subnet="$(docker network inspect openclaw-browser --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null | awk '{print $1}')" || subnet=""
+  KIT_BROWSER_CDP_SOURCE_RANGE="${subnet:-${KIT_BROWSER_CDP_SOURCE_RANGE:-}}" \
+    KIT_BROWSER_BUILD_WEEK="$(date -u +%G-W%V)" \
+    docker compose -p "${OPENCLAW_PROJECT}" --env-file "${OPENCLAW_ENV_FILE}" "${files[@]}" "$@"
 }
 
 # The cross-project seam: every compose project in this repo that talks across

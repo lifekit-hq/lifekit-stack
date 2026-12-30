@@ -393,6 +393,10 @@ fi
 
 say "docker compose build"
 openclaw_compose build openclaw-gateway
+# The signed-in browser is built here, from OpenClaw's recipe at the gateway's tag
+# (compose/openclaw/kit-browser/Dockerfile); `up -d` alone would never rebuild it.
+say "docker compose build kit-browser"
+openclaw_compose build kit-browser || fail_later "kit-browser did not build (output above; docs/runbook.md, \"The signed-in browser\")"
 
 RUNNING_VER="$(openclaw_compose \
   exec -T openclaw-gateway openclaw --version 2>/dev/null | awk '{print $2}' || true)"
@@ -583,7 +587,7 @@ rm -f "${up_log}"
 # is reattached by post-up like any other gateway recreate.
 recreate_predating_log_opts "${OPENCLAW_PROJECT}" openclaw_compose
 recreate_on_config_change "${OPENCLAW_PROJECT}" openclaw_compose
-[[ "${OPENCLAW_BROWSER_CHECKS:-on}" == off ]] || bash "${REPO_DIR}/scripts/openclaw-browser-checks.sh" || fail_later "the browser container cannot launch Chromium (output above; docs/runbook.md, \"The browser container\")"
+[[ "${OPENCLAW_BROWSER_CHECKS:-on}" == off ]] || bash "${REPO_DIR}/scripts/openclaw-browser-checks.sh" || fail_later "a browser container failed its check (output above; docs/runbook.md, \"The browser container\" and \"The signed-in browser\")"
 }
 
 # ═══ configure ═══════════════════════════════════════════════════════════════
