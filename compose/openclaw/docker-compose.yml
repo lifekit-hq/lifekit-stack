@@ -788,7 +788,7 @@ services:
     <<: *policy
     # The browser that keeps the owner's site sign-ins (docs/runbook.md, "The
     # signed-in browser"): OpenClaw's own sandbox browser recipe at the gateway's
-    # tag, built at deploy with four fixes (kit-browser/Dockerfile, entrypoint.patch). Headed on a
+    # tag, built at deploy with four fixes and a relay change (kit-browser/Dockerfile, entrypoint.patch). Headed on a
     # virtual display, noVNC off: the owner signs in through the dashboard's
     # Browser panel (Take control), over CDP. Next to openclaw-browser, which
     # stays the browser for public pages and keeps nothing.
@@ -815,8 +815,8 @@ services:
       # a network of its own already decide who reaches port 9222.
       OPENCLAW_BROWSER_ENABLE_NOVNC: "0"
       OPENCLAW_BROWSER_HEADLESS: "0"
-    # The entrypoint stops Chromium first and waits up to 25 s for it to write
-    # its cookies; Docker's default 10 s would kill it mid-write.
+    # The entrypoint stops Chromium alone and waits up to 25 s for it to exit
+    # before it stops Xvfb; Docker's default 10 s would cut that wait short.
     stop_grace_period: 30s
     deploy:
       resources:

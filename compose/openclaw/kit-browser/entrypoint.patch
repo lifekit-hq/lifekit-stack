@@ -5,8 +5,8 @@
    local pid
  
 -  for pid in "${WEBSOCKIFY_PID:-}" "${X11VNC_PID:-}" "${CDP_RELAY_PID:-}" "${CHROME_PID:-}" "${XVFB_PID:-}"; do
-+  # Chromium first, alone: it writes fresh cookies to the profile only when it
-+  # exits on its own, and Xvfb going away under it makes it die without that.
++  # Chromium first, alone, and waited for: it exits on TERM within a second. A
++  # cookie younger than about 30 s is lost either way (Chromium commits late).
 +  if [[ -n "${CHROME_PID:-}" ]]; then
 +    kill -TERM "${CHROME_PID}" 2>/dev/null || true
 +    for _ in {1..125}; do

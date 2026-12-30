@@ -2,7 +2,7 @@
 
 Intent (the task's goal, "Give Kit a browser on lifekit-vps that keeps the
 owner's site sign-ins"): OpenClaw's own sandbox browser recipe, built at the
-gateway's pinned tag, with four fixes and the same hardening as
+gateway's pinned tag, with four fixes, a relay change and the same hardening as
 openclaw-browser. The fixtures are OpenClaw v2026.12.14's real
 sandbox-browser-entrypoint.sh. The live proof (cookies surviving a recreate, a
 turn on the profile) is the pull request's, not these tests'.
@@ -63,7 +63,7 @@ def test_the_profile_is_a_named_volume_under_a_private_tmpfs_home():
     assert len(home) == 1 and "mode=0700" in home[0]
 
 
-def test_the_stack_names_what_makes_a_stop_safe_for_the_cookies():
+def test_the_stack_gives_chromium_time_to_exit_and_runs_headed_with_a_fixed_hostname():
     assert KIT["stop_grace_period"] == "30s"
     assert KIT["hostname"] == "kit-browser"
     assert KIT["environment"]["OPENCLAW_BROWSER_ENABLE_NOVNC"] == "0"

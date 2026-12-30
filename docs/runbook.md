@@ -9398,9 +9398,9 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   the patch are redone (`ARG OPENCLAW_TAG` equals the gateway's `FROM` tag, which
   `test_kit_browser.py` holds). The patch carries four fixes and one change to the relay. It drops `--no-zygote`, with which
   Chromium's sandbox, kept on, makes the stock image exit. On stop it sends TERM to Chromium alone and waits up
-  to 25 s before it stops Xvfb and the relay, because the stock cleanup stops them together and
-  Chromium then loses the cookies it has not yet written (`stop_grace_period: 30s` holds the container
-  that long). It clears the `Singleton*` lock files at start. It refuses to start with no relay token.
+  to 25 s before it stops Xvfb and the relay, because the stock cleanup stops them together under
+  a Chromium that is still exiting (`stop_grace_period: 30s` holds the container that long). That
+  order is not shown to save a cookie: a cookie younger than about 30 s is lost either way (see Limits). It clears the `Singleton*` lock files at start. It refuses to start with no relay token.
   The relay's change: it rewrites the `Host` header to `127.0.0.1:<Chromium port>` before it forwards, because
   Chromium's DevTools server answers 500 to any request whose Host is a name such as `kit-browser:9222`, which is
   how the gateway dials. The container's hostname is fixed (`kit-browser`): Chromium refuses a profile whose lock names another host.
@@ -9410,7 +9410,7 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
 - **Profile.** The named volume `openclaw_kit-browser-profile` at `/tmp/openclaw-home/.chrome`, under a
   private tmpfs home (`/tmp/openclaw-home`, 384 MB, in memory). The volume is not in the off-box backup
   (`openclaw-state` names host paths only): it holds the owner's live sessions, and a restored copy
-  would be signed out. Chromium writes new cookies to disk after about 75 s, and on a clean stop.
+  would be signed out. Chromium writes a new cookie to disk about 30 s after the site sets it.
 - **Hardening**, as the browser container: `cap_drop` ALL, `no-new-privileges`, `browser-seccomp.json`,
   read-only root, tmpfs, 512 pids, `shm_size` 1g, 1.5 GiB, the `openclaw-browser` network (bridge
   `lifekit-browser`: public IPv4 only, per the host firewall), public resolvers, nothing published.
@@ -9452,15 +9452,16 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
 - A site's session ends when the site ends it. Kit then asks for a new sign-in.
 - Chromium writes a new cookie to disk about 30 s after the site sets it, and a stop inside that window loses it
   (tested 2026-12-30 with a cookie set over CDP: lost after a stop at 5 s, kept after a stop at 60 s). The stop
-  order fix keeps cookies Chromium has written; it cannot write one earlier.
+  order fix does not change that: the patched image loses it too.
 
 **Signing in.** The owner signs in on the card of Kit's sign-in request for the profile `signed-in`: while it is
 open the agent cannot see the tab, and the owner presses I'm done after. Kit uses Take control (dashboard Browser
 panel, ends after 5 minutes idle) for a CAPTCHA, where the agent can still see the page, and as the fallback when
-the sign-in request is missing. OpenClaw 2026.12.14's own browser docs describe Take control only; the sign-in
-request is in newer OpenClaw documentation, so whether the pinned gateway offers it, and whether a session started
-in Telegram reaches the owner's card, is the first thing the proof turns check. Never sign in to Chrome itself
-(policy blocks it).
+the sign-in request is missing. The pinned OpenClaw 2026.12.14 has no sign-in request: its docs list sign-ins and
+codes under Take control, where the agent can see the page. The request first appears in 2026.12.21, so until the
+bump to 2026.12.33 (planned for mid-January) the path is Take control, and the request takes over by itself after it.
+In both cases Kit asks the owner in Telegram, naming the site and the panel link, because the request's card shows
+in the dashboard chat, which a session started in Telegram does not. Never sign in to Chrome itself (policy blocks it).
 
 **Checks after a deploy.** `bash scripts/openclaw-browser-checks.sh` on the box. The checks include the gateway's own call by name (`curl` from the gateway container, token as Basic password). `docker top
 openclaw-kit-browser-1` shows no `--no-sandbox`. `docker stop openclaw-kit-browser-1` returns
