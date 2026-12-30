@@ -92,6 +92,18 @@ def test_an_overlong_reply_goes_back_once_naming_each_fault(tmp_path):
     )
 
 
+def test_the_rewrite_reason_never_lets_an_overlong_reply_go_back_unchanged(tmp_path):
+    # Intent: the owner's decision on the card "Kit's overlong drafts: remove the
+    # hook's resend exception?" (LIS-778): a draft or plan gets one rewrite to the
+    # budget like any other reply; the owner asks for detail to get the full text.
+    d = decision(stop(tmp_path, "owner-turn.jsonl"))
+    assert d is not None
+    assert "unchanged" not in d["reason"]
+    assert d["reason"].endswith(
+        "Write only the new reply, with no word about this check."
+    )
+
+
 def test_the_rewrites_stop_lets_it_go_out(tmp_path):
     # Claude Code marks the stop that ends the rewrite (a real reading); the
     # check then lets even a still-long reply go, so a turn is sent back once.

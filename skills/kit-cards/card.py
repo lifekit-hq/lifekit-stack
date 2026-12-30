@@ -586,8 +586,7 @@ def rewrite_reason(faults: list[str]) -> str:
         f"Kit's answer shape: this reply has {'; '.join(faults)}. Rewrite it once:"
         " the answer in the first line, then short bullets, one fact each, at most"
         f" {cardshape.MAX_WORDS} words and {cardshape.MAX_LINES} lines. Write only"
-        " the new reply, with no word about this check. If the owner asked for the"
-        " whole text (a draft, a list or a plan), send it again unchanged."
+        " the new reply, with no word about this check."
     )
 
 
