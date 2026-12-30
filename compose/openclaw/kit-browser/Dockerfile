@@ -26,7 +26,7 @@ RUN curl -fsSL -o sandbox-browser-entrypoint.sh \
 
 FROM debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f
 # Changes weekly (the deploy passes the ISO week), so the apt layer below, and
-# with it Chromium, is rebuilt at least once a week (scripts/openclaw-browser-checks.sh
+# with it Chromium and the base packages (apt-get upgrade), is rebuilt at least once a week (scripts/openclaw-browser-checks.sh
 # fails an image older than 14 days).
 ARG BUILD_WEEK=0
 ENV DEBIAN_FRONTEND=noninteractive
@@ -38,6 +38,7 @@ LABEL org.openclaw.sandbox-browser.contract="2026-05-12-cdp-relay-auth" \
 # hadolint ignore=DL3008
 RUN : "build week ${BUILD_WEEK}" \
     && apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
         bash \
         ca-certificates \

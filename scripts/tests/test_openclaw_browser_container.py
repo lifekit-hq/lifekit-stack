@@ -97,7 +97,7 @@ def test_browser_container_mounts_no_state_and_publishes_nothing():
     assert [k for k in BROWSER["environment"] if secrets.search(k)] == []
 
 
-def test_only_the_gateway_shares_the_browser_network():
+def test_only_the_gateway_and_the_two_browsers_share_the_browser_network():
     assert BROWSER["networks"] == ["browser"]
     members = [
         name

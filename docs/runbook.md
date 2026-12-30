@@ -31,7 +31,7 @@ is never a bump target.
 
 1. Pick the target: the newest tag on the channel that passes the rehearsal
    below. Read its release notes.
-2. Edit the `FROM` tag on a branch. A release that carries openclaw/openclaw#225087 gives Kit,
+2. Edit the `FROM` tag on a branch, and move the signed-in browser with it: `ARG OPENCLAW_TAG` and `ARG ENTRYPOINT_SHA256` in `compose/openclaw/kit-browser/Dockerfile`, the fixture `scripts/tests/fixtures/openclaw-sandbox-browser-entrypoint-v*.txt` (the new tag's `scripts/sandbox-browser-entrypoint.sh`), and a recheck that `entrypoint.patch` still applies (`test_kit_browser.py` fails the bump until they match). A release that carries openclaw/openclaw#225087 gives Kit,
    Ledger, career and learnclaw Claude's native web search back: see [Claude WebSearch on workspace-confined agents](#claude-websearch-on-workspace-confined-agents).
 3. Rehearse. `scripts/rehearse-openclaw-bump.sh` builds the image from the repo
    and runs `doctor --fix` on a copy of the live state; it must end green, and
@@ -5856,7 +5856,7 @@ OpenClaw deploys in its own workflow, `.github/workflows/deploy-openclaw.yml`,
 which runs `scripts/deploy-openclaw.sh`. A failure there turns only that run red,
 and the platform's Deploy (`deploy.yml`: platform, identity and edge) no longer
 fails on OpenClaw drift. The workflow runs after CI passes on `main`, on every
-merge, in its own concurrency group `deploy-openclaw` (a deploy already running
+merge and on a Monday schedule that runs every phase (the signed-in browser's weekly rebuild, [The signed-in browser](#the-signed-in-browser)), in its own concurrency group `deploy-openclaw` (a deploy already running
 is never cancelled). Its one job runs on the VPS runner because the gate below
 reads a ref in the VPS clone.
 
@@ -9386,7 +9386,7 @@ and no Funnel path changes. The app's Chat window is an embedded browser
 Kit's browser for the owner's own logged-in sites runs on lifekit-vps, in the `kit-browser` service of
 the `openclaw` compose project. The owner signs in to a site once, through the OpenClaw dashboard's
 Browser panel (Take control), and Kit reuses that session until the site signs them out. The same sign-in
-needs no PC: it works from Safari on the phone or from any computer. `openclaw-browser`
+needs no PC: the dashboard's Browser panel is the way in from any computer (Safari on the phone is not yet proven on a touch screen). `openclaw-browser`
 ([The browser container](#the-browser-container)) stays the browser for public pages and keeps nothing.
 The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `container`.
 
@@ -9396,12 +9396,14 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   The Dockerfile fetches the entrypoint from that tag, holds it to a SHA-256 and applies
   `entrypoint.patch`; a gateway bump that changes the script fails the build until the checksum and
   the patch are redone (`ARG OPENCLAW_TAG` equals the gateway's `FROM` tag, which
-  `test_kit_browser.py` holds). The patch carries four fixes. It drops `--no-zygote`, with which
+  `test_kit_browser.py` holds). The patch carries four fixes and one change to the relay. It drops `--no-zygote`, with which
   Chromium's sandbox, kept on, makes the stock image exit. On stop it sends TERM to Chromium alone and waits up
   to 25 s before it stops Xvfb and the relay, because the stock cleanup stops them together and
   Chromium then loses the cookies it has not yet written (`stop_grace_period: 30s` holds the container
   that long). It clears the `Singleton*` lock files at start. It refuses to start with no relay token.
-  The container's hostname is fixed (`kit-browser`): Chromium refuses a profile whose lock names another host.
+  The relay's change: it rewrites the `Host` header to `127.0.0.1:<Chromium port>` before it forwards, because
+  Chromium's DevTools server answers 500 to any request whose Host is a name such as `kit-browser:9222`, which is
+  how the gateway dials. The container's hostname is fixed (`kit-browser`): Chromium refuses a profile whose lock names another host.
 - **Chromium policy** (`compose/openclaw/kit-browser/policy.json`, in `/etc/chromium/policies/managed/`):
   `PasswordManagerEnabled` false, card and address autofill off, `BrowserSignin` 0, `SyncDisabled` true.
   Site sign-ins live as cookies in the profile and nowhere else: no saved passwords, no cards, no browser account.
@@ -9414,10 +9416,13 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   `lifekit-browser`: public IPv4 only, per the host firewall), public resolvers, nothing published.
   Chromium's own sandbox is on.
 - **Relay and token.** Port 9222 is a CDP relay that answers 401 without the token and passes with it
-  as `Authorization: Bearer` or as the Basic password. It answers only the network's own subnet: `openclaw_compose`
-  reads it from the Docker network (`OPENCLAW_BROWSER_CDP_SOURCE_RANGE`), defaulting to `172.16.0.0/12`
-  before the network exists. The token is `KIT_BROWSER_CDP_TOKEN` in `secrets/lifekit.env.sops`
+  as `Authorization: Bearer` or as the Basic password. It has no source range: a range would also drop the
+  container's own 127.0.0.1 calls (healthcheck, deploy checks), and the token plus a network of its own already
+  decide who reaches it. The token is `KIT_BROWSER_CDP_TOKEN` in `secrets/lifekit.env.sops`
   (`docs/secrets.md`), rendered into the `openclaw` env file and read by this service and the gateway.
+  **Operator step after the merge:** the render is an approved Secrets run (`docs/secrets-runbook.md`, "The four
+  moves", steps 2 and 3), so run it, then dispatch Deploy OpenClaw; until then the container exits at start
+  (no token) and the merge's own deploy goes red on it.
 - **Gateway side** (`platform.patch.json`): `browser.profiles.signed-in` with `cdpUrl:
   http://openclaw:${KIT_BROWSER_CDP_TOKEN}@kit-browser:9222` and `attachOnly: true`, and
   `kit-browser` added to `browser.ssrfPolicy.allowedHostnames`. OpenClaw's schema types `cdpUrl` as a
@@ -9449,16 +9454,17 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
 **Signing in.** In the dashboard, Browser panel, profile `signed-in`: open the site, Take control, sign in,
 release. Take control ends after 5 minutes idle. Never sign in to Chrome itself (policy blocks it).
 
-**Checks after a deploy.** `bash scripts/openclaw-browser-checks.sh` on the box. `docker top
+**Checks after a deploy.** `bash scripts/openclaw-browser-checks.sh` on the box. The checks include the gateway's own call by name (`curl` from the gateway container, token as Basic password). `docker top
 openclaw-kit-browser-1` shows no `--no-sandbox`. `docker stop openclaw-kit-browser-1` returns
 within 30 s and the next start logs no Singleton error. `scripts/openclaw-proof.sh turn` proves a turn
 on the profile without reaching the owner's chat ([Proof runs](#proof-runs)).
 
-**Undo.** Revert the change and deploy. `openclaw config patch` merges, so also run `openclaw config
-unset browser.profiles.signed-in` in the gateway container, and remove `kit-browser` from the ssrf
-allowance. The service, image and volume then stay until removed by hand
-(`docker compose -p openclaw rm -sf kit-browser`, then `docker volume rm openclaw_kit-browser-profile`
-once the sign-ins are no longer wanted: the volume holds them, so the owner decides).
+**Undo.** A revert and redeploy does not undo it alone: the container keeps running as an orphan and the live
+config keeps the profile (`openclaw config patch` merges). So, after the revert deploys: `docker compose -p openclaw
+rm -sf kit-browser` (the host's docker, with the project's env file), and in the gateway container `openclaw config
+unset browser.profiles.signed-in` and `openclaw config unset browser.ssrfPolicy.allowedHostnames[1]` (or set the
+list back to `["openclaw-browser"]`). The volume `openclaw_kit-browser-profile` stays: it holds the owner's
+sign-ins, so it is removed only on their word.
 
 **The PC node.** The owner's PC, as Kit's former browser node (`kit-browser`, in the PC's WSL), and
 its service are retired by a separate step after the sign-ins are proved on this browser; it leaves

@@ -8,6 +8,8 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
+        # a unified diff's blank context lines are a single space
+        exclude: \.patch$
       - id: end-of-file-fixer
       - id: check-json
       - id: check-yaml

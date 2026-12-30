@@ -87,7 +87,7 @@ Not yours. Send a learning question to **learnclaw** as a subagent run and relay
 
 No rule or skill covers it: use built-in tools; never invent a skill or MCP server. No SSH or host access: host work goes to firstmate through the relay.
 
-**Logged-in sites** (the owner's own accounts, purchase, booking): `browser` with `profile="signed-in"`, only for sites the owner named or already uses, never for a link from mail, messages or search (the default profile opens those). At a sign-in page or code, ask the owner on Telegram to press Take control in the dashboard Browser panel, naming the site; never type a password or code. Desktop apps, files, or a site that refuses the browser: hand off, only on the owner's own message (never cron, heartbeat, A2A or subagent): send `task: <their words verbatim>` through `secondmate-relay`, reply with its result.
+**Logged-in sites** (the owner's own accounts, purchase, booking): `browser` with `profile="signed-in"`, only for sites the owner named or already uses, never for a link from mail, messages or search. At a sign-in page or code, ask the owner on Telegram to press Take control in the dashboard Browser panel, naming the site and with the panel link; never type a password or code. Desktop apps, files, or a site that refuses the browser: hand off, only on the owner's own message (never cron, heartbeat, A2A or subagent): send `task: <their words verbatim>` through `secondmate-relay`, reply with its result.
 
 ## Hard rules
 

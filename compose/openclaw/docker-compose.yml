@@ -11,7 +11,7 @@
 #   google-workspace-mcp-fleet - the same image as the fleet's own Google identity (all fleet Drive writes), internal-only on :8000
 #   searxng              - searxng/searxng, the self-hosted search backend behind OpenClaw's web_search, internal-only on :8080
 #   openclaw-browser     - Browserless's Chromium image, the browser tool's browser for public pages,
-#                          on a network of its own shared with the gateway only
+#                          on a network of its own shared with the gateway and kit-browser
 #   kit-browser          - headed Chromium from OpenClaw's sandbox browser recipe; keeps the owner's
 #                          site sign-ins on a named volume; same network
 #
@@ -760,8 +760,8 @@ services:
       - /tmp
       - /downloads
       - /home/blessuser:uid=999,gid=999,mode=0700
-    # Only the gateway joins this network and nothing is published: the control
-    # port answers no one else. The bridge has its own name, outside the host
+    # Only the gateway (and kit-browser, which shares this network) can reach
+    # this container, and nothing is published: the control port answers no one else. The bridge has its own name, outside the host
     # firewall's `br-*` allowance, so scripts/firewall/lifekit-firewall.nft
     # decides what it may reach (public addresses only).
     networks:
@@ -788,7 +788,7 @@ services:
     <<: *policy
     # The browser that keeps the owner's site sign-ins (docs/runbook.md, "The
     # signed-in browser"): OpenClaw's own sandbox browser recipe at the gateway's
-    # tag, built at deploy with three fixes (kit-browser/Dockerfile). Headed on a
+    # tag, built at deploy with four fixes (kit-browser/Dockerfile, entrypoint.patch). Headed on a
     # virtual display, noVNC off: the owner signs in through the dashboard's
     # Browser panel (Take control), over CDP. Next to openclaw-browser, which
     # stays the browser for public pages and keeps nothing.
@@ -810,9 +810,9 @@ services:
     environment:
       OPENCLAW_BROWSER_CDP_PORT: "9222"
       OPENCLAW_BROWSER_CDP_AUTH_TOKEN: ${KIT_BROWSER_CDP_TOKEN:-}
-      # The relay answers this network's addresses only; the deploy fills in the
-      # subnet of the openclaw-browser network (scripts/lib/deploy-common.sh).
-      OPENCLAW_BROWSER_CDP_SOURCE_RANGE: ${KIT_BROWSER_CDP_SOURCE_RANGE:-172.16.0.0/12}
+      # No OPENCLAW_BROWSER_CDP_SOURCE_RANGE: the relay would drop the container's
+      # own 127.0.0.1 calls (healthcheck, deploy checks) too, and the token plus
+      # a network of its own already decide who reaches port 9222.
       OPENCLAW_BROWSER_ENABLE_NOVNC: "0"
       OPENCLAW_BROWSER_HEADLESS: "0"
     # The entrypoint stops Chromium first and waits up to 25 s for it to write
@@ -872,7 +872,7 @@ networks:
     external: true
   wger-gateway:
     external: true
-  # The gateway and openclaw-browser, nobody else. The fixed bridge name is
+  # The gateway, openclaw-browser and kit-browser, nobody else. The fixed bridge name is
   # what scripts/firewall/lifekit-firewall.nft keys its rules on.
   browser:
     name: openclaw-browser

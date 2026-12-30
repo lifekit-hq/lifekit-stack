@@ -45,6 +45,8 @@ def _docker(
     kit_with_token: str = "200",
     kit_processes: str = CHROMIUM,
     kit_created: str = FRESH,
+    gateway_running: bool = True,
+    gateway_answer: str = "200",
 ):
     bin_dir.mkdir(exist_ok=True)
     docker = bin_dir / "docker"
@@ -60,6 +62,8 @@ def _docker(
         '  "inspect -f {{.State.Health.Status}} kit1") echo healthy ;;\n'
         '  "inspect --format {{.Image}} kit1") echo sha256:kitimg ;;\n'
         f'  "image inspect --format {{{{.Created}}}} sha256:kitimg") echo {kit_created} ;;\n'
+        f'  "ps -q "*"service=openclaw-gateway"*) {"echo gw1" if gateway_running else ":"} ;;\n'
+        f'  "exec gw1 sh -c "*) printf "%s" "{gateway_answer}" ;;\n'
         f'  "exec kit1 curl "*) printf "%s" "{kit_without_token}" ;;\n'
         f'  "exec kit1 bash -c "*) printf "%s" "{kit_with_token}" ;;\n'
         f'  "top kit1") cat "{bin_dir}/kit.top" ;;\n'
@@ -152,6 +156,20 @@ def test_a_signed_in_browser_image_over_two_weeks_old_fails(tmp_path):
 
     assert r.returncode == 1
     assert "weekly rebuild has stopped" in r.stderr
+
+
+def test_the_gateways_own_call_by_name_must_answer_200(tmp_path):
+    r = _run(tmp_path, "200", gateway_answer="500")
+
+    assert r.returncode == 1
+    assert "gateway's call to the signed-in browser by name answered '500'" in r.stderr
+
+
+def test_a_missing_gateway_fails_the_signed_in_check(tmp_path):
+    r = _run(tmp_path, "200", gateway_running=False)
+
+    assert r.returncode == 1
+    assert "no gateway container is running" in r.stderr
 
 
 def test_a_failing_public_browser_does_not_hide_the_signed_in_check(tmp_path):

@@ -2,7 +2,7 @@
 
 Intent (the task's goal, "Give Kit a browser on lifekit-vps that keeps the
 owner's site sign-ins"): OpenClaw's own sandbox browser recipe, built at the
-gateway's pinned tag, with three fixes and the same hardening as
+gateway's pinned tag, with four fixes and the same hardening as
 openclaw-browser. The fixtures are OpenClaw v2026.12.14's real
 sandbox-browser-entrypoint.sh. The live proof (cookies surviving a recreate, a
 turn on the profile) is the pull request's, not these tests'.
@@ -222,3 +222,101 @@ def test_the_patched_entrypoint_refuses_to_run_without_a_relay_token(tmp_path):
 
     assert proc.returncode == 1
     assert "CDP auth token unset" in out
+
+
+# ── the relay, as the gateway calls it ───────────────────────────────────────
+
+
+def _relay_source(patched: bool, tmp_path: Path) -> Path:
+    text = _entrypoint(tmp_path, patched).read_text()
+    body = text.split("python3 - <<'PY' &\n", 1)[1].split("\nPY\n", 1)[0]
+    path = tmp_path / "relay.py"
+    path.write_text(body)
+    return path
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _get(port: int, host: str, auth: str | None) -> str:
+    import socket
+
+    request = f"GET /json/version HTTP/1.1\r\nHost: {host}\r\n"
+    if auth:
+        request += f"Authorization: {auth}\r\n"
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        s.sendall((request + "Connection: close\r\n\r\n").encode())
+        data = b""
+        while chunk := s.recv(4096):
+            data += chunk
+    return data.decode().split("\r\n", 1)[0]
+
+
+def _chromium_like_upstream(port: int):
+    """Answers as Chromium's DevTools server does: 500 for a Host that is a name."""
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            host = self.headers.get("Host", "").rsplit(":", 1)[0]
+            ok = host == "localhost" or re.fullmatch(r"[0-9.]+|\[[0-9a-f:]+\]", host)
+            self.send_response(200 if ok else 500)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _relay_status(tmp_path: Path, patched: bool, host: str, auth: str | None) -> str:
+    listen, upstream = _free_port(), _free_port()
+    server = _chromium_like_upstream(upstream)
+    relay = subprocess.Popen(
+        ["python3", str(_relay_source(patched, tmp_path))],
+        env={
+            "OPENCLAW_BROWSER_CDP_PORT": str(listen),
+            "OPENCLAW_BROWSER_CHROME_CDP_PORT": str(upstream),
+            "OPENCLAW_BROWSER_CDP_AUTH_TOKEN": "secret",
+            "PATH": "/usr/bin:/bin",
+        },
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert relay.stdout.readline().startswith("[sandbox] CDP relay started")
+        return _get(listen, host, auth)
+    finally:
+        relay.kill()
+        server.shutdown()
+
+
+BASIC = "Basic " + __import__("base64").b64encode(b"openclaw:secret").decode()
+
+
+def test_the_relay_serves_the_gateways_call_by_name_with_the_token_as_basic_password(
+    tmp_path,
+):
+    assert _relay_status(tmp_path, True, "kit-browser:9222", BASIC).endswith("200 OK")
+
+
+def test_the_relay_serves_a_loopback_call_with_the_bearer_token(tmp_path):
+    status = _relay_status(tmp_path, True, "127.0.0.1:9222", "Bearer secret")
+    assert status.endswith("200 OK")
+
+
+def test_the_relay_refuses_a_call_without_the_token(tmp_path):
+    assert " 401 " in _relay_status(tmp_path, True, "kit-browser:9222", None)
+
+
+def test_the_stock_relay_passes_the_named_host_on_and_chromium_refuses_it(tmp_path):
+    assert " 500 " in _relay_status(tmp_path, False, "kit-browser:9222", BASIC)

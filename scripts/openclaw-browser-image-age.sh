@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # openclaw-browser-image-age.sh - report how old the browser container's image
-# is (the service named by the first argument, default openclaw-browser), and exit 1 when it was built more than MAX_AGE_DAYS (14) days ago or
-# cannot be read. Read-only. openclaw-browser-checks.sh runs it after `up` as
-# a report-only warning (a stale pin is a bump PR to merge, not a failed
-# deploy); docs/runbook.md "The browser container" says what to do about it.
+# is (the service named by the first argument, default openclaw-browser), and
+# exit 1 when it was built more than MAX_AGE_DAYS (14) days ago or cannot be read. Read-only. openclaw-browser-checks.sh runs it after `up`: a
+# warning for openclaw-browser (a stale pin is a bump PR to merge, not a failed
+# deploy) and a failure for kit-browser (its weekly rebuild has stopped);
+# docs/runbook.md "The browser container" says what to do about it.
 #
 # The age is the image's own build time (what `docker image inspect` calls
 # Created), not the pull time: an image pulled today but built last month is

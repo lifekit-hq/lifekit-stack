@@ -8,7 +8,8 @@
 #
 # kit-browser (the signed-in browser, docs/runbook.md "The signed-in browser"):
 # exit 1 when it is not running, when its CDP relay answers anything but 401
-# without the token or 200 with it, when Chromium runs with --no-sandbox,
+# without the token or 200 with it (and 200 for the gateway's own call, by name
+# with the token as the Basic password), when Chromium runs with --no-sandbox,
 # --headless or --enable-automation, or when its image is over two weeks old
 # (it rebuilds weekly, so an old image means the rebuild stopped).
 #
@@ -19,6 +20,8 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT="${OPENCLAW_PROJECT:-openclaw}"
+# shellcheck source=scripts/lib/openclaw-gateway.sh
+source "${HERE}/lib/openclaw-gateway.sh"
 
 status=0
 check_browserless() {
@@ -71,6 +74,21 @@ code_token="$(docker exec "${kit}" bash -c \
 if [[ "${code_open}" != 401 || "${code_token}" != 200 ]]; then
   echo "the signed-in browser's CDP relay answered '${code_open:-nothing}' without the token (want 401) and '${code_token:-nothing}' with it (want 200)" >&2
   status=1
+fi
+# The gateway's own path: by name, so the Host header is a name Chromium itself refuses,
+# with the token as the Basic password the profile's cdpUrl carries. The token is
+# read from the gateway's environment inside it.
+gateway="$(openclaw_gateway_id_lenient 2>/dev/null || true)"
+if [[ -z "${gateway}" ]]; then
+  echo "the signed-in browser cannot be checked from the gateway: no gateway container is running" >&2
+  status=1
+else
+  code_gateway="$(docker exec "${gateway}" sh -c \
+    'curl -s -m 30 -o /dev/null -w "%{http_code}" -u "openclaw:${KIT_BROWSER_CDP_TOKEN}" http://kit-browser:9222/json/version' 2>/dev/null || true)"
+  if [[ "${code_gateway}" != 200 ]]; then
+    echo "the gateway's call to the signed-in browser by name answered '${code_gateway:-nothing}' (want 200)" >&2
+    status=1
+  fi
 fi
 args="$(docker top "${kit}" 2>/dev/null || true)"
 for flag in --no-sandbox --headless --enable-automation; do

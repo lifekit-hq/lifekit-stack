@@ -3,7 +3,7 @@
 @@ -54,7 +54,18 @@
    local pids=()
    local pid
-
+ 
 -  for pid in "${WEBSOCKIFY_PID:-}" "${X11VNC_PID:-}" "${CDP_RELAY_PID:-}" "${CHROME_PID:-}" "${XVFB_PID:-}"; do
 +  # Chromium first, alone: it writes fresh cookies to the profile only when it
 +  # exits on its own, and Xvfb going away under it makes it die without that.
@@ -21,9 +21,9 @@
        pids+=("$pid")
      fi
 @@ -90,6 +101,10 @@
-
+ 
  mkdir -p "${HOME}" "${HOME}/.chrome" "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}"
-
+ 
 +# A container that stopped without Chromium's own shutdown leaves these behind,
 +# and the next Chromium then refuses the profile as in use by another host.
 +rm -f "${HOME}/.chrome/SingletonLock" "${HOME}/.chrome/SingletonCookie" "${HOME}/.chrome/SingletonSocket"
@@ -41,7 +41,7 @@
    "--use-mock-keychain"
 @@ -180,7 +194,8 @@
  echo "[sandbox] CDP ready. Starting relay..."
-
+ 
  if [[ -z "${CDP_AUTH_TOKEN}" ]]; then
 -  echo "[sandbox-browser] WARNING: CDP auth token unset; CDP relay will not start." >&2
 +  echo "[sandbox-browser] ERROR: CDP auth token unset; refusing to run a browser nobody can reach." >&2
@@ -49,3 +49,32 @@
  else
    OPENCLAW_BROWSER_CHROME_CDP_PORT="${CHROME_CDP_PORT}" python3 - <<'PY' &
  import base64
+@@ -234,6 +249,19 @@
+     return False
+ 
+ 
++def loopback_host(header_bytes):
++    # Chromium's DevTools server answers 500 to any request whose Host header is
++    # a name (kit-browser:9222), so the header becomes the address it listens on.
++    head, sep, rest = header_bytes.partition(b"\r\n\r\n")
++    lines = [
++        b"Host: 127.0.0.1:%d" % UPSTREAM_PORT
++        if line.lower().startswith(b"host:")
++        else line
++        for line in head.split(b"\r\n")
++    ]
++    return b"\r\n".join(lines) + sep + rest
++
++
+ def read_headers(conn, deadline):
+     data = b""
+     while b"\r\n\r\n" not in data:
+@@ -296,7 +324,7 @@
+         upstream = socket.create_connection(("127.0.0.1", UPSTREAM_PORT), timeout=5)
+         upstream.settimeout(None)
+         self.request.settimeout(None)
+-        upstream.sendall(header_bytes)
++        upstream.sendall(loopback_host(header_bytes))
+         relay(self.request, upstream)
+ 
+ 
