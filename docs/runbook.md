@@ -2141,8 +2141,9 @@ Control UI / WebChat session (`agent:kit:main`), which shows as a card with butt
 An answer closes the entry. The contract is the `needs-you` skill
 (`skills/needs-you/SKILL.md`), which kit's `AGENTS.md` section "Needs you" sends
 Kit to before any decision. `ask_user` exists only in primary sessions, never
-in subagent or ACP runs; Kit's Telegram chat has it too (the Decide turn and the second prompt of a mail Send, "The digest and the Decide turn"). So a decision that comes up in an A2A ask or a
-subagent is recorded, then handed to the main session with `sessions_send`.
+in subagent or ACP runs; Kit's Telegram chat has it too (the Decide turn and the second prompt of a mail Send, "The digest and the Decide turn"). So a decision that comes up in a subagent is
+recorded, then handed to the main session with `sessions_send`; one another agent asks for in an A2A ask
+is recorded and sent to the owner's Telegram as it opens ("Pushing another agent's decision as it opens").
 
 The `needs-you-digest` cron runs at 09:00 and 17:00 Europe/Dublin (one row, cron
 `0 9,17 * * *`) and sends what is still open (the ledger) as one short Telegram list with a Decide button ("The digest and the Decide turn"), with the
@@ -2296,7 +2297,7 @@ as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts ont
 decision, oldest first (at most six, then `+ k more`), a mail reply's line naming the sender and subject, the
 FYI, check, watch and mail lines of the run's facts, and one button `Decide (N)` with the callback value
 `ny:decide` (`docs/message-format.md`, "Needs-you digest and the Decide turn"). A decision is listed in at most
-one digest a day and on three days at most ("Asking a decision once, then daily, then on the Monday card" below). Before noon, when today's brief went out, the run sends nothing (`"send": false`) unless a decision opened after the brief counted its button (`card.py brief` writes the ids its Decide button counted to `state/brief-ny.json`, before the send, so a brief whose send failed still counts); then it is a second morning message with that list. The 17:00 run always sends, "Nothing needs you today." on an empty day. The morning brief carries its own
+one digest a day and on three days at most ("Asking a decision once, then daily, then on the Monday card" below). Before noon, when today's brief went out, the run sends nothing (`"send": false`) unless a decision opened after the brief counted its button and no push sent it today (`card.py brief` writes the ids its Decide button counted to `state/brief-ny.json`, before the send, so a brief whose send failed still counts); then it is a second morning message with that list. The 17:00 run always sends, "Nothing needs you today." on an empty day. The morning brief carries its own
 `Decide (N)` button, the same `ny:decide`, while the ledger has an open entry that has not moved. `state/ny-card.json` holds the
 mail lines the newest digest showed and the decisions it listed and moved, written by `card.py sent --card digest`.
 
@@ -2327,6 +2328,48 @@ filing goes through the run's model, so a run that skips the `file_intake` call 
 with no filing; `needs_you.py list` shows it with its `moved` date. Undo: revert the pull request and redeploy;
 the old `card.py` ignores `asked` and `moved`, so every open decision, moved ones included, is listed in every
 digest again.
+
+**Pushing another agent's decision as it opens.** A decision another agent asks Kit for (an A2A ask, origin
+`a2a:<agent>`) arrives in `agent:kit:main`, where the owner is not reading, so it used to wait for the next digest:
+on 30 December 2026 the finance agent's ask came after the evening digest, and the next message that would have
+shown it was the next morning's. Now the `needs-you-push` row (`scripts/cron/manifest.yaml`) sends it to the
+owner's Telegram chat a minute or two after `needs_you.py open` (the next minute's gate, then one short turn), as one message: `New decision from <agent>`, one
+numbered line per new decision (the digest's line for it), `+ k waiting from before` when older decisions are
+open, and the button `Decide (N)` (`ny:decide`), which counts every decision the tap asks. Decisions only:
+nothing is sent per tool call, and a subagent's decision, which comes up in Kit's Telegram chat, is asked there
+as before.
+
+- The rule is `card.py push` (`push_due` in `skills/kit-cards/digest.py`). An entry is sent when its origin is
+  `a2a:<agent>`, no digest or push has listed it (`asked`) and it has not moved, its `opened_at` (the UTC moment
+  `needs_you.py open` wrote it) is at most 60 minutes old (`PUSH_WINDOW`), and both that moment and now fall
+  between 08:00 and 22:00 Europe/Dublin (`PUSH_HOURS`). An entry opened at night is never pushed: the morning
+  brief's Decide button counts it. An entry with no `opened_at` (written before this change, or by `reply` and
+  `appointment`) is never pushed.
+- The row is gated. Its trigger, `scripts/needs-you-push-gate/gate.js` (installed to `gates/needs-you-push/gate.js`
+  in the state dir), runs `card.py push --check` each minute from 08:00 to 21:59 (`* 8-21 * * *`, `--exact`),
+  which prints `PUSH idle` or `PUSH wake <ids>` and writes nothing. A quiet tick fires nothing, starts no model
+  turn and leaves no run history (OpenClaw keeps trigger schedules at least 30 s apart); any other output throws,
+  so the row shows the error and its failure alert fires after 3 failed runs.
+- A wake runs one isolated Kit turn on the cron model with `exec` and `message` only. `card.py push` records the
+  decisions as asked today (`record_digest`, under the ledger's lock) before it prints the message, and the turn
+  sends it with the message tool to the row's own target, then replies `NO_REPLY`. Recording first means a failed
+  send loses that one push and never sends it twice; the decision still counts in the next digest and the
+  brief's button.
+- The push is that day's ask: the 17:00 digest counts it in `+ k asked earlier today`, the 09:00 digest sends
+  nothing when the brief counted or a push sent every open decision, and the push uses one of the decision's
+  three days.
+- Kit answers the asking agent that the owner has it in Telegram (the `needs-you` skill); the owner's answer goes
+  back by `sessions_send`, as before.
+
+**Allowance:** a quiet tick costs no model turn. A push is one short turn, not measured yet; the first live push
+replaces this line (`openclaw cron runs <id> --limit 5 --json`, `usage` per run).
+
+**Proof:** after the deploy, `scripts/openclaw-proof.sh row needs-you-push` runs the row's copy, which delivers
+nowhere ("Proof runs"); with no new decision its gate is quiet and the run is skipped (`trigger condition not
+met`). Run it only while `card.py push --check` prints `PUSH idle`: a copy that wakes records the decision as asked,
+so its real push would not go. The first A2A decision between 08:00 and 22:00 is the live proof: a Telegram
+message a minute or two after the `open`, and the entry's `asked` holds that day. **Undo:** revert the change; the
+deploy's apply removes the row, and the old `card.py` ignores `opened_at`.
 
 The tap reaches Kit as `callback_data: ny:decide` in its Telegram chat, a primary session, so it has OpenClaw's
 `ask_user` (a scheduled run never does). The `needs-you` skill's Decide steps: `needs_you.py list` by its

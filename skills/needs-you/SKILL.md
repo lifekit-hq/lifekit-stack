@@ -67,13 +67,23 @@ Never author an "Other" option; OpenClaw adds its own. An ask before any mail na
 every address it goes to (`to`, `cc`, `bcc`), the owner's own included, and its
 yes option is `Send`: the gateway's mail gate sends nothing else.
 
-A decision that comes up anywhere else (an A2A ask, a subagent result, a
-scheduled run) is recorded, then handed to main: `open` the entry, then
-`sessions_send` to `sessionKey: "agent:kit:main"` with `timeoutSeconds: 0` and a
-one-line message naming the entry `id`, so the main session asks it. The
-digest (below) puts each open decision in front of the owner in Telegram and its
-Decide button asks them one by one, so in the Telegram DM say in one line that it
-waits for the next Decide.
+A decision another agent asks you for (an A2A ask) is recorded with
+`--origin a2a:<agent>` and not asked in that turn: the owner is not reading the
+session the ask arrives in. Between 08:00 and 22:00 Europe/Dublin the
+`needs-you-push` scheduled run sends it to the owner's Telegram chat a minute
+or two after the `open`, with the Decide button (kit-cards' `card.py`, its `push` verb);
+opened at night, it waits for the morning brief's Decide button. So answer the
+asking agent in one line: the owner has it in Telegram now, or in the morning
+brief when it opened at night, and the answer comes back by `sessions_send` once
+the owner gives it.
+
+A decision that comes up anywhere else (a subagent result, a scheduled run) is
+recorded, then handed to main: `open` the entry, then `sessions_send` to
+`sessionKey: "agent:kit:main"` with `timeoutSeconds: 0` and a one-line message
+naming the entry `id`, so the main session asks it. The digest (below) puts each
+open decision in front of the owner in Telegram and its Decide button asks them
+one by one, so in the Telegram DM say in one line that it waits for the next
+Decide.
 
 ## One answer closes its decision
 
@@ -112,8 +122,9 @@ there brings it back
 (`python3 /home/node/.openclaw/agents/kit/workspace/skills/needs-you/needs_you.py ask-again --id <id>`,
 which lists it in the next digest) or closes it. Once the digest is sent,
 kit-cards' `card.py` writes the days it was listed (`asked`) and the move into
-the ledger. The morning brief carries the same button while a decision is
-open. It says nothing when nothing is open and nothing else needs the owner. The run opens only
+the ledger. A decision the push sent (above, "Ask in your main session")
+counts as that day's listing. The morning brief carries the same button while a
+decision is open. It says nothing when nothing is open and nothing else needs the owner. The run opens only
 mail-reply, follow-up and appointment entries, through `needs_you.py`'s `reply` and
 `appointment`, and closes answered follow-ups with `answered`.
 

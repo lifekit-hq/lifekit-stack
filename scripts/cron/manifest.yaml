@@ -326,6 +326,38 @@ jobs:
     trigger: none
     failure_alert: {after: 1, channel: telegram, account: default, to: owner}
 
+  # Another agent's decision does not wait for the digest (docs/runbook.md,
+  # "Pushing another agent's decision as it opens"). The gate asks card.py push
+  # --check each minute from 08:00 to 21:59 Dublin and fires only for a decision
+  # an A2A ask opened in the last hour, so a quiet tick costs no model turn and
+  # leaves no run history. The turn sends with the message tool to the row's own
+  # target, then replies NO_REPLY. A decision opened at night waits for the
+  # morning brief's Decide button.
+  - name: needs-you-push
+    agent: kit
+    enabled: true
+    display_name: Needs-you push
+    description: >-
+      Sends the owner one Telegram message with the Decide button as soon as
+      another agent's decision opens in kit's needs-you ledger, between 08:00
+      and 22:00 (skills/kit-cards/card.py push); the tap starts the chat turn
+      that asks it with ask_user. Gated each minute by card.py push --check.
+      Declared by scripts/cron/manifest.yaml (source: lifekit-stack).
+    schedule: {cron: "* 8-21 * * *", tz: Europe/Dublin, exact: true}
+    session: isolated
+    turn:
+      message: {file: scripts/cron/messages/needs-you-push.md}
+      model: "{{cron_model}}"
+      tools: [exec, message]
+      light_context: true
+      timeout_seconds: 120
+    delivery: {channel: telegram, account: default, to: owner}
+    trigger:
+      script: /home/node/.openclaw/gates/needs-you-push/gate.js
+      source: scripts/needs-you-push-gate/gate.js
+      install: [{source: scripts/needs-you-push-gate/gate.js, path: gates/needs-you-push/gate.js}]
+    failure_alert: {after: 3, channel: telegram, account: default, to: owner}
+
   # Runs as the reader agent (docs/runbook.md, "Reader agent"): the turn that
   # reads untrusted mail holds only the two Gmail reads. Its query is fixed in
   # the prompt, so it needs no trigger; delivers nothing, the urgent-mail-check

@@ -184,7 +184,8 @@ checked for delivery by `scripts/kit-notify.sh`. The envelope does not apply to 
 A card is a Kit message with inline buttons in place of free text. It is not a notification: it does not go
 through the relay, and the envelope does not apply. One card is left: the needs-you digest
 (`docs/runbook.md`, "The digest and the Decide turn"), which is a short list with one `Decide (N)` button
-(`ny:decide`, below, "Needs-you digest and the Decide turn"). The 09:30 morning brief, the Sunday review, the goal check-in and the evening journal
+(`ny:decide`, below, "Needs-you digest and the Decide turn"), and its push, the same list of the decisions another
+agent just opened. The 09:30 morning brief, the Sunday review, the goal check-in and the evening journal
 prompt are not cards: each is one Markdown message ("Rich messages" below; `docs/runbook.md`, "Kit's morning
 message"). The Monday AI brief is the same kind of message (`docs/runbook.md`, "Weekly AI brief"): a head line,
 then one section per topic, each topic a `<details><summary>` section while Kit's bot account has rich messages
@@ -301,7 +302,15 @@ ledger, so no model copies a decision's words. A decision is listed in at most o
 that day counts it in one `asked earlier today` line and in the button. After it was listed on three days the
 digest leaves it out and files it for firstmate's Monday card (`docs/runbook.md`, "Asking a decision once, then
 daily, then on the Monday card"). With no decision open the 17:00 digest still says so; the
-09:00 run sends nothing after a brief unless a decision opened after the brief counted its Decide button.
+09:00 run sends nothing after a brief unless a decision opened after the brief counted its Decide button and no
+push sent it.
+
+A decision another agent asks Kit for (an A2A ask) does not wait for the digest: between 08:00 and 22:00
+Europe/Dublin the `needs-you-push` row sends it a minute or two after it opens, as one message built by
+`skills/kit-cards/card.py push`: a `New decision from <agent>` line, one numbered line per new decision (the
+digest's line), `+ k waiting from before` when older decisions are open, and the same `Decide (N)` button
+counting every decision a tap asks. It counts as the day's listing. One opened at night waits for the morning
+brief's Decide button (`docs/runbook.md`, "Pushing another agent's decision as it opens").
 
 The tap is an ordinary Kit chat turn (`callback_data: ny:decide`), so it can use OpenClaw's own question
 tool, which a scheduled run never has. For each open decision, oldest first, Kit calls `ask_user` once with the context in the question text (a text sent
@@ -322,7 +331,7 @@ answers that it is out of date and changes nothing.
 This page governs messages pushed to the owner's Telegram. Kit's decision prompts
 (`ask_user` cards) are conversation instead: they are
 committed into kit's own Control UI chat, or its Telegram chat for the mail second prompt, and the app renders
-them. The twice-daily needs-you digest is a plain list with one Decide button (above). None of them passes through
+them. The twice-daily needs-you digest and its push are plain lists with one Decide button (above). None of them passes through
 the relay, and the envelope does not apply to them. The digest's failure alert is the
 OpenClaw cron alert, sent through kit's Telegram bot like the career weekly alert
-(`docs/runbook.md`, "Kit's needs-you decisions and the daily digest").
+(`docs/runbook.md`, "Kit's needs-you decisions and the daily digest"); so is the push's.

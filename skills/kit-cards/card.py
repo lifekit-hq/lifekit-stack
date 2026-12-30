@@ -31,6 +31,12 @@
                                            the urgent check's lines not sent before
                                            (digest.py urgent_lines); --record, once
                                            the message has gone, keeps them as shown
+  card.py push [--check] [--now ISO]       another agent's new decisions, sent to the
+                                           owner as they open (digest.py push_due):
+                                           --check prints PUSH idle or PUSH wake <ids>
+                                           and writes nothing; without it the message
+                                           and its Decide button, recorded in the
+                                           ledger as asked today before the send
 
 Input of `brief`: mail is [{id, text}] (a mail's id is "m-" and its whole Gmail
 message id); mail_checked is false only when the Gmail call failed.
@@ -400,12 +406,13 @@ def cmd_digest(args) -> int:
         else set()
     )
     # The 09:00 run is a second morning message only when a decision opened after the
-    # brief counted its Decide button; the 17:00 run always sends.
+    # brief counted its Decide button and no push sent it; the 17:00 run always sends.
+    days_of = needs_you().asked_days
     if (
         hour < 12
         and brief
         and brief.get("date") == today
-        and all(r["id"] in counted for r in digest.askable(CORE))
+        and all(r["id"] in counted or today in days_of(r) for r in digest.askable(CORE))
     ):
         print(json.dumps({"send": False}))
         return 0
@@ -423,6 +430,42 @@ def cmd_digest(args) -> int:
     )
     files = {"file": asks["file"]} if asks["file"] else {}
     print(json.dumps({"send": True, **card, **files}, ensure_ascii=False))
+    return 0
+
+
+DUBLIN = "Europe/Dublin"
+
+
+def cmd_push(args) -> int:
+    """No fallback to the host's clock: a missing tz database fails the row,
+    which alerts, instead of pushing at night."""
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo(DUBLIN)
+    now = (
+        dt.datetime.fromisoformat(args.now).astimezone(dt.timezone.utc)
+        if args.now
+        else dt.datetime.now(dt.timezone.utc)
+    )
+    due = digest.push_due(CORE, now, tz)
+    if args.check:
+        print(
+            "PUSH wake " + " ".join(str(e["id"]) for e in due) if due else "PUSH idle"
+        )
+        return 0
+    if not due:
+        print(json.dumps({"send": False}))
+        return 0
+    card = digest.push_message(CORE, due)
+    # Recorded before the send: a send that fails loses one push, the digest still
+    # counts the decision, and no retry can send it twice.
+    needs_you().record_digest(
+        now.astimezone(tz).date().isoformat(),
+        asked=[str(e["id"]) for e in due],
+        moved=[],
+        directory=digest.ny_dir(CORE),
+    )
+    print(json.dumps({"send": True, **card}, ensure_ascii=False))
     return 0
 
 
@@ -508,6 +551,15 @@ def main(argv=None) -> int:
     i.add_argument("error")
     c = sub.add_parser("check")
     c.add_argument("--text", required=True)
+    n = sub.add_parser(
+        "push", help="another agent's new decisions, sent to the owner as they open"
+    )
+    n.add_argument(
+        "--check",
+        action="store_true",
+        help="print PUSH idle or PUSH wake <ids> and write nothing (the row's gate)",
+    )
+    n.add_argument("--now", help="ISO time to judge at, instead of the clock")
     args = p.parse_args(argv)
     return {
         "brief": cmd_brief,
@@ -517,6 +569,7 @@ def main(argv=None) -> int:
         "check": cmd_check,
         "digest": cmd_digest,
         "urgent": cmd_urgent,
+        "push": cmd_push,
     }[args.cmd](args)
 
 

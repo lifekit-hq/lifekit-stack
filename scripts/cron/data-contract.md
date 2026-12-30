@@ -148,6 +148,23 @@ Reads mail through two Gmail read tools; its summary stays in the row's run hist
 | --- | --- | --- | --- |
 | kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json | skills/needs-you/needs_you.py |
 
+## needs-you-push
+
+Its gate (`card.py push --check`) reads the ledger and writes nothing; the turn's `card.py push`
+records the decisions it sends as asked today, through the ledger's one writer.
+
+### Reads
+
+| Store | Path | Format |
+| --- | --- | --- |
+| kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json |
+
+### Writes
+
+| Store | Path | Format | Writer |
+| --- | --- | --- | --- |
+| kit-needs-you | `kit/workspace/needs-you/{open.json,closed.jsonl}` | json | skills/needs-you/needs_you.py |
+
 ## ledger-pulse
 
 Runs as: finance

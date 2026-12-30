@@ -16,10 +16,17 @@ listed (`asked`) and the day it moved (`moved`).
 State (state/ny-card.json): the mail lines the sent message showed and the
 decisions it listed and filed, recorded by `card.py sent --card digest` so the
 next message leaves the mail lines out and counts the asks.
+
+The push (`card.py push`, the `needs-you-push` cron row) does not wait for a
+digest: a decision another agent asked for in an A2A ask (origin `a2a:<agent>`)
+goes to the owner's Telegram a minute or two after `needs_you.py open`, with the
+same Decide button. It counts as that day's ask, so the evening digest counts it
+in its `asked earlier today` line and the decision keeps its ASK_DAYS.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 import re
 from pathlib import Path
@@ -35,6 +42,13 @@ REPLY_RE = re.compile(
     re.S,
 )
 NEED_YOU = re.compile(r"(\d+) need you")
+# The owner's waking hours in Dublin, start included and end excluded: a decision
+# opened outside them waits for the morning brief's Decide button.
+PUSH_HOURS = (8, 22)
+# A decision older than this when the push first sees it (the row was failing or
+# paused) is left to the digest, so a fixed row never sends old news.
+PUSH_WINDOW = dt.timedelta(minutes=60)
+OPENED_AT = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def ny_path(core) -> Path:
@@ -84,6 +98,60 @@ def sort_out(core, today: str) -> dict[str, list[dict]]:
         else:
             out["due"].append(entry)
     return out
+
+
+def opened_at(entry: dict) -> dt.datetime | None:
+    """When `needs_you.py open` wrote the entry; None for an entry written
+    before it kept the moment, or by another verb (a mail reply, an appointment)."""
+    try:
+        return dt.datetime.strptime(str(entry.get("opened_at")), OPENED_AT).replace(
+            tzinfo=dt.timezone.utc
+        )
+    except ValueError:
+        return None
+
+
+def waking(moment: dt.datetime, tz) -> bool:
+    return PUSH_HOURS[0] <= moment.astimezone(tz).hour < PUSH_HOURS[1]
+
+
+def push_due(core, now: dt.datetime, tz) -> list[dict]:
+    """The decisions to send the owner now, oldest first: asked for by another
+    agent (origin a2a:<agent>), never listed by a digest or a push, opened within
+    PUSH_WINDOW, and both opened and pushed in the owner's waking hours."""
+    if not waking(now, tz):
+        return []
+    days_of = core.needs_you().asked_days
+    due = []
+    for entry in askable(core):
+        if not str(entry.get("origin") or "").startswith("a2a:") or days_of(entry):
+            continue
+        at = opened_at(entry)
+        if at is None or not dt.timedelta(0) <= now - at <= PUSH_WINDOW:
+            continue
+        if waking(at, tz):
+            due.append(entry)
+    return due
+
+
+def push_message(core, due: list[dict]) -> dict:
+    """The push's text and its Decide button. The button counts what a tap asks:
+    every askable decision, the ones waiting from before included."""
+    waiting = len(askable(core))
+    agents = sorted({str(e["origin"]).split(":", 1)[1] for e in due})
+    head = "New decision" if len(due) == 1 else f"{len(due)} new decisions"
+    lines = [f"{head} from {', '.join(agents)}"]
+    shown = due[:MAX_DECISIONS]
+    lines += [f"{n}. {title(e, core)}" for n, e in enumerate(shown, 1)]
+    rest = []
+    if len(due) > len(shown):
+        rest.append(f"{len(due) - len(shown)} more new")
+    if waiting > len(due):
+        rest.append(f"{waiting - len(due)} waiting from before")
+    if rest:
+        lines.append("+ " + ", ".join(rest))
+    rows = [[core.button(f"Decide ({waiting})", DECIDE_VALUE)]]
+    return core.finish("\n".join(lines), rows, ledger_words=True)
 
 
 def option_labels(entry: dict) -> list[str]:
