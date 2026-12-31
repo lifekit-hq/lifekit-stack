@@ -10528,8 +10528,8 @@ while it runs.
 2. Generate the token as for learn-mcp: `bash scripts/memory-mcp/token.sh` from
    the admin account's clone with an operator age key, or the crew route
    (`bring` `openssl rand -hex 32` as `MEMORY_MCP_TOKEN`, then `--publish master
-   MEMORY_MCP_TOKEN` in an approved run, which also writes the owner-only token
-   file at mode 0600). After the secrets PR merges, render the env and
+   MEMORY_MCP_TOKEN` in an approved run; the value then lives in Infinitary
+   Secrets and the encrypted master env file, and no token file is written). After the secrets PR merges, render the env and
    redeploy; `docker compose -p memory-mcp ps` should show the service healthy.
    In the same PR move its `docs/secrets.md` row from "Outside the two files, or
    not set yet" to the master table: the inventory test fails until it does.
@@ -10544,14 +10544,13 @@ while it runs.
 
 **Add it to the apps (owner).**
 
-- claude.ai: **not added yet.** On 31 Dec the owner chose to leave it for now.
-  The add dialog was reached in the task browser (Settings → Plugins → Add
-  custom connector, server URL `https://<host>.<tailnet>.ts.net/memory-mcp`,
-  sign-in method API key, sent as `Authorization: Bearer`), but the key was
-  not pasted and nothing was saved. The owner's copy of the token is the one
-  in Secrets (`MEMORY_MCP_TOKEN`, master); there is no token file on
-  lifekit-vps. When it is added: permissions `vault_search` and `vault_read`
-  always allowed, `send_to_infinitary` ask every time until the owner trusts it.
+- claude.ai: **not added yet.** The owner chose on 31 Dec to leave it for now.
+  To add it later: Plugins → Add → Add custom connector, server URL
+  `https://<host>.<tailnet>.ts.net/memory-mcp`, sign-in method API key, sent as
+  `Authorization: Bearer`, with the value of `MEMORY_MCP_TOKEN` (master) from
+  Secrets. The owner's copy of the token is in Secrets; there is no token file on
+  lifekit-vps. Then permissions: `vault_search` and `vault_read` always allowed,
+  `send_to_infinitary` ask every time until the owner trusts it.
 - Infinitary: **no MCP server entry, because Infinitary offers none to crew
   sessions.** Checked on 31 Dec: the integrations list has GitHub, the Inbox and
   Tasks only, and no secrets place takes a bearer for an HTTP MCP server. If it
