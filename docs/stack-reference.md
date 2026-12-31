@@ -187,11 +187,13 @@ The lifekit-dashboard web UI is no longer served from this stack. Its code is ar
 
 ## Updating
 
+Run git and the deploy scripts in the checkout as the `lifekit` account; a path in its
+`.git` that another account owns fails the next deploy (`docs/runbook.md` "Shared checkout").
+
 ```bash
 cd /srv/lifekit-stack
-git pull --ff-only
-./scripts/deploy.sh   # idempotent; every merge to main also deploys through CI
-./scripts/deploy-openclaw.sh   # OpenClaw, same
+sudo -u lifekit ./scripts/deploy.sh   # pulls main itself; idempotent; every merge to main also deploys through CI
+sudo -u lifekit ./scripts/deploy-openclaw.sh   # OpenClaw, same
 ```
 
 ## What's NOT in this repo

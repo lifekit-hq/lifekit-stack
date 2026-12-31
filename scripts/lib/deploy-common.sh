@@ -343,6 +343,53 @@ deploy_pull_ref() {
     ref=HEAD
   fi
   git reset -q --hard "${ref}"
+  deploy_repo_share
+}
+
+# The checkout's .git is written by two accounts: the deploy account
+# (LIFEKIT_USER) and the admin account, a member of its group
+# (bootstrap-vps.sh). Each writes under its own umask, and the deploy runner's
+# is 022, so without core.sharedRepository a directory or file one account's
+# git creates is not group-writable, and the other account's next fetch cannot
+# add objects to it (git unpack-objects fails) or rewrite FETCH_HEAD. With
+# core.sharedRepository=group git itself makes each directory it creates 2775
+# and each file it creates group-writable, whichever account runs it. This sets
+# the key and brings what is already there to the same modes. It runs after the
+# pull: git leaves a FETCH_HEAD it creates to the umask, and the next account's
+# fetch rewrites that file in place. As the deploy account it can change only
+# the paths it owns, which is every path while deploy_check_repo_owner passes.
+deploy_repo_share() {
+  local git_dir="${REPO_DIR}/.git" uid rc=0
+  # A checkout whose .git is a file (a linked worktree) has no object store of its own.
+  [[ -d "${git_dir}" ]] || return 0
+  if [[ "$(git -C "${REPO_DIR}" config --get core.sharedRepository || true)" != group ]]; then
+    git -C "${REPO_DIR}" config core.sharedRepository group || rc=1
+  fi
+  uid="$(id -u)"
+  find "${git_dir}" -type d -user "${uid}" ! -perm 2775 -exec chmod 2775 {} + || rc=1
+  # Objects and packs are read-only (0444) and stay so, as git leaves them.
+  find "${git_dir}" -type f -user "${uid}" -perm -u+w ! -perm -g+w -exec chmod g+w {} + || rc=1
+  # What stops this, such as a directory another account made unreadable, is
+  # what deploy_check_repo_owner fails the run on, so here it costs a warning
+  # and never the deploy.
+  ((rc == 0)) || warn "checkout sharing: ${git_dir} is not fully shared (lines above); see docs/runbook.md \"Shared checkout\""
+}
+
+# deploy_check_repo_owner: every path in the checkout's .git belongs to the
+# deploy account. A path another account owns means git ran in the checkout as
+# that account. The sharing keeps the fetch working past such a path, but
+# deploy_repo_share can bring only the deploy account's own paths back to the
+# shared modes, so the run fails to have the account mix undone.
+deploy_check_repo_owner() {
+  local git_dir="${REPO_DIR}/.git" owner="${LIFEKIT_USER:-lifekit}" found
+  [[ -d "${git_dir}" ]] || return 0
+  # find's own errors, such as an unreadable directory or an unknown account,
+  # count as findings: either way the deploy account cannot vouch for the tree.
+  found="$(find "${git_dir}" -not -user "${owner}" 2>&1)" || true
+  if [[ -n "${found}" ]]; then
+    head -n 10 <<<"${found}" | sed 's/^/  /' >&2
+    fail_later "checkout ownership: find ${git_dir} -not -user ${owner} printed $(grep -c '' <<<"${found}") line(s), first ones above; git ran in the checkout as another account. As root: sudo chown -R ${owner}:${owner} ${git_dir}, and run git there only as sudo -n -u ${owner} git (docs/runbook.md \"Shared checkout\")"
+  fi
 }
 
 # deploy_export_release <path> [<path> ...]: LIFEKIT_RELEASE, the release every service
