@@ -302,7 +302,9 @@ gateway's own delivery record in place of the turn's final, and one copy of an a
 (the main session's record and its Telegram mirror), filed under the later session. A scheduled turn counts
 only by the copy the owner's chat keeps of its announce or its message tool's sends, never by its own texts,
 in its cron session or in the main session where the needs-you digest runs: on 27 Dec the evening digest's last
-text, "Running the digest workflow.", was never sent, because the message tool had sent the list.
+text, "Running the digest workflow.", was never sent, because the message tool had sent the list. A turn
+another agent's message started in Kit's main session counts the same way: OpenClaw hands its reply back to
+that agent and posts it to no chat. A proof session ("Proof runs" in `docs/runbook.md`) counts not at all.
 
 ## Needs-you digest and the Decide turn
 
