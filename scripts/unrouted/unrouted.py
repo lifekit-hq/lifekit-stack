@@ -11,7 +11,7 @@ This job is the mechanical safety net behind it. Once a day it:
      MAX_BACKFILL_DAYS of them, read-only from the gateway session store (chats.mjs, run in the gateway
      through `docker exec`; the text stays in memory on the host);
   2. keeps the conversations the owner took part in (a message the gateway
-     marked senderIsOwner), leaving out cron runs, proofs and answers to agents;
+     marked senderIsOwner), leaving out cron runs, proofs, subagents and answers to agents;
   3. has a model list the owner's asks and the agent's promises in each
      conversation (`claude -p`, no tools, no MCP, no settings; the cheapest
      model that passes the replay test, docs/runbook.md);
@@ -124,8 +124,8 @@ DOOR_JS = (
     'const got = await file(JSON.parse(s), "unrouted-check");'
     'process.stdout.write(JSON.stringify(got) + "\\n");'
 )
-# Not conversations with the owner: scheduled runs and proof sessions.
-SKIP_SESSION_RE = re.compile(rf":cron:|{shape.PROOF_SESSION_RE.pattern}")
+# Not conversations with the owner: scheduled runs, proofs and subagents.
+SKIP_SESSION_RE = shape.NOT_OWNER_SESSION_RE
 
 EVENT_RE = re.compile(r"\bev-[0-9a-f]{12}\b")
 SPOOL_RE = re.compile(r"\bspool:[0-9a-f]{16}\b")

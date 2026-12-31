@@ -4358,20 +4358,26 @@ and never messages the owner.
   container found by its compose labels). It opens each agent's
   `agents/<id>/agent/openclaw-agent.sqlite` read-only and prints that day's user and
   assistant messages; the text stays in the job's memory on the host. Only conversations
-  with a message the gateway marked `senderIsOwner` are kept. Cron runs and proof sessions
+  with a message the gateway marked `senderIsOwner` are kept. Cron runs, proof sessions
   ("Proof runs": the CLI marks a proof turn's prompt as the owner's, and the gateway holds back
-  every delivery) are left out, and so is a turn another agent's `sessions_send` started in an
-  agent's main session (its prompt opens `[Inter-session message]`): OpenClaw hands that reply back
-  to the agent that asked and posts it to no chat. In the owner's chat such a message can join the
-  owner's running turn, whose reply does reach the owner, so the check keeps it there.
+  every delivery) and subagent sessions (`agent:<id>:subagent:<id>`: the task prompt carries the
+  requester's owner mark, but the result goes to the requester, which tells the owner) are left out.
+  So is a turn another agent's `sessions_send` started, in any session (its prompt opens
+  `[Inter-session message]`): OpenClaw hands that reply back to the agent that asked and posts it
+  to no chat. chats.mjs prints the run each user message started (`prompt_run_id`, from its
+  `<run id>:user` idempotency key) and the active run it joined instead (`steer_run_id`, the
+  gateway's `steerTargetRunId`), and the check drops that turn by run id, never by message order,
+  since a Claude CLI turn stores its texts when it ends. A peer message steered into the owner's
+  running turn stays in, with that turn's reply, which does reach the owner, and so does every
+  owner message and every record of what the gateway sent (no run id).
 - **Shape.** Beside the asks, a pass with no model lists Kit's messages of the day (cron runs
   included) that run past 10 lines or open with working notes, by the rules of
   `skills/kit-cards/cardshape.py` (`docs/message-format.md`, "Agent cards" and "Kit chat replies"). It
   counts what reached the owner (`scripts/unrouted/shape.py`, `delivered`): each turn's final text once,
-  nothing of a failed turn, nothing of a proof session, and one copy of an answer two sessions hold. A
-  scheduled turn, and a turn another agent's message started in Kit's main session, counts only by the copy
-  the owner's chat keeps of what the gateway sent, never by its own texts: its cron session's, or those after
-  its cron prompt or the other agent's message in the main session where the needs-you digest runs.
+  nothing of a failed turn, nothing of a proof or subagent session, and one copy of an answer two sessions
+  hold. A scheduled turn, and a turn another agent's message started, counts only by the copy the owner's
+  chat keeps of what the gateway sent, never by its own texts: its cron session's, those after its cron
+  prompt in the main session where the needs-you digest runs, or those of the other agent's run.
   Between 21 and 27 Dec every Kit cron run the gateway marked delivered left such a copy, and none of the
   others did. A Kit session with any is one item for the day, filed through the door like an unrouted ask,
   with no chat words in it.
