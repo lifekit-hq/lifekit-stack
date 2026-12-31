@@ -10544,13 +10544,21 @@ while it runs.
 
 **Add it to the apps (owner).**
 
-- claude.ai: Settings → Connectors → add a custom connector, URL
-  `https://<host>.<tailnet>.ts.net/memory-mcp`, request header
-  `Authorization: Bearer <the token file's value>`; permissions: `vault_search`
-  and `vault_read` always allowed, `send_to_infinitary` ask every time until the
-  owner trusts it.
-- Infinitary: add an MCP server with URL `http://127.0.0.1:18897/mcp` and the
-  same bearer.
+- claude.ai: **not added yet.** On 31 Dec the owner chose to leave it for now.
+  The add dialog was reached in the task browser (Settings → Plugins → Add
+  custom connector, server URL `https://<host>.<tailnet>.ts.net/memory-mcp`,
+  sign-in method API key, sent as `Authorization: Bearer`), but the key was
+  not pasted and nothing was saved. The owner's copy of the token is the one
+  in Secrets (`MEMORY_MCP_TOKEN`, master); there is no token file on
+  lifekit-vps. When it is added: permissions `vault_search` and `vault_read`
+  always allowed, `send_to_infinitary` ask every time until the owner trusts it.
+- Infinitary: **no MCP server entry, because Infinitary offers none to crew
+  sessions.** Checked on 31 Dec: the integrations list has GitHub, the Inbox and
+  Tasks only, and no secrets place takes a bearer for an HTTP MCP server. If it
+  gains one, the address is `http://127.0.0.1:18897/mcp` with the same bearer.
+- Status on 31 Dec: no chat app has connected. The memory-mcp container is
+  healthy and its access log has only `/health` and `/ready` requests since its
+  restart, with no tools call.
 - ChatGPT stays read-only for now (custom MCP servers need Business or
   Enterprise/Edu). Adding it later is the same address and bearer, plus its
   outbound range in `MEMORY_MCP_ALLOW_CIDRS`.
