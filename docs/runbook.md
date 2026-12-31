@@ -8105,9 +8105,15 @@ from `os.homedir()` and folds Windows paths to forward slashes. Infinitary keeps
 folder of its own and runs that copy by absolute path; the copy guards under whatever name it has. One Turn on
 carries the hook to every computer that runs crew work. The set's fingerprint includes the executable bit,
 which Windows lacks, so the installer writes the hook 0644 and clears an executable bit an earlier install
-left (`--check` reports it). Windows swaps the folder Infinitary keeps the hook in (issue 2693), so when
-the hook changes, re-point the PC's hook folder in the same step as the one Turn on, or its crew calls
-stop. A PC task that still runs after turning it on, and one held call, are the proof.
+left (`--check` reports it). Infinitary before 0.8.24 could not swap in a new version of that folder on
+Windows (Infinitary issue 2693): after a turned-on hook changed, the PC kept the old folder and stopped
+every crew call there with "its approved copy is not on this computer", and the server's journal
+(`journalctl --user`, as the account that runs Infinitary) logged each send as `could not send the
+personal instructions to <device>: Path is a directory`. From 0.8.24 the PC swaps the folder itself, and a
+PC left on an old folder catches up the next time it connects, so nothing is re-pointed by hand. An older
+PC is updated to the server's Infinitary version as it connects, or the app asks for that update on a
+card, so that stop clears with the update, not with a new install or another Turn on. A PC task that still
+runs after turning it on, and one held call, are the proof.
 
 **WSL on the PC (the captain's own logins).** The WSL Ubuntu on a PC can hold the captain's `gh` login, Git
 Credential Manager, an npm user config with a token, and a `~/.local/bin/npm` shim that exports
