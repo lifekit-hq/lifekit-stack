@@ -18,7 +18,8 @@ brief, as it stands, or null when there is none (`why` says so). kind is leetcod
 referral, design or none. A referral step carries company and role, which Kit drafts a message for.
 
 Application rows come from the read-only tracker copy a host job writes into Kit's state
-(scripts/tracker-copy): company, role, date, score, status and whether the draft is marked ready.
+(scripts/tracker-copy): company, role, date, score, status, whether the draft is marked ready and
+the posting deadline, which closes a referral ask once it has passed.
 A draft is a row the tracker marks "ready to send" that is still Evaluated; the step repeats on the
 next application day until the row's status moves on. Design progress is state/goal-step.json.
 
@@ -132,6 +133,12 @@ def read_copy(day: dt.date) -> list[dict] | str:
     return rows
 
 
+def open_on(row: dict, day: dt.date) -> bool:
+    """A row with no deadline, or one that falls on or after the day, is still open."""
+    deadline = row.get("deadline")
+    return deadline is None or dt.date.fromisoformat(deadline) >= day
+
+
 def application_step(day: dt.date) -> dict:
     rows = read_copy(day)
     if isinstance(rows, str):
@@ -148,10 +155,13 @@ def application_step(day: dt.date) -> dict:
             "role": r["role"],
             "line": f"**Step:** send the {r['company']} application, {r['role']}: CV and letter ready · reply send",
         }
+    # A posting whose deadline is before the step's day is closed: no referral is asked for it.
     scored = [
         r
         for r in rows
-        if r["status"] == "Evaluated" and isinstance(r["score"], (int, float))
+        if r["status"] == "Evaluated"
+        and isinstance(r["score"], (int, float))
+        and open_on(r, day)
     ]
     if not scored:
         return none("no draft waits and no open company has a score")

@@ -3376,7 +3376,8 @@ deadline in the message until the owner says it is done or snoozes it; the row's
   interview floor (and `goal_step.py done-design` for a design); `send` passes the owner's words through Kit's relay, and
   the crew submits after the owner signs in.
   **The tracker copy** is an hourly host job, `scripts/tracker-copy/` (unit `tracker-copy.timer`): it reduces
-  career-ops' `data/applications.md` to company, role, date, score, status and a ready flag, and no note or link. Its
+  career-ops' `data/applications.md` to company, role, date, score, status, a ready flag and the posting deadline (the date
+  a note gives as "deadline YYYY-MM-DD"; the referral step skips a company past it), and no other note or link. Its
   data root comes from host config at install, never this repository. A copy over 36 hours old names no application and
   is filed as a failed source. Operator steps, after the merge has deployed, as the admin account from `/srv/lifekit-stack`:
 
