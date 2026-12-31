@@ -10558,9 +10558,9 @@ while it runs.
   could, through a bridge that sends the bearer, with `MEMORY_MCP_TOKEN` kept in
   Secrets; that is not built. Checked on 31 Dec: GitHub, the Inbox and Tasks are
   the only integrations connected.
-- Status on 31 Dec: no chat app has connected. The memory-mcp container is
-  healthy and its access log has only `/health` and `/ready` requests since its
-  restart, with no tools call.
+- Status on 31 Dec: no chat app has connected and no tools call is logged. The
+  memory-mcp container is healthy; one request without the bearer was refused
+  with 401.
 - ChatGPT stays read-only for now (custom MCP servers need Business or
   Enterprise/Edu). Adding it later is the same address and bearer, plus its
   outbound range in `MEMORY_MCP_ALLOW_CIDRS`.
