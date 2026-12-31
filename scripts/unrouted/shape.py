@@ -24,17 +24,24 @@ PROOF_SESSION_RE = re.compile(
     r"^agent:[^:]+:(?:explicit:)?(?:proof|probe|deploy-smoke)(?=$|[-_.:])"
 )
 CRON_SESSION_RE = re.compile(r":cron:")
+# A subagent's session (OpenClaw's isSubagentSessionKey). Its task prompt carries
+# the requester's owner mark, but the child's result is handed to the requester,
+# which decides what the owner is told (OpenClaw's docs/tools/subagents/announce.md):
+# on 29 Dec three LearnClaw subagents Kit started from the owner's chat were read
+# as the owner's chat.
+SUBAGENT_SESSION_RE = re.compile(r"^agent:[^:]+:subagent:")
+# The sessions whose own texts reach no one, so neither pass reads them as the
+# owner's chat: a scheduled run counts only by the copy the owner's chat keeps.
+NOT_OWNER_SESSION_RE = re.compile(
+    "|".join(
+        r.pattern for r in (CRON_SESSION_RE, PROOF_SESSION_RE, SUBAGENT_SESSION_RE)
+    )
+)
 # A scheduled turn's prompt as the gateway stores it: "[cron:<job id> <name>] ...".
 CRON_PROMPT_RE = re.compile(r"^\[cron:[^\]\s]+[\s\]]")
-# OpenClaw's mark on a prompt another session sent with sessions_send. The turn's
-# reply goes back inline to that session and is never posted to a chat (OpenClaw's
-# docs/concepts/session-tool.md, sessions_send); a subagent's report is marked
-# otherwise, and the reply to it does reach the chat.
+# OpenClaw's mark on a prompt another session sent with sessions_send. A subagent's
+# report is marked otherwise, and the reply to it does reach the chat.
 PEER_PROMPT_RE = re.compile(r"^\[Inter-session message\]")
-# The check counts a peer prompt only in an agent's main session. In the owner's
-# chat a peer message can be steered into the owner's running turn, whose reply
-# does reach the owner, and chats.mjs does not say which happened.
-MAIN_SESSION_RE = re.compile(r"^agent:[^:]+:main$")
 # A button tap reaches the agent as an owner message; it is not an ask.
 TAP_RE = re.compile(r"^\s*callback_data:")
 
@@ -53,11 +60,36 @@ def _text(m: dict[str, Any]) -> str:
     return str(m.get("text") or "").strip()
 
 
-def _peer_prompt(m: dict[str, Any]) -> bool:
-    return bool(
-        MAIN_SESSION_RE.match(str(m.get("session_key") or ""))
+def _peer_runs(messages: list[dict[str, Any]]) -> set[tuple[str, str]]:
+    """(session, run) of each turn another agent's sessions_send started. A peer
+    prompt that joined no active run starts its own (prompt_run_id), whose reply
+    goes back inline to the sender and is posted to no chat (OpenClaw's
+    docs/concepts/session-tool.md, sessions_send). One steered into an active run
+    (steer_run_id) leaves the reply with that run's owner, and one with no run id
+    cannot be told from the owner's turn, so neither starts a peer turn."""
+    return {
+        (str(m.get("session_key") or ""), str(m["prompt_run_id"]))
+        for m in messages
+        if m.get("role") == "user"
+        and m.get("owner") is not True
+        and m.get("prompt_run_id")
+        and not m.get("steer_run_id")
         and PEER_PROMPT_RE.match(str(m.get("text") or ""))
-    )
+    }
+
+
+def _in_peer_turn(m: dict[str, Any], runs: set[tuple[str, str]]) -> bool:
+    """`m` is a peer turn's prompt, a message steered into that turn or one of its
+    texts, matched by run id, never by order: a Claude CLI turn stores its texts
+    when it ends, after any message that arrived meanwhile. The owner's own
+    message and a record with no run id (what the gateway sent) never are."""
+    if m.get("owner") is True:
+        return False
+    if m.get("role") == "user":
+        run = m.get("steer_run_id") or m.get("prompt_run_id")
+    else:
+        run = m.get("run_id")
+    return bool(run) and (str(m.get("session_key") or ""), str(run)) in runs
 
 
 def _turns(
@@ -78,27 +110,24 @@ def _turns(
 
 def owner_chat(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The messages the asks pass reads: no button tap, and nothing of a turn
-    another agent's sessions_send started in a main session, its prompt included,
+    another agent's sessions_send started (_peer_runs), its prompt included,
     since that turn answered the agent, not the owner."""
-    peer = _turns(messages, _peer_prompt)
-    return [m for m in messages if id(m) not in peer and not is_tap(m)]
+    runs = _peer_runs(messages)
+    return [m for m in messages if not _in_peer_turn(m, runs) and not is_tap(m)]
 
 
 def _not_owner_turns(messages: list[dict[str, Any]]) -> set[int]:
-    """Kit's texts of turns the owner did not start: every text of a cron session,
-    and in a pinned session (the needs-you digest runs in Kit's main session) each
-    text from a cron prompt, or from another agent's message, up to the next user
-    message."""
-    turns = _turns(
-        messages,
-        lambda m: CRON_PROMPT_RE.match(str(m.get("text") or "")) or _peer_prompt(m),
+    """Kit's texts of turns the owner did not start: every text of a turn another
+    agent's message started (_peer_runs), and in a pinned session (the needs-you
+    digest runs in Kit's main session) each text from a cron prompt up to the next
+    user message, a peer turn's messages left out of that order."""
+    runs = _peer_runs(messages)
+    peer = {id(m) for m in messages if _in_peer_turn(m, runs)}
+    cron = _turns(
+        [m for m in messages if id(m) not in peer],
+        lambda m: CRON_PROMPT_RE.match(str(m.get("text") or "")),
     )
-    return {
-        id(m)
-        for m in messages
-        if m.get("role") == "assistant"
-        and (CRON_SESSION_RE.search(str(m.get("session_key") or "")) or id(m) in turns)
-    }
+    return {id(m) for m in messages if m.get("role") == "assistant"} & (peer | cron)
 
 
 def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -113,13 +142,14 @@ def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     own record of a turn's delivery (no run id) joins the turn's texts and
     stands for its final; the same answer mirrored into a second session (the
     main session's record and its Telegram copy) counts once, under the later
-    session, the thread the owner read, and a proof session (PROOF_SESSION_RE)
-    reaches no one. A scheduled turn reaches the owner only through the gateway,
-    its cron announce or its message tool's sends, and a turn another agent's
-    message started only through its message tool's sends, and the owner's chat
-    keeps a record of each. So only those records count, never the turn's own
-    texts (_not_owner_turns): a message counts as the intake-door plugin changed
-    it on the way out, and a last text the gateway never sent does not count. On
+    session, the thread the owner read, and a proof or subagent session
+    (NOT_OWNER_SESSION_RE) reaches no one. A scheduled turn reaches the owner
+    only through the gateway, its cron announce or its message tool's sends, and
+    a turn another agent's message started, in any session, only through its
+    message tool's sends, and the owner's chat keeps a record of each, with no
+    run id. So only those records count, never the turn's own texts
+    (_not_owner_turns): a message counts as the intake-door plugin changed it on
+    the way out, and a last text the gateway never sent does not count. On
     27 Dec the evening digest sent its list with the message tool, so OpenClaw
     skipped the announce of the turn's last text, "Running the digest workflow.".
     On 30 Dec Kit answered Ledger's message in its main session in 11 lines that
@@ -132,7 +162,7 @@ def delivered(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if m.get("agent") == "kit"
             and m.get("role") == "assistant"
             and id(m) not in not_owner
-            and not PROOF_SESSION_RE.search(str(m.get("session_key") or ""))
+            and not NOT_OWNER_SESSION_RE.search(str(m.get("session_key") or ""))
             and m.get("stop") != "error"
         ),
         key=lambda m: str(m.get("ts") or ""),

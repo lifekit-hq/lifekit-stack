@@ -8,15 +8,18 @@ lines, three working-note lines first) and its morning card.
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from ci_tools import tool_missing
 
 REPO = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
@@ -315,10 +318,13 @@ def test_a_digest_turn_the_gateway_announced_counts_as_its_chat_copy():
 
 
 # Intent: the unrouted check files only what reached the owner. Another agent's
-# sessions_send starts a turn in Kit's main session, whose reply goes back to that
-# agent and is posted to no chat. The records have the shape chats.mjs printed for
-# Kit's main session on 30 Dec, when Ledger asked from its chat with the owner and
-# Kit answered in 11 lines; the words are stand-ins.
+# sessions_send starts a turn of its own in the session it names, whose reply goes
+# back to that agent and is posted to no chat, unless it joins the owner's running
+# turn, whose reply does reach the owner (left open by lifekit-stack#1456). The
+# records have the shape chats.mjs printed for Kit's main session on 30 Dec, when
+# Ledger asked from its chat with the owner and Kit answered in 11 lines, and for
+# Kit's Telegram chat on 22 Dec, where three such prompts each got a turn of their
+# own; the words are stand-ins.
 PEER = (
     "[Inter-session message] sourceSession=agent:finance:telegram:direct:4242"
     " sourceChannel=telegram sourceTool=sessions_send isUser=false\n"
@@ -330,35 +336,201 @@ ANSWER = "**Rent split: filed, waiting on the landlord.**\n" + "\n".join(
 )
 
 
+def peer_prompt(key, ts="2026-12-30T17:27:56Z", run="run-748", steer=None):
+    prompt = msg("kit", PEER, key=key, role="user", ts=ts)
+    prompt.update(owner=False, prompt_run_id=run, steer_run_id=steer)
+    return prompt
+
+
 def peer_turn(key, run="run-748"):
-    prompt = msg("kit", PEER, key=key, role="user", ts="2026-12-30T17:27:56Z")
-    prompt["owner"] = False
     return [
-        prompt,
+        peer_prompt(key, run=run),
         segment("Checking the intake index.", run, key=key, ts="2026-12-30T17:28:49Z"),
         segment(ANSWER, run, key=key, ts="2026-12-30T17:28:50Z"),
     ]
 
 
-def test_kits_answer_to_another_agent_in_its_main_session_is_no_shape_breach():
-    assert unrouted.shape.shape_items(peer_turn("agent:kit:main"), "2026-12-30") == []
-    # In the owner's chat a peer message can join the owner's running turn, whose
-    # reply does reach the owner, so the same records there still count.
-    (item,) = unrouted.shape.shape_items(peer_turn(TG), "2026-12-30")
-    assert item["quote"] == "1 message(s): 11 lines, at most 10"
+def owner_ask(ts, key=TG):
+    ask = msg("kit", "Please file the tax form", key=key, role="user", ts=ts)
+    ask["owner"] = True
+    return ask
+
+
+@pytest.mark.parametrize("key", ["agent:kit:main", TG])
+def test_kits_answer_to_another_agent_is_no_shape_breach(key):
+    assert unrouted.shape.shape_items(peer_turn(key), "2026-12-30") == []
 
 
 def test_kits_answer_to_another_agent_is_not_read_as_the_owners_chat():
     # On 15 Dec the owner asked in Kit's main session, and minutes later another
     # agent's message started a turn there; the same order here.
     main = "agent:kit:main"
-    ask = msg("kit", "Please file the tax form", role="user", ts="2026-12-30T17:20:00Z")
-    ask["owner"] = True
     reply = segment(
         "Filed as ev-1a2b3c4d5e6f.", "r", key=main, ts="2026-12-30T17:20:40Z"
     )
-    (conv,) = unrouted.conversations([ask, reply] + peer_turn(main))
+    (conv,) = unrouted.conversations(
+        [owner_ask("2026-12-30T17:20:00Z", key=main), reply] + peer_turn(main)
+    )
     assert [m["text"] for m in conv.messages] == [
         "Please file the tax form",
         "Filed as ev-1a2b3c4d5e6f.",
+    ]
+
+
+def test_a_peer_message_that_joined_the_owners_turn_leaves_its_reply_counted():
+    # The peer message was steered into the owner's running turn (run-750), so
+    # that turn's 11-line reply reached the owner's chat.
+    day = [
+        owner_ask("2026-12-30T17:27:40Z"),
+        peer_prompt(TG, run="run-751", steer="run-750"),
+        segment(ANSWER, "run-750", ts="2026-12-30T17:28:50Z"),
+    ]
+    (item,) = unrouted.shape.shape_items(day, "2026-12-30")
+    assert item["quote"] == "1 message(s): 11 lines, at most 10"
+    (conv,) = unrouted.conversations(day)
+    assert [conv.who(i) for i in range(3)] == ["owner", "other", "agent"]
+
+
+def test_the_owners_message_that_joined_a_peer_turn_is_still_an_ask():
+    # The owner wrote while Kit was answering another agent in the owner's chat;
+    # owner messages steered into a running turn are in Kit's chat on 27 and 29 Dec.
+    ask = owner_ask("2026-12-30T17:28:00Z")
+    ask["steer_run_id"] = "run-748"
+    (conv,) = unrouted.conversations(peer_turn(TG) + [ask])
+    assert [m["text"] for m in conv.messages] == ["Please file the tax form"]
+
+
+def test_a_peer_turn_is_told_from_the_owners_by_run_id_not_by_order():
+    # A Claude CLI turn stores its texts when it ends, after a message that came
+    # meanwhile: on 22 Dec a peer prompt reached Kit's main session at 13:06,
+    # another joined that turn at 13:21 and the turn's texts were stored at 13:37.
+    # Here the owner's turn (run-750) ends after a peer prompt that got its own
+    # turn (run-751); the owner's reply counts and the peer's does not.
+    day = [
+        owner_ask("2026-12-30T17:27:40Z"),
+        peer_prompt(TG, run="run-751"),
+        segment(ANSWER, "run-750", ts="2026-12-30T17:28:50Z"),
+        segment("NO_REPLY", "run-751", ts="2026-12-30T17:28:58Z"),
+    ]
+    (item,) = unrouted.shape.shape_items(day, "2026-12-30")
+    assert item["quote"] == "1 message(s): 11 lines, at most 10"
+    (conv,) = unrouted.conversations(day)
+    assert [m["text"] for m in conv.messages] == ["Please file the tax form", ANSWER]
+    main = "agent:kit:main"
+    joined = [
+        peer_prompt(main, ts="2026-12-22T13:06:36Z", run="run-6"),
+        peer_prompt(main, ts="2026-12-22T13:21:54Z", run="run-9", steer="run-6"),
+        segment(ANSWER, "run-6", key=main, ts="2026-12-22T13:37:28Z"),
+    ]
+    assert unrouted.shape.shape_items(joined, "2026-12-22") == []
+    assert unrouted.shape.owner_chat(joined) == []
+
+
+# Intent: the unrouted check files only what reached the owner (left open by
+# lifekit-stack#1456). A subagent's task prompt carries its requester's owner
+# mark, but its result goes to the requester, which tells the owner: on 29 Dec
+# three LearnClaw subagents that Kit started from the owner's chat were filed as
+# owner asks. The key has the shape OpenClaw gave them; the words are stand-ins.
+@pytest.mark.parametrize("agent", ["learnclaw", "kit"])
+def test_a_subagent_session_is_neither_an_owner_ask_nor_a_shape_breach(agent):
+    key = f"agent:{agent}:subagent:5cbb1f73-cbba-4d6e-a57a-4f0d2b06a5e1"
+    task = msg(agent, "Write the first goal page", key=key, role="user")
+    task.update(owner=True, prompt_run_id="run-12")
+    result = {**segment(DIGEST, "run-12", key=key), "agent": agent}
+    assert unrouted.conversations([task, result]) == []
+    assert unrouted.shape.shape_items([task, result], "2026-12-29") == []
+
+
+# Intent: chats.mjs prints the run a user message started and the active run it
+# joined instead (left open by lifekit-stack#1456), read from a store laid out as
+# the gateway's: the columns and the event keys of Kit's records of 22 Dec, the
+# words stand-ins.
+def store(state, events):
+    agent = state / "agents" / "kit" / "agent"
+    agent.mkdir(parents=True)
+    db = sqlite3.connect(agent / "openclaw-agent.sqlite")
+    db.execute(
+        "CREATE TABLE session_windows (session_id TEXT PRIMARY KEY, session_key TEXT,"
+        " channel TEXT, chat_type TEXT)"
+    )
+    db.execute(
+        "CREATE TABLE transcript_events (session_id TEXT, seq INTEGER,"
+        " event_json TEXT, created_at INTEGER, event_zstd BLOB, message_role TEXT)"
+    )
+    db.execute(
+        "INSERT INTO session_windows VALUES ('s1', ?, 'telegram', 'direct')", (TG,)
+    )
+    for seq, (at, message) in enumerate(events):
+        event = {"type": "message", "timestamp": at, "message": message}
+        db.execute(
+            "INSERT INTO transcript_events VALUES ('s1', ?, ?, ?, NULL, ?)",
+            (seq, json.dumps(event), epoch_ms(at), message["role"]),
+        )
+    db.commit()
+    db.close()
+
+
+def epoch_ms(at):
+    return int(dt.datetime.fromisoformat(at).timestamp() * 1000)
+
+
+RUN = "6f1e2d3c-4b5a-4e9f-8d7c-1a2b3c4d5e6f"
+JOINED = "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d"
+
+
+def test_chats_mjs_prints_the_run_a_message_started_and_the_run_it_joined(tmp_path):
+    peer = {"kind": "inter_session", "sourceTool": "sessions_send"}
+    store(
+        tmp_path,
+        [
+            ("2026-12-22T13:04:36.639Z", {
+                "role": "user", "content": "Please file the tax form",
+                "idempotencyKey": "channel-user:v1:" + "5e" * 32,
+                "__openclaw": {"senderIsOwner": True},
+            }),
+            ("2026-12-22T13:06:54.045Z", {
+                "role": "user", "content": PEER, "provenance": peer,
+                "idempotencyKey": f"{RUN}:user",
+                "__openclaw": {"senderIsOwner": False},
+            }),
+            ("2026-12-22T13:21:54.334Z", {
+                "role": "user", "content": PEER, "provenance": peer,
+                "idempotencyKey": f"{JOINED}:user",
+                "__openclaw": {"steerTargetRunId": RUN},
+            }),
+            ("2026-12-22T13:22:21.563Z", {
+                "role": "assistant", "content": [{"type": "text", "text": "NO_REPLY"}],
+                "stopReason": "stop", "idempotencyKey": f"cli-assistant:{RUN}",
+                "__openclaw": {"importedFrom": "claude-cli", "runId": RUN},
+            }),
+        ],
+    )  # fmt: skip
+    if (
+        not shutil.which("node")
+        or subprocess.run(
+            ["node", "--input-type=module", "-e", 'await import("node:sqlite")'],
+            capture_output=True,
+        ).returncode
+    ):
+        tool_missing("node", "chats.mjs needs node with node:sqlite")
+    r = subprocess.run(
+        ["node", "--input-type=module", "-"],
+        input=(REPO / "scripts/unrouted/chats.mjs").read_text(encoding="utf-8"),
+        env={
+            **os.environ,
+            "OPENCLAW_STATE_DIR": str(tmp_path),
+            "SINCE_MS": str(epoch_ms("2026-12-22T00:00:00Z")),
+            "UNTIL_MS": str(epoch_ms("2026-12-23T00:00:00Z")),
+        },
+        capture_output=True, text=True, check=True, timeout=30,
+    )  # fmt: skip
+    rows = [json.loads(line) for line in r.stdout.splitlines()]
+    assert [
+        (m["role"], m["owner"], m["run_id"], m["prompt_run_id"], m["steer_run_id"])
+        for m in rows
+    ] == [
+        ("user", True, None, None, None),
+        ("user", False, None, RUN, None),
+        ("user", None, None, JOINED, RUN),
+        ("assistant", None, RUN, None, None),
     ]
