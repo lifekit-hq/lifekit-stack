@@ -7,8 +7,8 @@ contracts"). Network peers and repo code are not stores and are named in prose.
 
 ## tracker-copy.service
 
-Reduces career-ops' application tracker to company, role, date, score, status and a ready flag
-(`tracker-copy.py`), then puts the file in Kit's state for the morning brief's goal step. The data
+Reduces career-ops' application tracker to company, role, date, score, status, a ready flag and the
+posting deadline (`tracker-copy.py`), then puts the file in Kit's state for the morning brief's goal step. The data
 root is host config (`@DATA@`, filled in by the installer), a read-only mount of the unit.
 
 ### Reads

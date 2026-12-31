@@ -33,7 +33,7 @@ TRACKER = """# Applications Tracker
 |---|------|---------|------|-------|--------|-----|--------|-------|-----|
 | 1 | 2026-11-05 | Stripe | Full-Stack Software Engineer, Communication Tools | 3.8/5 | Evaluated | ✅ | [001](../reports/001.md) | Consider; CV+cover prepared, nothing sent | [stripe.com](https://stripe.com) |
 | 2 | 2026-11-05 | OpenAI | Software Engineer, Privacy Engineering | 3.5/5 | Discarded | ✅ | [002](../reports/002.md) | DROPPED BY OWNER | [ashby](https://x) |
-| 3 | 2026-11-27 | SS&C Technologies | Software Engineer, Automation | 4.0/5 | Evaluated | ✅ | [003](../reports/003.md) | Apply; nothing sent |  |
+| 3 | 2026-11-27 | SS&C Technologies | Software Engineer, Automation | 4.0/5 | Evaluated | ✅ | [003](../reports/003.md) | Apply; internal posting, deadline 2026-12-01; nothing sent |  |
 | 5 | 2026-12-26 | MongoDB | Software Engineer 3, Search Developer | N/A | Evaluated | ❌ | — | imported; ready to send: CV and letter drafted (CAK-12) | [mongodb.com](https://m) |
 | 6 | 2026-12-26 | Fin | Senior Product Engineer | N/A | Evaluated | ❌ | — | imported; ready to send: CV and letter drafted (CAK-12) | [greenhouse](https://g) |
 | 7 | 2026-12-26 | Okta | Senior Engineer, Core Service Interfaces (Auth0) | N/A | Evaluated | ❌ | — | imported; ready to send: CV and letter drafted (CAK-12) | [okta.com](https://o) |
@@ -132,17 +132,34 @@ def test_tuesday_names_mongodb_first_then_the_next_draft_after_it_is_sent(vault,
     assert pick(vault, out, THU)["company"] == "Fin"
 
 
-def test_with_no_draft_the_top_scored_open_company_gets_a_referral_step(vault, state):
+def test_a_referral_skips_a_company_whose_deadline_has_passed(vault, state):
+    # SS&C scores 4.0 but its deadline (2026-12-01, in its Notes) has passed, so the next scored
+    # row, Stripe at 3.8, is the referral.
     root, out = state
     (root / "data/applications.md").write_text(
         TRACKER.replace("ready to send", "drafted")
     )
     copy(root, out)
+    rows = json.loads((out / "career-tracker.json").read_text())["rows"]
+    assert [r["deadline"] for r in rows if r["company"] == "SS&C Technologies"] == [
+        "2026-12-01"
+    ]
+    step = pick(vault, out, TUE)
+    assert (step["kind"], step["company"]) == ("referral", "Stripe")
+    assert step["line"].startswith("**Step:** ask someone for a referral at Stripe (")
+
+
+def test_a_deadline_on_the_step_day_is_still_open(vault, state):
+    # A deadline is the last day a posting is open: on that day the company is still eligible.
+    root, out = state
+    (root / "data/applications.md").write_text(
+        TRACKER.replace("ready to send", "drafted").replace(
+            "deadline 2026-12-01", "deadline 2027-01-05"
+        )
+    )
+    copy(root, out)
     step = pick(vault, out, TUE)
     assert (step["kind"], step["company"]) == ("referral", "SS&C Technologies")
-    assert step["line"].startswith(
-        "**Step:** ask someone for a referral at SS&C Technologies ("
-    )
 
 
 def test_a_missing_or_old_tracker_copy_names_no_application(vault, state):
