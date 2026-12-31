@@ -14,6 +14,8 @@
 #                          on a network of its own shared with the gateway and kit-browser
 #   kit-browser          - headed Chromium from OpenClaw's sandbox browser recipe; keeps the owner's
 #                          site sign-ins on a named volume; same network
+#   kit-browser-screen   - one socat in the gateway's network namespace: its loopback 5900 to
+#                          kit-browser's screen-sharing server, which the Desktop panel attaches to
 #
 # Relative paths resolve from this directory (compose/openclaw/).
 #
@@ -182,6 +184,9 @@ services:
       # The relay token of kit-browser, expanded into the `signed-in` profile's
       # cdpUrl by the platform patch (docs/runbook.md, "The signed-in browser").
       KIT_BROWSER_CDP_TOKEN: ${KIT_BROWSER_CDP_TOKEN:-}
+      # The screen-sharing password of kit-browser: the entrypoint writes it to
+      # the file that desktop.host.passwordFile (platform.patch.json) names.
+      KIT_BROWSER_VNC_PASSWORD: ${KIT_BROWSER_VNC_PASSWORD:-}
       # Inbound hooks (openclaw-gateway/platform.patch.json): openclaw.json
       # holds these as literal ${VAR} references and resolves them from this
       # environment, so neither the hook token, the non-guessable hook path
@@ -358,6 +363,10 @@ services:
       - |
         export NPM_CONFIG_PREFIX=/home/node/.npm-global
         export PATH="/home/node/.npm-global/bin:$$PATH"
+        # The file desktop.host.passwordFile (platform.patch.json) reads. It sits
+        # in the container's own layer: a recreate drops it, and it never reaches
+        # the state mount or a backup.
+        (umask 077; printf '%s' "$${KIT_BROWSER_VNC_PASSWORD:-}" > /tmp/kit-browser-vnc-password)
         # Platform contract: stdout is JSON lines. npm's install chatter is
         # wrapped in the same shape as the gateway's JSON console lines.
         jlog() {
@@ -815,6 +824,11 @@ services:
       # a network of its own already decide who reaches port 9222.
       OPENCLAW_BROWSER_ENABLE_NOVNC: "0"
       OPENCLAW_BROWSER_HEADLESS: "0"
+      # The screen-sharing server (entrypoint.patch) starts only with a password:
+      # VNC password auth on this network alone, and no noVNC page.
+      OPENCLAW_BROWSER_VNC_PASSWORD: ${KIT_BROWSER_VNC_PASSWORD:-}
+      # The owner's own clock, so a site sees Europe/Dublin and not UTC.
+      TZ: Europe/Dublin
     # The entrypoint stops Chromium alone and waits up to 25 s for it to exit
     # before it stops Xvfb; Docker's default 10 s would cut that wait short.
     stop_grace_period: 30s
@@ -841,6 +855,7 @@ services:
       - 149.112.112.112
     expose:
       - "9222"
+      - "5900"
     healthcheck:
       # Any HTTP answer from the relay (401 without the token) proves it is up;
       # the check script asks with the token (scripts/openclaw-browser-checks.sh).
@@ -851,6 +866,32 @@ services:
       timeout: 6s
       retries: 3
       start_period: 45s
+
+  kit-browser-screen:
+    <<: *policy
+    # The Desktop panel attaches to a screen-sharing server only on the
+    # gateway's own loopback (desktop.host.port in platform.patch.json). This
+    # joins the gateway's network namespace, as openclaw-cli does, and forwards
+    # that loopback port to kit-browser's x11vnc, which listens on the browsers'
+    # network alone. Nothing is published and no port is added to the host. A
+    # gateway recreate recreates this too, since the namespace is its own.
+    image: lifekit-kit-browser:local
+    labels:
+      lifekit.contract: "none"  # a port forwarder, serves no traffic of its own
+    network_mode: "service:openclaw-gateway"
+    depends_on:
+      - openclaw-gateway
+      - kit-browser
+    read_only: true
+    entrypoint:
+      - socat
+      - TCP-LISTEN:5900,bind=127.0.0.1,fork,reuseaddr
+      - TCP:kit-browser:5900
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+          pids: 64
 
 # ── Networks ────────────────────────────────────────────────────────────────
 # `default` is this project's own network (openclaw_default): the gateway

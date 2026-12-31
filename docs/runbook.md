@@ -9513,19 +9513,21 @@ and no Funnel path changes. The app's Chat window is an embedded browser
 ### The signed-in browser
 
 Kit's browser for the owner's own logged-in sites runs on lifekit-vps, in the `kit-browser` service of
-the `openclaw` compose project. The owner signs in to a site once, through the OpenClaw dashboard's
-Browser panel's sign-in request (Take control for a CAPTCHA), and Kit reuses that session until the site signs them out. The same sign-in
+the `openclaw` compose project. The owner signs in to a site once, in the OpenClaw dashboard's Desktop
+panel (the real mouse and keyboard; the Browser panel's Take control replays input by script, which a
+site that gates its sign-in on a puzzle answers with many puzzles), and Kit reuses that session until the site signs them out. The same sign-in
 needs no PC: the dashboard's Browser panel is the way in from any computer (Safari on the phone is not yet proven on a touch screen). `openclaw-browser`
 ([The browser container](#the-browser-container)) stays the browser for public pages and keeps nothing.
 The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `container`.
 
 - **Image.** OpenClaw's own sandbox browser recipe (`scripts/docker/sandbox/Dockerfile.browser` and
   `scripts/sandbox-browser-entrypoint.sh`) at the tag the gateway runs, built at every deploy from
-  `compose/openclaw/kit-browser/Dockerfile`: Debian Chromium on a virtual display, headed, noVNC off.
+  `compose/openclaw/kit-browser/Dockerfile`: Debian Chromium on a virtual display, headed, with a password-protected
+  x11vnc screen-sharing server and no noVNC page (`OPENCLAW_BROWSER_ENABLE_NOVNC` stays `0`; websockify is not installed).
   The Dockerfile fetches the entrypoint from that tag, holds it to a SHA-256 and applies
   `entrypoint.patch`; a gateway bump that changes the script fails the build until the checksum and
   the patch are redone (`ARG OPENCLAW_TAG` equals the gateway's `FROM` tag, which
-  `test_kit_browser.py` holds). The patch carries four fixes and one change to the relay. It drops `--no-zygote`, with which
+  `test_kit_browser.py` holds). The patch carries four fixes, one change to the relay and one to the screen server (below). It drops `--no-zygote`, with which
   Chromium's sandbox, kept on, makes the stock image exit. On stop it sends TERM to Chromium alone and waits up
   to 25 s before it stops Xvfb and the relay, because the stock cleanup stops them together under
   a Chromium that is still exiting (`stop_grace_period: 30s` holds the container that long). That
@@ -9533,6 +9535,19 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   The relay's change: it rewrites the `Host` header to `127.0.0.1:<Chromium port>` before it forwards, because
   Chromium's DevTools server answers 500 to any request whose Host is a name such as `kit-browser:9222`, which is
   how the gateway dials. The container's hostname is fixed (`kit-browser`): Chromium refuses a profile whose lock names another host.
+- **Screen sharing and the Desktop panel** (2026-12-31, LIS-792 pick 1). The patch starts x11vnc on port 5900 only when
+  `OPENCLAW_BROWSER_VNC_PASSWORD` is set, with VNC password auth (`-rfbauth`, so it keeps the first 8 characters of
+  `KIT_BROWSER_VNC_PASSWORD`, which is 8 hex characters) and without the stock script's `-localhost` and websockify, so no
+  noVNC page exists. The port is `expose`d on the `openclaw-browser` network (bridge `lifekit-browser`: the gateway and
+  `openclaw-browser` can reach it, nothing else, never published). OpenClaw's Desktop panel connects only to
+  `127.0.0.1` of the gateway, so the service `kit-browser-screen` (one `socat`, the same image) joins the gateway's network
+  namespace and forwards that loopback port 5900 to `kit-browser:5900`. `platform.patch.json` sets
+  `desktop.host` to `enabled`, `port` 5900 (a port selects attach mode) and `passwordFile` `/tmp/kit-browser-vnc-password`,
+  which the gateway's entrypoint writes (mode 0600) from `KIT_BROWSER_VNC_PASSWORD` in its container layer. `openclaw`'s
+  `desktop.observe` hands that password to the signed-in admin's page for the connection; a server with no password is refused.
+  The clock is `TZ: Europe/Dublin` on `kit-browser`; WebGL stays off. Proved 2026-12-31 with throwaway containers of the real
+  images: with this config the gateway's `desktop.observe` (source `host`) answered `auth: vnc-password`, and x11vnc logged the
+  gateway's RFB 3.8 handshake and security type 2 through the forwarder. The panel's own page was not driven.
 - **Chromium policy** (`compose/openclaw/kit-browser/policy.json`, in `/etc/chromium/policies/managed/`):
   `PasswordManagerEnabled` false, card and address autofill off, `BrowserSignin` 0, `SyncDisabled` true.
   Site sign-ins live as cookies in the profile and nowhere else: no saved passwords, no cards, no browser account.
@@ -9542,7 +9557,7 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   would be signed out. Chromium writes a new cookie to disk about 30 s after the site sets it.
 - **Hardening**, as the browser container: `cap_drop` ALL, `no-new-privileges`, `browser-seccomp.json`,
   read-only root, tmpfs, 512 pids, `shm_size` 1g, 1.5 GiB, the `openclaw-browser` network (bridge
-  `lifekit-browser`: public IPv4 only, per the host firewall), public resolvers, nothing published.
+  `lifekit-browser`: public IPv4 only, per the host firewall), public resolvers, nothing published (port 5900 included).
   Chromium's own sandbox is on.
 - **Relay and token.** Port 9222 is a CDP relay that answers 401 without the token and passes with it
   as `Authorization: Bearer` or as the Basic password. It has no source range: a range would also drop the
@@ -9575,13 +9590,27 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   Windows Chrome's cookies to its device), and nothing is copied from Infinitary's task browser.
 - Some sites challenge a data-centre address (YouTube does); Kit reports that as a fail with its cause,
   never as a sign-in it could finish.
-- Take control is a dashboard feature: the iOS app has no Browser panel, so the phone uses Safari.
+- The Browser panel's Take control sends one scripted click per press and pastes typing; a login page behind reCAPTCHA
+  (LinkedIn) may answer it with many puzzles. The Desktop panel passes real pointer and key events, but the address is
+  still the data centre's (a German netcup address), so LinkedIn may still ask a few puzzles or an email code.
+  Only the owner's own admin sign-in reaches either panel; the Desktop panel is a Labs feature, and the iOS app has
+  neither panel, so the phone uses Safari.
+- The screen password is 8 characters, the VNC protocol's limit, and x11vnc does not lock out guesses; the port is reachable
+  only from the gateway and `openclaw-browser` (a page loaded there that could open a socket to `kit-browser:5900` would
+  still need the password).
 - Browser actions have no prompt: CORE rule 8 and Kit's `AGENTS.md` are the gate. A purchase, a booking,
   a send off the trusted list waits for the owner's yes.
 - A site's session ends when the site ends it. Kit then asks for a new sign-in.
 - Chromium writes a new cookie to disk about 30 s after the site sets it, and a stop inside that window loses it
   (tested 2026-12-30 with a cookie set over CDP: lost after a stop at 5 s, kept after a stop at 60 s). The stop
   order fix does not change that: the patched image loses it too.
+
+**Signing in to a site that shows puzzles (LinkedIn).** Do it in the Desktop panel, not the Browser panel: in the dashboard open
+Desktop, choose the Gateway host (turn on Host Desktop under Settings, Labs, if it asks), and the whole of `kit-browser`'s
+screen appears, with Chromium in it. Click and type as in any window, sign in, press nothing else, and close the panel;
+then tell Kit the site is signed in. Expect, at most, a few puzzles or an email code (the address is still a data centre's);
+do not retry in a loop, and leave the sign-in alone for a day if LinkedIn restricts the account. Do it from a desktop
+browser: the iOS app has no Desktop panel.
 
 **Signing in.** The owner signs in on the card of Kit's sign-in request for the profile `signed-in`: while it is
 open the agent cannot see the tab, and the owner presses I'm done after. Kit uses Take control (dashboard Browser
@@ -9592,7 +9621,7 @@ bump to 2026.12.33 (planned for mid-January) the path is Take control, and the r
 In both cases Kit asks the owner in Telegram, naming the site and the panel link, because the request's card shows
 in the dashboard chat, which a session started in Telegram does not. Never sign in to Chrome itself (policy blocks it).
 
-**Checks after a deploy.** `bash scripts/openclaw-browser-checks.sh` on the box. The checks include the gateway's own call by name (`curl` from the gateway container, token as Basic password). `docker top
+**Checks after a deploy.** `bash scripts/openclaw-browser-checks.sh` on the box. The checks include the gateway's own call by name (`curl` from the gateway container, token as Basic password) and an RFB banner on the gateway's loopback 5900 (a note, not a failure, while no `KIT_BROWSER_VNC_PASSWORD` is rendered). `docker top
 openclaw-kit-browser-1` shows no `--no-sandbox`. `docker stop openclaw-kit-browser-1` returns
 within 30 s and the next start logs no Singleton error. `scripts/openclaw-proof.sh turn` proves a turn
 on the profile without reaching the owner's chat ([Proof runs](#proof-runs)).
@@ -9601,7 +9630,8 @@ on the profile without reaching the owner's chat ([Proof runs](#proof-runs)).
 config keeps the profile (`openclaw config patch` merges). So, after the revert deploys: `docker compose -p openclaw
 rm -sf kit-browser` (the host's docker, with the project's env file), and in the gateway container `openclaw config
 unset browser.profiles.signed-in` and `openclaw config unset browser.ssrfPolicy.allowedHostnames[1]` (or set the
-list back to `["openclaw-browser"]`). The volume `openclaw_kit-browser-profile` stays: it holds the owner's
+list back to `["openclaw-browser"]`). For the screen sharing, also `docker compose -p openclaw rm -sf kit-browser-screen` and
+`openclaw config unset desktop.host`. The volume `openclaw_kit-browser-profile` stays: it holds the owner's
 sign-ins, so it is removed only on their word.
 
 **The PC node.** The owner's PC, as Kit's former browser node (`kit-browser`, in the PC's WSL), and

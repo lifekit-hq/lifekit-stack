@@ -1,6 +1,27 @@
 --- sandbox-browser-entrypoint.sh
 +++ sandbox-browser-entrypoint.sh
-@@ -54,7 +54,18 @@
+@@ -12,11 +12,9 @@
+ CDP_SOURCE_RANGE="${OPENCLAW_BROWSER_CDP_SOURCE_RANGE:-}"
+ CDP_AUTH_TOKEN="${OPENCLAW_BROWSER_CDP_AUTH_TOKEN:-}"
+ VNC_PORT="${OPENCLAW_BROWSER_VNC_PORT:-5900}"
+-NOVNC_PORT="${OPENCLAW_BROWSER_NOVNC_PORT:-6080}"
+-ENABLE_NOVNC="${OPENCLAW_BROWSER_ENABLE_NOVNC:-1}"
+ HEADLESS="${OPENCLAW_BROWSER_HEADLESS:-0}"
+ ALLOW_NO_SANDBOX="${OPENCLAW_BROWSER_NO_SANDBOX:-0}"
+-NOVNC_PASSWORD="${OPENCLAW_BROWSER_NOVNC_PASSWORD:-}"
++VNC_PASSWORD="${OPENCLAW_BROWSER_VNC_PASSWORD:-}"
+ 
+ DISABLE_GRAPHICS_FLAGS="${OPENCLAW_BROWSER_DISABLE_GRAPHICS_FLAGS:-1}"
+ DISABLE_EXTENSIONS="${OPENCLAW_BROWSER_DISABLE_EXTENSIONS:-1}"
+@@ -41,7 +39,6 @@
+ 
+ validate_uint "CDP_PORT" "$CDP_PORT" 1 65535
+ validate_uint "VNC_PORT" "$VNC_PORT" 1 65535
+-validate_uint "NOVNC_PORT" "$NOVNC_PORT" 1 65535
+ validate_uint "AUTO_START_TIMEOUT_MS" "$AUTO_START_TIMEOUT_MS" 1 2147483647
+ if [[ -n "$RENDERER_PROCESS_LIMIT" ]]; then
+   validate_uint "RENDERER_PROCESS_LIMIT" "$RENDERER_PROCESS_LIMIT" 0 2147483647
+@@ -54,7 +51,18 @@
    local pids=()
    local pid
  
@@ -16,11 +37,11 @@
 +    kill -KILL "${CHROME_PID}" 2>/dev/null || true
 +  fi
 +
-+  for pid in "${WEBSOCKIFY_PID:-}" "${X11VNC_PID:-}" "${CDP_RELAY_PID:-}" "${XVFB_PID:-}"; do
++  for pid in "${X11VNC_PID:-}" "${CDP_RELAY_PID:-}" "${XVFB_PID:-}"; do
      if [[ -n "${pid:-}" ]]; then
        pids+=("$pid")
      fi
-@@ -90,6 +101,10 @@
+@@ -90,6 +98,10 @@
  
  mkdir -p "${HOME}" "${HOME}/.chrome" "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}"
  
@@ -31,7 +52,7 @@
  # Headless Chromium does not use a display server. Keep the headed/noVNC path
  # unchanged, including when noVNC itself is disabled but Chromium is headed.
  if [[ "${HEADLESS}" != "1" ]]; then
-@@ -114,7 +129,6 @@
+@@ -114,7 +126,6 @@
    "--disable-background-networking"
    "--disable-breakpad"
    "--disable-crash-reporter"
@@ -39,7 +60,7 @@
    "--metrics-recording-only"
    "--password-store=basic"
    "--use-mock-keychain"
-@@ -180,7 +194,8 @@
+@@ -180,7 +191,8 @@
  echo "[sandbox] CDP ready. Starting relay..."
  
  if [[ -z "${CDP_AUTH_TOKEN}" ]]; then
@@ -49,7 +70,7 @@
  else
    OPENCLAW_BROWSER_CHROME_CDP_PORT="${CHROME_CDP_PORT}" python3 - <<'PY' &
  import base64
-@@ -234,6 +249,19 @@
+@@ -234,6 +246,19 @@
      return False
  
  
@@ -69,7 +90,7 @@
  def read_headers(conn, deadline):
      data = b""
      while b"\r\n\r\n" not in data:
-@@ -296,7 +324,7 @@
+@@ -296,7 +321,7 @@
          upstream = socket.create_connection(("127.0.0.1", UPSTREAM_PORT), timeout=5)
          upstream.settimeout(None)
          self.request.settimeout(None)
@@ -78,3 +99,36 @@
          relay(self.request, upstream)
  
  
+@@ -313,24 +338,19 @@
+   echo "[sandbox] CDP relay started (PID: ${CDP_RELAY_PID})"
+ fi
+ 
+-if [[ "${ENABLE_NOVNC}" == "1" && "${HEADLESS}" != "1" ]]; then
+-  if [[ -z "${NOVNC_PASSWORD}" ]]; then
+-    NOVNC_PASSWORD="$(< /proc/sys/kernel/random/uuid)"
+-    NOVNC_PASSWORD="${NOVNC_PASSWORD//-/}"
+-    NOVNC_PASSWORD="${NOVNC_PASSWORD:0:8}"
+-  fi
+-
++# The screen-sharing server (docs/runbook.md, "The signed-in browser"): VNC
++# password auth only, on the browsers' private network, never a noVNC page. The
++# gateway reaches it through a loopback forwarder; there is no -localhost here
++# because that forwarder is another container. VNC auth keeps the first 8
++# characters of the password.
++if [[ -n "${VNC_PASSWORD}" && "${HEADLESS}" != "1" ]]; then
+   mkdir -p "${HOME}/.vnc"
+-  x11vnc -storepasswd "${NOVNC_PASSWORD}" "${HOME}/.vnc/passwd" >/dev/null
++  x11vnc -storepasswd "${VNC_PASSWORD}" "${HOME}/.vnc/passwd" >/dev/null
+   chmod 600 "${HOME}/.vnc/passwd"
+ 
+-  x11vnc -display :1 -rfbport "${VNC_PORT}" -shared -forever -rfbauth "${HOME}/.vnc/passwd" -localhost &
++  x11vnc -display :1 -rfbport "${VNC_PORT}" -shared -forever -rfbauth "${HOME}/.vnc/passwd" &
+   X11VNC_PID=$!
+   echo "[sandbox] x11vnc started (PID: ${X11VNC_PID})"
+-
+-  websockify --web /usr/share/novnc/ "${NOVNC_PORT}" "localhost:${VNC_PORT}" &
+-  WEBSOCKIFY_PID=$!
+-  echo "[sandbox] websockify started (PID: ${WEBSOCKIFY_PID})"
+ fi
+ 
+ echo "[sandbox] Container running. Monitoring all sub-processes..."

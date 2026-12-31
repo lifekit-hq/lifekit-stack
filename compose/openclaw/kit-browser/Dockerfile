@@ -33,8 +33,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 LABEL org.openclaw.sandbox-browser.contract="2026-05-12-cdp-relay-auth" \
       lifekit.build-week="${BUILD_WEEK}"
 
-# OpenClaw's package list without noVNC, x11vnc, websockify, git and jq: the
-# profile is signed in through the dashboard's Browser panel, over CDP.
+# OpenClaw's package list without noVNC, websockify, git and jq, and with socat
+# (the gateway-side forwarder of the screen-sharing port, compose file service
+# kit-browser-screen): the profile is signed in through the dashboard's Desktop
+# panel over x11vnc.
 # hadolint ignore=DL3008
 RUN : "build week ${BUILD_WEEK}" \
     && apt-get update \
@@ -48,6 +50,8 @@ RUN : "build week ${BUILD_WEEK}" \
         fonts-noto-cjk \
         fonts-noto-color-emoji \
         python3 \
+        socat \
+        x11vnc \
         xvfb \
     && rm -rf /var/lib/apt/lists/*
 
