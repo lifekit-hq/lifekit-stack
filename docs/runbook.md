@@ -10551,10 +10551,13 @@ while it runs.
   Secrets. The owner's copy of the token is in Secrets; there is no token file on
   lifekit-vps. Then permissions: `vault_search` and `vault_read` always allowed,
   `send_to_infinitary` ask every time until the owner trusts it.
-- Infinitary: **no MCP server entry, because Infinitary offers none to crew
-  sessions.** Checked on 31 Dec: the integrations list has GitHub, the Inbox and
-  Tasks only, and no secrets place takes a bearer for an HTTP MCP server. If it
-  gains one, the address is `http://127.0.0.1:18897/mcp` with the same bearer.
+- Infinitary: **not added yet.** Infinitary adds MCP servers in Settings →
+  Integrations, by https address or as a local program. An address entry signs
+  in only through an OAuth challenge (a 401 with `WWW-Authenticate`), which
+  memory-mcp's gate does not send, so it cannot take the bearer. A program entry
+  could, through a bridge that sends the bearer, with `MEMORY_MCP_TOKEN` kept in
+  Secrets; that is not built. Checked on 31 Dec: GitHub, the Inbox and Tasks are
+  the only integrations connected.
 - Status on 31 Dec: no chat app has connected. The memory-mcp container is
   healthy and its access log has only `/health` and `/ready` requests since its
   restart, with no tools call.
