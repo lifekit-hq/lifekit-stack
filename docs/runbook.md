@@ -6035,6 +6035,34 @@ the end. Rehearsals never overlap one another: each holds
   script that opened fd 9, which `fuser` lists. The lock ends when its holder exits,
   so there is no file to delete after a crash.
 
+## Shared checkout
+
+Two accounts run git in `/srv/lifekit-stack`: the deploy account (`lifekit`), whose
+runner has umask 022, and the admin account, a member of the `lifekit` group. Without
+sharing, a directory or file one account's git creates is not group-writable, and the
+other account's next fetch stops with `insufficient permission for adding an object to
+repository database .git/objects` and `unpack-objects failed`, or `cannot open
+'.git/FETCH_HEAD': Permission denied`. That stopped the checkout at one merge in
+December 2026: the admin account's fetches had left files it owned in `.git`.
+
+- Every deploy's pull (`deploy_pull_ref` in `scripts/lib/deploy-common.sh`) sets
+  `core.sharedRepository=group` and then gives each directory in `.git` the deploy
+  account owns mode 2775 and each file it can write group write. With the key set, git
+  makes what it writes group-writable for whichever account runs it. Objects and packs
+  stay read-only (0444).
+- `deploy.sh` fails its run (`checkout ownership: find /srv/lifekit-stack/.git -not
+  -user lifekit printed N line(s)`, the first ten paths above it) when any path in
+  `.git` is owned by another account, or find cannot read one. The fetch still works
+  then; the check is there because the deploy can bring only its own paths back to the
+  shared modes.
+- Fix: `sudo chown -R lifekit:lifekit /srv/lifekit-stack/.git` as the admin account,
+  then rerun the deploy. To undo the sharing, `sudo -n -u lifekit git -C
+  /srv/lifekit-stack config --unset core.sharedRepository` (and revert the change, or
+  the next deploy sets it again).
+- Run git in the checkout only as the deploy account: `sudo -n -u lifekit git -C
+  /srv/lifekit-stack <command>`. Reading commands such as `log`, `show` and
+  `cat-file` write nothing and are fine as any member of the group.
+
 ## Per-project deploys
 
 wger, learn-mcp, memory-mcp, bugsink and reminder-bot each deploy through their own

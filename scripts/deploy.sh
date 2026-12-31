@@ -110,6 +110,10 @@ if [[ -z "${LIFEKIT_DEPLOY_REEXEC:-}" ]]; then
   export LIFEKIT_DEPLOY_REEXEC=1
   exec bash "${SELF}" "$@"
 fi
+# Here, after the re-exec, so the pass before it does not report it too. Every
+# merge runs this deploy, so the OpenClaw and project deploys leave it to this
+# one and the account mix turns one run red, not every run.
+deploy_check_repo_owner
 
 # ─── Networks the platform's own projects declare external ───────────────────
 #
