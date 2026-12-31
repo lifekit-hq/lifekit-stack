@@ -59,7 +59,7 @@ Rationale lives in the [2026-05-20 VPS-freeze postmortem](#) — an unbounded lo
 | `google-workspace-mcp-fleet` | `ghcr.io/taylorwilsdon/google_workspace_mcp:2.1.0` | The fleet's own Google identity: a second instance of the same server, signed in as the fleet Gmail account with an OAuth client in the fleet's own Cloud project. Internal-only (`expose: "8000"`, no host port). Drive only, create only (`create_drive_folder`, `create_drive_file`; edit, share, copy and the three `import_to_google_*` tools are blocked by name); every fleet Drive write goes through it, so Kit's connector above is read-only for Drive. See `docs/google-mcp-setup.md`, "The fleet connector". |
 | `searxng` | `searxng/searxng` | Self-hosted metasearch behind OpenClaw's `web_search`: the official searxng plugin queries its JSON API at `http://searxng:8080` (compose DNS; `expose: "8080"`, no host port), and it asks Google, Bing and Yahoo. No account, key or stored secret. Kit, confined to its workspace, searches through it; the other agents keep Claude Code's own `WebSearch`. See `docs/runbook.md`, "Web search through SearXNG". |
 | `openclaw-browser` | `ghcr.io/browserless/chromium:v2.67.0` (pinned by digest) | The Chromium behind the gateway's browser tool, reached over a remote CDP profile. Chromium's own sandbox on, no mounts, no secrets, downloads in a tmpfs, `expose: "3000"` on a network shared with the gateway and `kit-browser`; the host firewall lets that bridge reach public IPv4 addresses only. See `docs/runbook.md`, "The browser container". |
-| `kit-browser` | built at deploy from OpenClaw's sandbox browser recipe at the gateway's tag (`compose/openclaw/kit-browser/`) | The Chromium behind the gateway's `signed-in` browser profile: headed on a virtual display, keeps the owner's site sign-ins on the named volume `kit-browser-profile`, same hardening as `openclaw-browser`, a CDP relay on 9222 that wants a token. See `docs/runbook.md`, "The signed-in browser". |
+| `kit-browser` | built at deploy from OpenClaw's sandbox browser recipe at the gateway's tag (`compose/openclaw/kit-browser/`) | The Chromium behind the gateway's `signed-in` browser profile: headed on a virtual display, keeps the owner's site sign-ins on the named volume `kit-browser-profile`, same hardening as `openclaw-browser`, a CDP relay on 9222 that wants a token, and a password-protected screen-sharing server on 5900 (Desktop panel, through `kit-browser-screen`), Europe/Dublin clock. See `docs/runbook.md`, "The signed-in browser". |
 
 ## Identity services
 
@@ -162,7 +162,7 @@ Full walkthrough: [`docs/quickstart.md`](./quickstart.md).
 ```
 lifekit-stack/
 ├── compose/              # docker-compose.yml (platform project), Dockerfiles, OpenClaw sources
-│   ├── openclaw/         # docker-compose.yml for compose project `openclaw` (gateway, cli, google-workspace-mcp, searxng, openclaw-browser, kit-browser)
+│   ├── openclaw/         # docker-compose.yml for compose project `openclaw` (gateway, cli, google-workspace-mcp, searxng, openclaw-browser, kit-browser, kit-browser-screen)
 │   ├── identity/         # docker-compose.yml for compose project `identity` (logto, postgres)
 │   ├── edge/             # docker-compose.yml for compose project `edge` (traefik, oauth2-proxy: the tailnet sign-in gate)
 │   └── observability/    # prometheus + loki config, Grafana provisioning (datasources, dashboard providers, ALERT RULES)

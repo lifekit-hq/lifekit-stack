@@ -47,6 +47,7 @@ def _docker(
     kit_created: str = FRESH,
     gateway_running: bool = True,
     gateway_answer: str = "200",
+    screen_answer: str = "RFB",
 ):
     bin_dir.mkdir(exist_ok=True)
     docker = bin_dir / "docker"
@@ -64,6 +65,7 @@ def _docker(
         f'  "image inspect --format {{{{.Created}}}} sha256:kitimg") echo {kit_created} ;;\n'
         f'  "ps -q "*"service=openclaw-gateway"*) {"echo gw1" if gateway_running else ":"} ;;\n'
         f'  "exec gw1 sh -c "*) printf "%s" "{gateway_answer}" ;;\n'
+        f'  "exec gw1 bash -c "*) printf "%s" "{screen_answer}" ;;\n'
         f'  "exec kit1 curl "*) printf "%s" "{kit_without_token}" ;;\n'
         f'  "exec kit1 bash -c "*) printf "%s" "{kit_with_token}" ;;\n'
         f'  "top kit1") cat "{bin_dir}/kit.top" ;;\n'
@@ -200,3 +202,28 @@ def test_the_deploy_goes_red_when_the_checks_fail_and_not_otherwise(
 
     assert message in run_phases(failing, ["up"]).stderr
     assert message not in run_phases(ok, ["up"]).stderr
+
+
+# Intent: the captain's pick on LIS-792 turns on a screen-sharing server the
+# Desktop panel attaches to; the deploy check proves the gateway's loopback side.
+
+
+def test_a_gateway_loopback_that_greets_with_an_rfb_banner_passes(tmp_path):
+    r = _run(tmp_path, "200", screen_answer="RFB")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("answer", ["", "HTT"])
+def test_a_gateway_loopback_with_no_screen_behind_it_fails(tmp_path, answer):
+    r = _run(tmp_path, "200", screen_answer=answer)
+
+    assert r.returncode == 1
+    assert "did not answer with an RFB banner" in r.stderr
+
+
+def test_no_rendered_password_is_a_note_and_not_a_failure(tmp_path):
+    r = _run(tmp_path, "200", screen_answer="off")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "no screen-sharing password rendered" in r.stdout

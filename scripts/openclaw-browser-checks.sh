@@ -90,6 +90,21 @@ else
     status=1
   fi
 fi
+# The Desktop panel's side (docs/runbook.md, "The signed-in browser"): the gateway's
+# own loopback 5900, forwarded to kit-browser's x11vnc, must greet with an RFB
+# banner. With no password rendered yet the server is off by design, which is a
+# note, not a failure.
+if [[ -n "${gateway}" ]]; then
+  screen="$(docker exec "${gateway}" bash -c \
+    '[[ -n "${KIT_BROWSER_VNC_PASSWORD:-}" ]] || { echo off; exit 0; }; exec 3<>/dev/tcp/127.0.0.1/5900 && timeout 5 head -c 3 <&3' 2>/dev/null || true)"
+  case "${screen}" in
+    off) echo "signed-in browser: no screen-sharing password rendered, so the Desktop panel has nothing to attach to (docs/runbook.md, \"The signed-in browser\")" ;;
+    RFB) ;;
+    *)
+      echo "the gateway's loopback port 5900 did not answer with an RFB banner ('${screen:-nothing}'): the Desktop panel cannot reach the signed-in browser's screen" >&2
+      status=1 ;;
+  esac
+fi
 args="$(docker top "${kit}" 2>/dev/null || true)"
 for flag in --no-sandbox --headless --enable-automation; do
   if grep -q -e "${flag}" <<<"${args}"; then

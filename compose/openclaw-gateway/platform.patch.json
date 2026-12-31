@@ -114,6 +114,13 @@
       "allowLegacyAuth": false
     }
   },
+  "desktop": {
+    "host": {
+      "enabled": true,
+      "port": 5900,
+      "passwordFile": "/tmp/kit-browser-vnc-password"
+    }
+  },
   "gateway": {
     "nodes": {
       "commands": {

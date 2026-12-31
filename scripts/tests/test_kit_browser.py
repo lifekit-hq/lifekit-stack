@@ -143,6 +143,13 @@ def _fakes(tmp_path: Path) -> Path:
         f"trap 'echo \"Xvfb: TERM\" >> {log}; exit 0' TERM\nwhile true; do sleep 0.1; done\n",
     )
     make("curl", "exit 0\n")
+    make("websockify", f'echo "websockify: started" >> {log}\nsleep 5\n')
+    make(
+        "x11vnc",
+        f'if [[ "$1" == "-storepasswd" ]]; then echo "x11vnc: stored $2" >> {log}; : > "$3"; exit 0; fi\n'
+        f'echo "x11vnc: args $*" >> {log}\n'
+        f"trap 'echo \"x11vnc: TERM\" >> {log}; exit 0' TERM\nwhile true; do sleep 0.1; done\n",
+    )
     make(
         "python3",
         f"trap 'echo \"relay: TERM\" >> {log}; exit 0' TERM\nwhile true; do sleep 0.1; done\n",
@@ -150,7 +157,9 @@ def _fakes(tmp_path: Path) -> Path:
     return bin_dir
 
 
-def _start(tmp_path: Path, patched: bool, token: str = "t") -> subprocess.Popen:
+def _start(
+    tmp_path: Path, patched: bool, token: str = "t", vnc_password: str = ""
+) -> subprocess.Popen:
     script = _entrypoint(tmp_path, patched)
     bin_dir = _fakes(tmp_path)
     chrome = tmp_path / "home/.chrome"
@@ -161,6 +170,7 @@ def _start(tmp_path: Path, patched: bool, token: str = "t") -> subprocess.Popen:
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "OPENCLAW_BROWSER_CDP_AUTH_TOKEN": token,
         "OPENCLAW_BROWSER_ENABLE_NOVNC": "0",
+        "OPENCLAW_BROWSER_VNC_PASSWORD": vnc_password,
     }
     return subprocess.Popen(
         ["bash", str(script)],
@@ -182,8 +192,8 @@ def _wait_for(path: Path, text: str, timeout: float = 10.0) -> None:
     )
 
 
-def _run_and_stop(tmp_path: Path, patched: bool) -> list[str]:
-    proc = _start(tmp_path, patched)
+def _run_and_stop(tmp_path: Path, patched: bool, vnc_password: str = "") -> list[str]:
+    proc = _start(tmp_path, patched, vnc_password=vnc_password)
     log = tmp_path / "log"
     _wait_for(log, "chromium: args")
     time.sleep(1.0)  # past the CDP probe and the relay start
@@ -222,6 +232,74 @@ def test_the_patched_entrypoint_refuses_to_run_without_a_relay_token(tmp_path):
 
     assert proc.returncode == 1
     assert "CDP auth token unset" in out
+
+
+# ── the screen-sharing server and the Desktop panel's side of it ─────────────
+# Intent: the captain's pick on LIS-792, "turn on the screen-sharing server in
+# Kit's browser recipe, password-protected and reachable only on the browsers'
+# private network", with no noVNC page, and the Desktop panel attached to it.
+
+
+def test_the_patched_entrypoint_serves_the_screen_with_a_password_and_no_novnc_page(
+    tmp_path,
+):
+    lines = _run_and_stop(tmp_path, patched=True, vnc_password="s3cr3tpw")
+
+    args = next(x for x in lines if x.startswith("x11vnc: args"))
+    assert "-rfbauth" in args and "-rfbport 5900" in args
+    assert "-localhost" not in args  # the forwarder is another container
+    assert "x11vnc: stored s3cr3tpw" in lines
+    assert "x11vnc: TERM" in lines
+    assert not any(x.startswith("websockify") for x in lines)
+
+
+def test_the_patched_entrypoint_serves_no_screen_without_a_password(tmp_path):
+    lines = _run_and_stop(tmp_path, patched=True)
+
+    assert not any(x.startswith("x11vnc") for x in lines)
+
+
+def test_the_stock_entrypoint_serves_the_screen_on_loopback_beside_a_novnc_page():
+    stock = UPSTREAM.read_text()
+
+    assert "websockify" in stock and "-localhost" in stock
+
+
+def test_the_screen_port_is_exposed_to_the_browser_network_and_never_published():
+    assert "5900" in KIT["expose"]
+    assert "ports" not in KIT
+    assert KIT["environment"]["OPENCLAW_BROWSER_VNC_PASSWORD"].startswith(
+        "${KIT_BROWSER_VNC_PASSWORD"
+    )
+    assert KIT["environment"]["TZ"] == "Europe/Dublin"
+
+
+def test_the_forwarder_binds_the_gateways_loopback_and_adds_no_network_or_port():
+    fwd = SERVICES["services"]["kit-browser-screen"]
+    port = PATCH["desktop"]["host"]["port"]
+
+    assert fwd["network_mode"] == "service:openclaw-gateway"
+    assert fwd["entrypoint"] == [
+        "socat",
+        f"TCP-LISTEN:{port},bind=127.0.0.1,fork,reuseaddr",
+        f"TCP:kit-browser:{port}",
+    ]
+    assert "ports" not in fwd and "networks" not in fwd
+    assert fwd["cap_drop"] == ["ALL"] and fwd["read_only"] is True
+    assert "socat" in DOCKERFILE and "x11vnc" in DOCKERFILE
+
+
+def test_the_desktop_panel_attaches_to_the_forwarded_port_with_the_password_file():
+    host = PATCH["desktop"]["host"]
+    gateway = SERVICES["services"]["openclaw-gateway"]
+    entrypoint = gateway["entrypoint"][2]
+
+    assert host["enabled"] is True and host["port"] == 5900
+    assert gateway["environment"]["KIT_BROWSER_VNC_PASSWORD"].startswith(
+        "${KIT_BROWSER_VNC_PASSWORD"
+    )
+    assert f"> {host['passwordFile']}" in entrypoint
+    assert "KIT_BROWSER_VNC_PASSWORD" in entrypoint
 
 
 # ── the relay, as the gateway calls it ───────────────────────────────────────
