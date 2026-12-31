@@ -6065,8 +6065,9 @@ December 2026: the admin account's fetches had left files it owned in `.git`.
   /srv/lifekit-stack config --unset core.sharedRepository` (and revert the change, or
   the next deploy sets it again).
 - Run git in the checkout only as the deploy account: `sudo -n -u lifekit git -C
-  /srv/lifekit-stack <command>`. Reading commands such as `log`, `show` and
-  `cat-file` write nothing and are fine as any member of the group.
+  /srv/lifekit-stack <command>`. The guard hook holds git there as any other account
+  before it runs, reading commands included, since `status` and `diff` rewrite
+  `.git/index` ("Guard hook (production and secret files)").
 
 ## Per-project deploys
 
@@ -8025,7 +8026,8 @@ and `Grep`. Before a crewmate does one of the things below it answers `ask`, so 
 card for that exact call. It never answers `deny` or exits 2, and a call it cannot read is held, not passed.
 **The hook is frozen.** A change needs a real command that did harm or was wrongly held; a gap found by
 reading the code is not enough. Its one test file replays the 75 holds of Dec 17 to Dec 24 it was drawn from
-(`holds-dec17-24.json`: 31 real, which must ask, and 44 false, which must not) and one plain form per rule.
+(`holds-dec17-24.json`: 31 real, which must ask, and 44 false, which must not), the crew calls of Dec 28 to
+Dec 31 that ran git in the VPS checkout as the admin account, and one plain form per rule.
 
 **What it asks on**, when the words are typed plainly in the command:
 
@@ -8045,6 +8047,11 @@ reading the code is not enough. Its one test file replays the 75 holds of Dec 17
   holding one; `docker exec` or `run` of a bare `env` or `printenv`.
 - **The gh login's token:** `gh auth token`, and `gh auth status` with `--show-token` or `-t` (`gh.exe` too), on every
   computer. Other `gh`, `gcloud` and `hcloud` calls run with no card.
+- **The VPS checkout:** `git` run in `/srv/lifekit-stack` or a folder under it, as the working folder, after a
+  `cd` on the line or through `git -C`, by any account but `lifekit`: the admin account and root included,
+  reading commands too, since `status` and `diff` rewrite `.git/index`. `sudo -u lifekit` (`-n`, `-ulifekit`,
+  `--user=lifekit`) or `doas -u lifekit` before `git`, or before the `sh -c` that runs it, runs with no card,
+  and the ask's words say so ("Shared checkout" for why).
 - **WSL:** every `wsl` and `wsl.exe` call unless the program its `-e` or `--exec` runs is `crew-wsl` (below).
   The npm shim fix covers a task that runs inside WSL, but a `wsl.exe` call from Windows still starts outside
   the task's process tree and gets the token, so this ask stays until that is fixed at its source.
@@ -8053,8 +8060,9 @@ It asks on the Docker daemon, containerd, tailscaled and sshd only: not on other
 resolved) and not on `sudo -i` or `-s`. A redirect's file counts as a path the command reads or writes.
 
 **What it reads.** The words of a command, the string after `sh -c` or `eval`, `NAME=value` words on the same
-line, `~` and `cd`, `sudo` and the other wrappers (`env`, `timeout`, `nice`, `xargs` and so on), and
-a heredoc fed to a shell. **What it does not read:** interpreter text (`python3 -c`, `node -e`), a script
+line, `~` and `cd`, `sudo` and the other wrappers (`env`, `timeout`, `nice`, `xargs` and so on), the account
+`sudo -u` or `doas -u` names, and a heredoc fed to a shell. It takes the account from those words alone, not
+from the account the hook runs as. **What it does not read:** interpreter text (`python3 -c`, `node -e`), a script
 file, a variable built from pieces, an encoded payload, docker's state, or a command run from a
 file or another program. So it does not know which container is throwaway: `docker stop`, `restart`, `rm`
 of one container and `docker compose up` run with no card. It does not ask on `sops -d` (the key it needs

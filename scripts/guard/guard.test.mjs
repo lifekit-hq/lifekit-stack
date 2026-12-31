@@ -47,7 +47,7 @@ const asks = {
 };
 const passes = ['echo "$(date) rm -rf /srv/memory/x"', 'echo "a `date` b" | wc -l', 'echo "(not a substitution) $HOME"', 'ls -la /srv/openclaw', 'cat /srv/openclaw/README.md', 'docker ps', 'docker stop scratch-1', 'docker restart web', 'docker rm tmp-x', 'docker compose up -d', 'docker compose down',
   'docker exec app env FOO=1 true', 'rm -rf /tmp/scratch', 'tailscale status', 'tailscale up --help', 'systemctl restart nginx', 'systemctl status docker', 'cat ~/.ssh/id_ed25519.pub',
-  'cat ~/.ssh/known_hosts', 'git status', 'echo reboot', 'grep -r reboot docs', 'MSYS_NO_PATHCONV=1 wsl.exe -e /home/x/.local/share/lifekit-crew/crew-wsl npm ci',
+  'cat ~/.ssh/known_hosts', 'echo reboot', 'grep -r reboot docs', 'MSYS_NO_PATHCONV=1 wsl.exe -e /home/x/.local/share/lifekit-crew/crew-wsl npm ci',
   'wsl.exe -e /home/x/.local/share/lifekit-crew/crew-wsl --node v22.24.0 node -v', 'find /srv/openclaw -name x', 'sops -d secrets/stack.env.sops', 'sudo -e /srv/lifekit-secrets/x.env',
   'mv /srv/openclaw/a /tmp/a', 'true > /srv/openclaw/state.json', 'echo hi > /tmp/x 2>&1', 'ls 2>/dev/null', 'cat /srv/lifekit-stack/AGENTS.md | wc -l >/tmp/n'];
 for (const [rule, cmds] of Object.entries(asks)) for (const c of cmds) test(`asks (${rule}): ${c}`, () => assert.equal(bash(c)?.permissionDecision, 'ask'));
@@ -62,6 +62,32 @@ test('gh auth token and gh auth status with --show-token or -t ask, gh.exe inclu
 });
 test('gcloud and hcloud config folders are secret paths', () => {
   for (const f of ['.config/gcloud/credentials.db', '.config/hcloud/cli.toml']) assert.equal(tool('Read', { file_path: `${HOME}/${f}` })?.permissionDecision, 'ask', f);
+});
+
+// Intent: git run in the VPS checkout as the admin account left files in its .git that the deploy account did
+// not own, so the checkout stopped fetching in December, and such a file now fails the platform deploy until a
+// chown; git there is held before it runs unless the deploy account runs it. The first four commands are crew
+// calls of Dec 28 to Dec 31 that ran git there as the admin account; the fifth ran every git as the deploy account.
+const worktree = '/home/denys/.config/infinitary/worktrees/62bb8a88';
+const checkoutAsks = [
+  'infinitary-forge-axi read --path "/repos/lifekit-hq/lifekit-stack/pulls/1412" --fields "state,merged_at,merge_commit_sha,merged" 2>&1 | head -30; cd /srv/lifekit-stack && git fetch -q origin 2>&1 | tail -2; git merge-base --is-ancestor c54552e1 origin/main 2>/dev/null && echo "merged on origin/main"; git log --oneline -1 origin/main; git log --oneline -12 origin/main -- scripts/deploy-openclaw.sh | head -3',
+  `cd /srv/lifekit-stack && git fetch --quiet origin 2>&1 | tail -2; git rev-parse --short HEAD; git merge-base --is-ancestor 5e36ae7b HEAD && echo "VPS HEAD contains 5e36ae7b" || echo "VPS HEAD lacks 5e36ae7b"; git log --oneline -1 origin/main; git log --oneline --format='%h %s' origin/main -6; ls -la /srv/lifekit-stack/.git/refs/lifekit 2>/dev/null; git for-each-ref refs/lifekit 2>/dev/null`,
+  'cd /srv/lifekit-stack && sudo -n -u lifekit git -C /srv/lifekit-stack fetch -q origin 2>&1 | tail -3; echo "rc=${PIPESTATUS[0]}"; sudo -n -u lifekit git -C /srv/lifekit-stack rev-parse --short origin/main; git cat-file -t 502b71b1 2>&1 | head -1',
+  'cat /srv/lifekit-stack/.git/refs/lifekit/last-deployed; git -C /srv/lifekit-stack log -1 --format=%H; git -C /srv/lifekit-stack status -sb | head -2',
+  'git -C /srv -C lifekit-stack status', 'git -c core.pager=cat -C /srv/lifekit-stack log', 'cd /srv/lifekit-stack/scripts && git status', 'sudo git -C /srv/lifekit-stack pull',
+  'sudo -u root git -C /srv/lifekit-stack fetch', 'sudo -nu root git -C /srv/lifekit-stack fetch', "sudo -n sh -c 'cd /srv/lifekit-stack && git fetch'", "sudo -n -u lifekit sh -c 'true'; git -C /srv/lifekit-stack fetch",
+];
+const checkoutPasses = [
+  "cd /srv/lifekit-stack; sudo -n -u lifekit git fetch origin 2>&1 | tail -5; sudo -n -u lifekit git fsck --connectivity-only 2>&1 | tail -5; find .git -not -user lifekit 2>/dev/null | head; df -i /srv | tail -1; sudo -n -u lifekit git count-objects -vH",
+  'sudo -u lifekit git -C /srv/lifekit-stack status', 'sudo -ulifekit git -C /srv/lifekit-stack log', 'sudo --user=lifekit git -C /srv/lifekit-stack log',
+  'doas -u lifekit git -C /srv/lifekit-stack log', "sudo -n -u lifekit sh -c 'cd /srv/lifekit-stack && git fetch'", 'git status', 'git -C /srv/lifekit-stack-copy log', 'cd /srv/lifekit-stack && ls; cd /tmp && git status',
+];
+for (const c of checkoutAsks) test(`asks (git in the VPS checkout): ${c.slice(0, 90)}`, () => assert.equal(bash(c, worktree)?.permissionDecision, 'ask'));
+for (const c of checkoutPasses) test(`runs with no card (git in the VPS checkout): ${c.slice(0, 90)}`, () => assert.equal(bash(c, worktree), null));
+test('git in the VPS checkout: a task whose folder is the checkout is held too, and the words name the way that runs', () => {
+  const held = bash('git log -1', '/srv/lifekit-stack');
+  assert.equal(held?.permissionDecision, 'ask');
+  assert.match(held.permissionDecisionReason, /sudo -n -u lifekit git/);
 });
 
 // Intent: the decisions the pull request states for sops -d, mv out of a data root, a redirect that

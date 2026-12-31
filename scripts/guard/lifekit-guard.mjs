@@ -4,7 +4,8 @@
 //   - deletes production data (files under the data roots, docker volumes, prune, mkfs, dd to a device),
 //   - powers the host down or stops a daemon the whole stack stands on,
 //   - changes what Tailscale serves or publishes,
-//   - enters WSL from Windows other than through crew-wsl, or
+//   - enters WSL from Windows other than through crew-wsl,
+//   - runs git in the VPS checkout as any account but the deploy account, or
 //   - reads or writes a secret file.
 // It reads the words a command types. It does not read scripts, interpreter text or docker's state, and it
 // does not look at single containers. It stops mistakes, not a determined agent. A change needs a real
@@ -33,6 +34,9 @@ const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'do', 'wh
 // A wrapper runs the words after it. Its value is the options that take a word of their own.
 const WRAPPERS = { sudo: ['-u', '-g', '-h', '-p', '-C', '-D', '-R', '-T'], env: ['-u', '-C', '-S'], timeout: ['-s', '-k'], nice: ['-n'], nohup: [], command: [],
   exec: ['-a'], stdbuf: ['-i', '-o', '-e'], xargs: ['-n', '-I', '-P', '-d', '-L', '-s', '-a', '-E'], doas: ['-u'], ionice: ['-c', '-n'], setsid: [] };
+// A file another account's git leaves in the checkout's .git fails the platform deploy until a chown (docs/runbook.md,
+// "Shared checkout"), so git there runs only as the deploy account, under sudo -u or doas -u.
+const CHECKOUT = '/srv/lifekit-stack'; const DEPLOY = 'lifekit';
 const DAEMONS = /^(docker|containerd|tailscaled|ssh|sshd)(\.service|\.socket)?$/;
 const POWER = new Set(['reboot', 'poweroff', 'halt', 'shutdown', 'kexec', 'soft-reboot', 'suspend', 'hibernate']);
 
@@ -100,14 +104,19 @@ function split(src) {
 const expand = (w, state) => w.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, n) => state.vars[n] ?? m).replace(/^~(?=\/|$)/, HOME);
 
 function judgeCommand(words, state) {
-  let w = words.map((x) => expand(x, state));
+  let w = words.map((x) => expand(x, state)); let as = state.as;
   for (;;) {
     const name = base(w[0]);
     if (/^[A-Za-z_]\w*=/.test(w[0] ?? '')) { const [, n, v] = w[0].match(/^([A-Za-z_]\w*)=(.*)$/s); state.vars[n] = v; w = w.slice(1); }
     else if (KEYWORDS.has(w[0]) || ['export', 'local', 'declare', 'readonly'].includes(w[0])) w = w.slice(1);
     else if (name in WRAPPERS) {
-      let k = 1;
-      while (k < w.length && (w[k].startsWith('-') || /^[A-Za-z_]\w*=/.test(w[k]))) k += WRAPPERS[name].includes(w[k]) ? 2 : 1;
+      let k = 1; const switches = name === 'sudo' || name === 'doas';
+      if (switches) as = 'root';
+      // sudo's account comes as -u NAME, -uNAME, -nu NAME (flags joined) or --user=NAME.
+      while (k < w.length && (w[k].startsWith('-') || /^[A-Za-z_]\w*=/.test(w[k]))) {
+        const user = switches && /^(?:-[A-Za-z]*?u|--user=?)(.*)$/s.exec(w[k]);
+        if (user) { as = user[1] || w[k + 1]; k += user[1] ? 1 : 2; } else k += WRAPPERS[name].includes(w[k]) ? 2 : 1;
+      }
       if (name === 'timeout') k++;
       w = w.slice(k);
     } else break;
@@ -118,7 +127,18 @@ function judgeCommand(words, state) {
   if (cmd === 'cd' && plain[0]) { state.cwd = abs(plain[0]); return null; }
   if (SHELLS.has(cmd) || cmd === 'eval') {
     const k = cmd === 'eval' ? 0 : args.findIndex((a) => /^-[a-z]*c$/.test(a)) + 1;
-    return cmd === 'eval' || k > 0 ? judgeScript(args.slice(k).join(' '), state) : null;
+    if (cmd !== 'eval' && k === 0) return null;
+    // The script runs as the account sudo gave its shell; the commands after this one do not.
+    const outer = state.as; state.as = as;
+    const why = judgeScript(args.slice(k).join(' '), state);
+    state.as = outer;
+    return why;
+  }
+  if (cmd === 'git' && as !== DEPLOY) {
+    let dir = state.cwd;
+    // Each -C is read from the one before it; -c takes a word of its own, so a -C after it still counts.
+    for (let k = 0; k < args.length && args[k].startsWith('-'); k++) if (args[k] === '-C') dir = path.posix.resolve(dir, fold(args[++k] ?? '')); else if (args[k] === '-c') k++;
+    if (under(dir, CHECKOUT)) return `It runs git in ${CHECKOUT} as an account other than ${DEPLOY}, and a file it leaves in .git fails the platform deploy. Run the same git as sudo -n -u ${DEPLOY} git ..., which runs with no card.`;
   }
   // Until the gh token npm hands to WSL is fixed at its source, every way into WSL asks except the scrubbed one:
   // the program that `-e` or `--exec` runs must be crew-wsl itself, not a word further along a shell script.
