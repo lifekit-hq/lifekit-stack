@@ -532,6 +532,9 @@ jobs:
         - start: <<LENS
           end: LENS>>
           text: {file: scripts/cron/messages/today-brief/lens-block.md}
+        - start: <<GOAL-STEP
+          end: GOAL-STEP>>
+          text: {file: scripts/cron/messages/today-brief/goal-step-block.md}
         - start: <<RICH
           end: RICH>>
           supersedes: {start: <<CARD, end: CARD>>}
@@ -543,6 +546,7 @@ jobs:
           - "{{file:scripts/cron/messages/today-brief/gym-step.md}}"
           - &no-reply "If calendar, mail, deadlines-within-7-days and non-bot PRs are all empty, reply exactly NO_REPLY."
           - &rich-head "{{file:scripts/cron/messages/today-brief/rich-head.md}}"
+          - &learning-exception "{{file:scripts/cron/messages/today-brief/learning-exception.md}}"
           - &no-assumed "build a short plan from today's calendar alone (never mark a block assumed)"
         forbid:
           - &retired "{{file:scripts/cron/messages/today-brief/retired-side.md}}"
@@ -552,6 +556,7 @@ jobs:
           - "relay.sh status"
           - "fleet section"
           - &drop-overdue "Remove items whose due date has passed by more than 1 day."
+          - &old-learning-rule "Learning is not yours: it reaches"
         fixes:
           - replace:
               - {line: "2. Gym:", new: "{{file:scripts/cron/messages/today-brief/gym-step.md}}\n"}
@@ -578,6 +583,12 @@ jobs:
                 new: >-
                   Keep an item whose due date has passed: it stays in the message as an
                   overdue to-do until the owner says it is done, which removes it, or snoozes it.
+          # The Step line is the one learning item Kit may write (the 9 Nov rule that learning
+          # reaches the owner only from learnclaw, with the goal step as its one exception).
+          - replace:
+              - {old: *old-learning-rule, new: "Learning is not yours: lessons, quizzes and LearnHarness goals reach"}
+              - old: "Never add a learning objective, practical output, goal, topic or exercise;"
+                new: "{{file:scripts/cron/messages/today-brief/learning-exception.md}} Never add a learning objective, practical output, goal, topic or exercise of your own;"
           # A row carrying the card's wording of the same rule.
           - replace:
               - old: >-

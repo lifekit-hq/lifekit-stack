@@ -3362,6 +3362,33 @@ deadline in the message until the owner says it is done or snoozes it; the row's
   open in the app), the in-place redraw and `state/brief-card.json`; `settings.json` (`plan_blocks`, `pr_count`)
   is gone, so the PR count no longer shows.
 - **Live proof after the merge.** The next 09:30 brief arrives as one rich message with its sections folded.
+- **Goal step (LIS-816, part of LIS-813).** Line 2 of the message is the day's one step toward the 90-day goal,
+  picked by `skills/lens-replies/goal_step.py pick`, never by the model; the `<<GOAL-STEP` block
+  (`messages/today-brief/goal-step-block.md`) has Kit copy the printed line unchanged. Mon, Wed and Fri: the problem
+  `daily.py next --date <today>` prints without `--record` (the one sent at 17:30; name and link, no pattern or hint).
+  Tue and Thu: the oldest application the tracker marks "ready to send" that is still Evaluated, read from
+  `state/career-tracker.json`; with none, the top-scored open company for a referral ask, which Kit drafts in a folded
+  "Referral draft" section for the owner to send (Kit never sends it). Sat: the next undone of the System Design Primer's
+  eight designs (`designs.json`; Donne Martin, CC BY 4.0), progress in `state/goal-step.json`. Sun: none. The block also
+  rewords the row's learning rule so the Step line is its one exception (the fix in `scripts/cron/manifest.yaml`).
+  A missed application step repeats on the next application day; nothing else is sent.
+  Replies in Kit's chat (`skills/lens-replies/SKILL.md`): `solved` runs `daily.py done <slug>`; `done` records the
+  interview floor (and `goal_step.py done-design` for a design); `send` passes the owner's words through Kit's relay, and
+  the crew submits after the owner signs in.
+  **The tracker copy** is an hourly host job, `scripts/tracker-copy/` (unit `tracker-copy.timer`): it reduces
+  career-ops' `data/applications.md` to company, role, date, score, status and a ready flag, and no note or link. Its
+  data root comes from host config at install, never this repository. A copy over 36 hours old names no application and
+  is filed as a failed source. Operator steps, after the merge has deployed, as the admin account from `/srv/lifekit-stack`:
+
+  ```bash
+  CAREER_OPS_DATA_ROOT=<career-ops data root> CAREER_COPY_USER=<account owning it> scripts/tracker-copy/install-tracker-copy.sh
+  # mark a finished draft: career-ops' own writer, from the career-ops checkout
+  node set-status.mjs <#> Evaluated --note "ready to send: CV and letter drafted"
+  python3 scripts/cron/reconcile.py apply   # the GOAL-STEP block and the learning-rule fix
+  ```
+
+  **Undo.** `systemctl disable --now tracker-copy.timer`; for the row, `openclaw cron edit` with the saved message as in the
+  morning message's undo above. The live-proof run is `scripts/openclaw-proof.sh row today-brief`.
 
 Operator steps, after the merge has deployed. As `lifekit`, from `/srv/lifekit-stack`:
 

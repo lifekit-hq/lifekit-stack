@@ -28,9 +28,20 @@ def test_reapplying_the_today_brief_keeps_one_lens_block_and_replaces_an_old_one
     watch = lens_file("today-brief/watch-block.md")
     lens = lens_file("today-brief/lens-block.md")
     card = lens_file("today-brief/rich-block.md")
+    step = lens_file("today-brief/goal-step-block.md")
     new, why = reconcile.block_message(prompt, blocks, ctx)
     assert why == ""
-    assert new == prompt.rstrip("\n") + "\n\n" + watch + "\n\n" + lens + "\n\n" + card
+    assert new == (
+        prompt.rstrip("\n")
+        + "\n\n"
+        + watch
+        + "\n\n"
+        + lens
+        + "\n\n"
+        + step
+        + "\n\n"
+        + card
+    )
     again, _ = reconcile.block_message(new, blocks, ctx)
     assert again == new
     # A stale lens block holding the routine's own words: apply swaps in the
@@ -161,7 +172,10 @@ def test_apply_creates_the_first_sunday_monthly_review_worded_by_the_lens_page(
 
 
 LIVE_PLAN_STEP = (
-    "7. Plan: read the day's note. If the note is missing, say once \"Plan note"
+    "7. Plan: read the day's note. Learning is not yours: it reaches Denys only from"
+    " learnclaw, in its own chat. Never add a learning objective, practical output,"
+    ' goal, topic or exercise; learning blocks stay labelled "learning (learnclaw)".'
+    ' If the note is missing, say once "Plan note'
     " missing\" and build a short plan from today's calendar alone (mark assumed"
     ' blocks "(assumed)"). Never ask him anything; never add reminders.\n\n'
 )
@@ -188,8 +202,12 @@ def test_the_owners_today_brief_prompt_becomes_the_rich_message_prompt():
     assert "max 12 lines" not in new and "(assumed)" not in new
     assert lens_file("today-brief/rich-head.md") in new
     assert "Never ask him anything; never add reminders." in new
+    # LIS-816: the Step line is the learning rule's one exception, wherever the rule stands.
+    assert "The one exception is the Step line" in new
+    assert "Learning is not yours: it reaches" not in new
     blocked, why = reconcile.block_message(new, row["turn"]["message_block"], ctx)
     assert why == "" and blocked.endswith(lens_file("today-brief/rich-block.md"))
+    assert blocked.index("<<GOAL-STEP") < blocked.index("<<RICH")
 
 
 # Step 4 of the owner's today-brief prompt, as the live row words it.

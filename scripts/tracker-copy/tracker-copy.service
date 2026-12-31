@@ -1,0 +1,23 @@
+# Rendered by install-tracker-copy.sh: @USER@ (the account that owns the career-ops data), @DATA@ (its
+# data root), @SRC@ (the installer's own dir in the deploy checkout) and @WORKSPACE_COPY@ are filled in
+# at install time (no account or path in git). A change to this file reaches the host only when the
+# installer is re-run (docs/runbook.md, "Kit's morning message").
+[Unit]
+Description=Copy career-ops' application tracker, read-only and reduced, into Kit's state
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=lifekit
+# The copy holds company, role, date, score, status and a ready flag: no note, link or report.
+# A tracker the script cannot read or finds empty fails the unit and keeps the copy as it was, which
+# goal_step.py stops trusting after 36 hours.
+ExecStart=/usr/bin/python3 -I -B @SRC@/tracker-copy.py @DATA@ /var/lib/lifekit/career-tracker/career-tracker.json
+# Kit's workspace belongs to the gateway's account, which this user cannot write: root puts the file
+# there, readable by the group only.
+ExecStartPost=+/usr/bin/install -m 0640 -o lifekit -g lifekit /var/lib/lifekit/career-tracker/career-tracker.json @WORKSPACE_COPY@
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadOnlyPaths=@DATA@
+ReadWritePaths=/var/lib/lifekit/career-tracker
+PrivateTmp=yes

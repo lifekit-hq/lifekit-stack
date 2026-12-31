@@ -115,6 +115,8 @@ skills:
     files:
       SKILL.md: "0644"
       lens.py: "0755"
+      goal_step.py: "0755"
+      designs.json: "0644"
 
   # Kit's morning brief facts and Telegram cards (docs/message-format.md, "Agent
   # cards"): card.py filters the brief's facts, builds the needs-you digest card

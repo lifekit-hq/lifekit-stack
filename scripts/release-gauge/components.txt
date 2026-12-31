@@ -31,6 +31,7 @@ kit-relay scripts/kit-relay
 learnharness-sync scripts/learnharness-sync/install-learnharness-sync.sh scripts/learnharness-sync/learnharness-sync.service scripts/learnharness-sync/learnharness-sync.timer
 ledger-persona-check scripts/ledger-persona/install-ledger-persona-check.sh scripts/ledger-persona/lifekit-ledger-persona-check.service scripts/ledger-persona/lifekit-ledger-persona-check.timer
 media-prune scripts/media-prune
+tracker-copy scripts/tracker-copy/install-tracker-copy.sh scripts/tracker-copy/tracker-copy.py scripts/tracker-copy/tracker-copy.service scripts/tracker-copy/tracker-copy.timer
 memory-rotate scripts/rotate/install-memory-rotate.sh scripts/rotate/memory-rotate.sh scripts/rotate/memory-rotate.service scripts/rotate/memory-rotate.timer
 memory-sync scripts/sync/install-memory-sync.sh scripts/sync/memory-sync.service scripts/sync/memory-sync.timer
 mcp-relay scripts/mcp-relay/install-mcp-relay.sh
