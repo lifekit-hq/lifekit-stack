@@ -10576,9 +10576,12 @@ note text. learn-mcp's client-address gap applies here as well: read
 `client_address` in the first lines.
 
 **Rotate, pause, retire** are learn-mcp's with the names changed: re-run the
-token step; take `/memory-mcp` out of `compose/edge/funnel.json` and apply it,
-and `docker compose -p memory-mcp down`; to retire, also empty `MEMORY_MCP_TOKEN`
-and remove the relay key and its authorized_keys line.
+token step, then give the new value to the `memory-vault` Infinitary entry again
+(its copy is separate, so the old bearer gets 401s until it is given); take
+`/memory-mcp` out of `compose/edge/funnel.json` and apply it, and
+`docker compose -p memory-mcp down`; to retire, also empty `MEMORY_MCP_TOKEN`,
+remove the `memory-vault` entry from Infinitary's integrations, and remove the
+relay key and its authorized_keys line.
 
 ### Public Funnel
 
