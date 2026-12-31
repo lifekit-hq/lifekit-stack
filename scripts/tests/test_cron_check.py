@@ -386,7 +386,9 @@ TODAY_BRIEF_BEFORE_THE_FIX = (
     + "6. Fleet: run `sh /home/node/.openclaw/agents/kit/workspace/skills/"
     "secondmate-relay/relay.sh status` (read-only). "
     + (_TB / "google-rule.md").read_text().rstrip("\n")
-    + '\n7. Plan: build a short plan from today\'s calendar alone (mark assumed blocks "(assumed)").'
+    + "\n7. Plan: Learning is not yours: it reaches Denys only from learnclaw, in its own chat."
+    " Never add a learning objective, practical output, goal, topic or exercise;"
+    ' learning blocks stay labelled "learning (learnclaw)". build a short plan from today\'s calendar alone (mark assumed blocks "(assumed)").'
     + "\n\nMessage (Telegram, max 12 lines before the fleet section, no preamble, "
     "no closing line):\nLine 1: today.\n\n"
     + (_TB / "retired-fleet.md").read_text().rstrip("\n")

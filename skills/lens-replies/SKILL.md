@@ -1,6 +1,6 @@
 ---
 name: lens-replies
-description: Keep the owner's journal lines, daily floors and experiments in Kit's notes, and answer their wins and slips the way their lens page says. Use when a message starts with "j:" or "floors:", answers tonight's evening journal prompt (an "ok" to its filled-in floors and journal draft included), says they are trying something ("trying creatine", "experiment: no phone in bed"), says keep, drop or adjust about an experiment, reports a win ("gym done", a solved problem, a goal step done) or reports a slip ("skipped", "missed", "failed", a zero day). kit only.
+description: Keep the owner's journal lines, daily floors and experiments in Kit's notes, and answer their wins and slips the way their lens page says. Use when a message starts with "j:" or "floors:", answers tonight's evening journal prompt (an "ok" to its filled-in floors and journal draft included), says they are trying something ("trying creatine", "experiment: no phone in bed"), says keep, drop or adjust about an experiment, reports a win ("gym done", a solved problem, a goal step done), answers the morning brief's Step line ("solved", "done", "send") or reports a slip ("skipped", "missed", "failed", a zero day). kit only.
 ---
 
 # Lens replies
@@ -95,6 +95,17 @@ the Sunday review names it.
    the adjusted version, starting today.
 2. When their words fit no open line, or more than one, ask which; change nothing.
 3. Read the file back and reply in one line with what is kept.
+
+## An answer to the morning brief's Step line
+
+The brief's line 2 names the day's goal step, picked by `goal_step.py`, never by you. The owner's one-word reply answers the step the brief named that morning, and only on that day; on another day, or with no Step line in today's brief, the word is an ordinary message.
+
+- `solved` (a LeetCode step): run `python3 /home/node/.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily.py done <slug>`, the slug from the step's link (`leetcode.com/problems/<slug>/`), then reply as leetcode-daily's chat rules say: "Recorded" and the slug, with no quiz. Never record a problem the owner solved with help from a solution.
+- `done` (a design step): run `python3 /home/node/.openclaw/agents/kit/workspace/skills/lens-replies/goal_step.py done-design` (it marks the design the brief named, the next undone one), then keep the interview floor the way "A floors line" says: append `- <lanes> ...` with the interview lane y and every other lane as the day's last Floors line already has it, or n. Reply as the lens page's Replies section says for a floors line.
+- `done` (a referral step): same floors line; nothing else is recorded, since Kit cannot see the message the owner sent.
+- `send` (an application step): the decision is the owner's, so the tool calls inside it ask nothing more. Pass their words through the relay as the secondmate-relay skill's Send section says for a relayed ask: the body is `task: ` followed by their words verbatim ("send"), then one line `> context: send the <company> application, <role>, drafted and marked ready to send in career-ops' tracker (repo: career-ops)`. The crew submits it after the owner signs in, as CAK-12 does; say "Sent to the crew" with the id, never that the application was submitted.
+
+A step the owner does not answer sends nothing more: an application step repeats on the next application day, and the others do not.
 
 ## A win or a slip
 

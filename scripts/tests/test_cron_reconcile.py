@@ -787,7 +787,10 @@ def test_no_command_row_runs_on_a_20_s_cap(tmp_path):
 
 # The gym step as the live prompt held it: the script read a retired log folder.
 PLAN_ASSUMED = (
-    "7. Plan: read the day's note. Without it build a short plan from today's"
+    "7. Plan: read the day's note. Learning is not yours: it reaches Denys only from"
+    " learnclaw, in its own chat. Never add a learning objective, practical output,"
+    ' goal, topic or exercise; learning blocks stay labelled "learning (learnclaw)".'
+    " Without it build a short plan from today's"
     ' calendar alone (mark assumed blocks "(assumed)").\n'
 )
 GYM_JS_STEP = (
@@ -965,7 +968,10 @@ def test_apply_writes_the_watch_block_and_the_gym_step_into_one_today_brief_prom
     lens = reconcile.repo_text("scripts/cron/messages/today-brief/lens-block.md")
     assert gym in msg and "gym.js" not in msg
     card = reconcile.repo_text("scripts/cron/messages/today-brief/rich-block.md")
-    assert msg.endswith("NO_REPLY.\n\n" + block + "\n\n" + lens + "\n\n" + card)
+    step = reconcile.repo_text("scripts/cron/messages/today-brief/goal-step-block.md")
+    assert msg.endswith(
+        "NO_REPLY.\n\n" + block + "\n\n" + lens + "\n\n" + step + "\n\n" + card
+    )
     allow = box.jobs()["today-brief"]["payload"]["toolsAllow"]
     assert sorted(allow) == ["exec", "file_intake", "memory_get", "message", "read"]
     assert table(box.run("--check"))["today-brief"] == ("ok", "agrees (tb1)")

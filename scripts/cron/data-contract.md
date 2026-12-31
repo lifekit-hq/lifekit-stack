@@ -223,13 +223,18 @@ lens block, which reads the owner's lens page through memory_get and follows its
 Today brief section and the sections it names. The rich block runs `card.py brief`
 once (it reads `state/deadlines.json` and the needs-you ledger, writes the show-once
 record and `state/brief-do.json`), checks the draft with `card.py check`, and sends one
-Markdown message with the message tool.
+Markdown message with the message tool. The goal step block runs `goal_step.py pick`, which reads
+the hourly tracker copy and the design progress file and asks `daily.py next` without `--record`
+for the LeetCode problem, all read-only; the owner's replies write `goal-step.json` through the
+`lens-replies` skill.
 
 ### Reads
 
 | Store | Path | Format |
 | --- | --- | --- |
 | kit-state | `kit/workspace/state/{deadlines,heartbeat,scouts}.json` | json |
+| kit-state | `kit/workspace/state/{career-tracker,goal-step}.json` | json |
+| leetcode-daily | `learnclaw skills/leetcode-daily/problems.json` | json |
 | openclaw-runtime | `/srv/openclaw/config/agents/*/agent/openclaw-agent.sqlite` | sqlite |
 | vault | `/srv/memory/concepts/gavin-cook-lens.md` | md |
 

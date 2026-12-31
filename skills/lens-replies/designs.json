@@ -1,0 +1,13 @@
+{
+ "_comment": "The System Design Primer's eight 'System design interview questions with solutions', in its order (github.com/donnemartin/system-design-primer, README). Donne Martin, CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ . Titles are the Primer's own; goal_step.py names the step and links the solution, nothing more.",
+ "designs": [
+  {"id": "pastebin", "title": "Design Pastebin.com (or Bit.ly)"},
+  {"id": "twitter", "title": "Design the Twitter timeline and search (or Facebook feed and search)"},
+  {"id": "web_crawler", "title": "Design a web crawler"},
+  {"id": "mint", "title": "Design Mint.com"},
+  {"id": "social_graph", "title": "Design the data structures for a social network"},
+  {"id": "query_cache", "title": "Design a key-value store for a search engine"},
+  {"id": "sales_rank", "title": "Design Amazon's sales ranking by category feature"},
+  {"id": "scaling_aws", "title": "Design a system that scales to millions of users on AWS"}
+ ]
+}

@@ -62,6 +62,16 @@ units:
 # goes once the vault row carries it (a vault edit, never this repo's). An entry for an
 # existing row adds its path or formats to that row.
 rows:
+  - store: kit-state
+    path: kit/workspace/state/{career-tracker,goal-step}.json
+    format: json
+    reason: the goal step's hourly tracker copy and design progress; the vault's row needs the paths
+    remove_by: 2027-02-26
+  - store: career-ops-data
+    path: "@DATA@/data/applications.md"
+    format: md table
+    reason: career-ops' application tracker, read-only by tracker-copy; its root is host config, so the row needs the data root's path
+    remove_by: 2027-02-26
   - store: scout
     path: /var/lib/lifekit/state/scout-candidates
     format: txt

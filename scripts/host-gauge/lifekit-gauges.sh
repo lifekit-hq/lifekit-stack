@@ -310,10 +310,10 @@ section_unit() {
   local -a fixed_units=(tailscaled.service docker.service containerd.service cron.service unattended-upgrades.service)
   local timer_glob='lifekit-*.timer'
   # Timers outside the lifekit-* naming: the vault sync and rotation (named
-  # before the convention), the learn harness index sync and the media prune.
+  # before the convention), the learn harness index sync, the media prune and the career tracker copy.
   # test_unit_gauge.py fails when a timer in the repo is neither here nor
   # matched by the glob.
-  local -a fixed_timers=(memory-sync.timer memory-rotate.timer learnharness-sync.timer media-prune.timer)
+  local -a fixed_timers=(memory-sync.timer memory-rotate.timer learnharness-sync.timer media-prune.timer tracker-copy.timer)
   local -A seen=()
   local -a lines=() units timers
   local LOAD ACTIVE RESULT FILE_STATE u t timer svc runners globbed timer_active timer_file_state
