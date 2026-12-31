@@ -4358,18 +4358,23 @@ and never messages the owner.
   container found by its compose labels). It opens each agent's
   `agents/<id>/agent/openclaw-agent.sqlite` read-only and prints that day's user and
   assistant messages; the text stays in the job's memory on the host. Only conversations
-  with a message the gateway marked `senderIsOwner` are kept; cron runs and deploy smoke
-  turns are left out.
+  with a message the gateway marked `senderIsOwner` are kept. Cron runs and proof sessions
+  ("Proof runs": the CLI marks a proof turn's prompt as the owner's, and the gateway holds back
+  every delivery) are left out, and so is a turn another agent's `sessions_send` started in an
+  agent's main session (its prompt opens `[Inter-session message]`): OpenClaw hands that reply back
+  to the agent that asked and posts it to no chat. In the owner's chat such a message can join the
+  owner's running turn, whose reply does reach the owner, so the check keeps it there.
 - **Shape.** Beside the asks, a pass with no model lists Kit's messages of the day (cron runs
   included) that run past 10 lines or open with working notes, by the rules of
   `skills/kit-cards/cardshape.py` (`docs/message-format.md`, "Agent cards" and "Kit chat replies"). It
   counts what reached the owner (`scripts/unrouted/shape.py`, `delivered`): each turn's final text once,
-  nothing of a failed turn, and one copy of an answer two sessions hold. A scheduled turn counts only by
-  the copy the owner's chat keeps of what the gateway sent, never by its own texts: its cron session's, or
-  those after its cron prompt in the main session where the needs-you digest runs. Between 21 and 27 Dec
-  every Kit cron run the gateway marked delivered left such a copy, and none of the others did. A Kit
-  session with any is one item for the day, filed through the door like an unrouted ask, with no chat
-  words in it.
+  nothing of a failed turn, nothing of a proof session, and one copy of an answer two sessions hold. A
+  scheduled turn, and a turn another agent's message started in Kit's main session, counts only by the copy
+  the owner's chat keeps of what the gateway sent, never by its own texts: its cron session's, or those after
+  its cron prompt or the other agent's message in the main session where the needs-you digest runs.
+  Between 21 and 27 Dec every Kit cron run the gateway marked delivered left such a copy, and none of the
+  others did. A Kit session with any is one item for the day, filed through the door like an unrouted ask,
+  with no chat words in it.
 - **Extracting.** `claude -p` with no tools, no MCP and no settings lists the asks and
   promises of each conversation (`--model`, default `haiku`; see "Model choice" below).
 - **Receipts.** Each item of a turn needs its own: the id the model cited for it, counted

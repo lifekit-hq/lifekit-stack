@@ -9,8 +9,14 @@ lines, three working-note lines first) and its morning card.
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
@@ -92,11 +98,64 @@ def test_a_cron_run_counts_only_what_reached_the_owners_chat():
     assert unrouted.shape.shape_items(bad[:2], "2026-12-26") == []
 
 
-def test_a_deploy_smoke_turn_reaches_no_one():
-    smoke = "agent:kit:explicit:deploy-smoke-20261226"
-    assert (
-        unrouted.shape.shape_items([msg("kit", DIGEST, key=smoke)], "2026-12-26") == []
+# Intent for the proof tests below: the unrouted check files only what reached the
+# owner. The gateway holds back every delivery of a proof session, and the CLI
+# marks a proof turn's prompt as the owner's (senderIsOwner true in every proof
+# session of December), so both passes read proofs as the owner's chat: on 29 Dec
+# seven Kit ask and promise filings and on 30 Dec a shape filing came from
+# proof-kit sessions. The keys are the ones the gateway gave those turns.
+PROOF_KEYS = [
+    "agent:kit:explicit:proof-kit-20261230t215552z",  # openclaw-proof.sh turn
+    "agent:kit:explicit:deploy-smoke-kit-20261228t091500z",  # the deploy smoke
+    "agent:kit:probe",  # the runbook's probe turn
+]
+
+
+@pytest.mark.parametrize("key", PROOF_KEYS)
+def test_a_proof_session_is_neither_a_shape_breach_nor_an_owner_ask(key):
+    ask = msg(
+        "kit",
+        "Draft a long answer on the tax form",
+        key=key,
+        role="user",
+        ts="2026-12-30T21:55:52Z",
     )
+    ask["owner"] = True
+    answer = segment(DIGEST, "run-1", key=key, ts="2026-12-30T21:56:57Z")
+    assert unrouted.shape.shape_items([ask, answer], "2026-12-30") == []
+    assert unrouted.conversations([ask, answer]) == []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_check_skips_the_sessions_the_gateways_proof_rule_holds_back():
+    keys = PROOF_KEYS + [
+        "agent:kit:proof-row-x",  # a job's session:proof-row-x target
+        TG,
+        "agent:kit:main",
+        "agent:kit:explicit:ctl-1",
+        "agent:kit:explicit:proofreader-notes",
+    ]
+    rule = REPO / "compose/openclaw-gateway/plugins/intake-door/proof-run.js"
+    r = subprocess.run(
+        ["node", "--input-type=module", "-e", HELD_BACK],
+        input=json.dumps(keys),
+        env={**os.environ, "PROOF_RUN": rule.as_uri()},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    gateway = json.loads(r.stdout)
+    assert True in gateway and False in gateway
+    assert [bool(unrouted.shape.PROOF_SESSION_RE.search(k)) for k in keys] == gateway
+
+
+HELD_BACK = r"""
+import { readFileSync } from "node:fs";
+const { isProofSessionName } = await import(process.env.PROOF_RUN);
+const keys = JSON.parse(readFileSync(0, "utf8"));
+process.stdout.write(JSON.stringify(keys.map((k) => isProofSessionName(k))));
+"""
 
 
 def test_a_button_tap_is_not_an_owner_ask():
@@ -253,3 +312,53 @@ def test_a_digest_turn_the_gateway_announced_counts_as_its_chat_copy():
     (item,) = unrouted.shape.shape_items(day, "2026-12-26")
     assert item["quote"] == "1 message(s): opens with working notes"
     assert item == unrouted.shape.shape_items(day[-1:], "2026-12-26")[0]
+
+
+# Intent: the unrouted check files only what reached the owner. Another agent's
+# sessions_send starts a turn in Kit's main session, whose reply goes back to that
+# agent and is posted to no chat. The records have the shape chats.mjs printed for
+# Kit's main session on 30 Dec, when Ledger asked from its chat with the owner and
+# Kit answered in 11 lines; the words are stand-ins.
+PEER = (
+    "[Inter-session message] sourceSession=agent:finance:telegram:direct:4242"
+    " sourceChannel=telegram sourceTool=sessions_send isUser=false\n"
+    "Ledger asks: is the rent split already filed?\n"
+    "Reply with what you know."
+)
+ANSWER = "**Rent split: filed, waiting on the landlord.**\n" + "\n".join(
+    f"- Point {n}" for n in range(1, 11)
+)
+
+
+def peer_turn(key, run="run-748"):
+    prompt = msg("kit", PEER, key=key, role="user", ts="2026-12-30T17:27:56Z")
+    prompt["owner"] = False
+    return [
+        prompt,
+        segment("Checking the intake index.", run, key=key, ts="2026-12-30T17:28:49Z"),
+        segment(ANSWER, run, key=key, ts="2026-12-30T17:28:50Z"),
+    ]
+
+
+def test_kits_answer_to_another_agent_in_its_main_session_is_no_shape_breach():
+    assert unrouted.shape.shape_items(peer_turn("agent:kit:main"), "2026-12-30") == []
+    # In the owner's chat a peer message can join the owner's running turn, whose
+    # reply does reach the owner, so the same records there still count.
+    (item,) = unrouted.shape.shape_items(peer_turn(TG), "2026-12-30")
+    assert item["quote"] == "1 message(s): 11 lines, at most 10"
+
+
+def test_kits_answer_to_another_agent_is_not_read_as_the_owners_chat():
+    # On 15 Dec the owner asked in Kit's main session, and minutes later another
+    # agent's message started a turn there; the same order here.
+    main = "agent:kit:main"
+    ask = msg("kit", "Please file the tax form", role="user", ts="2026-12-30T17:20:00Z")
+    ask["owner"] = True
+    reply = segment(
+        "Filed as ev-1a2b3c4d5e6f.", "r", key=main, ts="2026-12-30T17:20:40Z"
+    )
+    (conv,) = unrouted.conversations([ask, reply] + peer_turn(main))
+    assert [m["text"] for m in conv.messages] == [
+        "Please file the tax form",
+        "Filed as ev-1a2b3c4d5e6f.",
+    ]

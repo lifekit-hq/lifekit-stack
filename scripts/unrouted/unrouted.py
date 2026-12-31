@@ -11,7 +11,7 @@ This job is the mechanical safety net behind it. Once a day it:
      MAX_BACKFILL_DAYS of them, read-only from the gateway session store (chats.mjs, run in the gateway
      through `docker exec`; the text stays in memory on the host);
   2. keeps the conversations the owner took part in (a message the gateway
-     marked senderIsOwner), leaving out cron runs and deploy smoke turns;
+     marked senderIsOwner), leaving out cron runs, proofs and answers to agents;
   3. has a model list the owner's asks and the agent's promises in each
      conversation (`claude -p`, no tools, no MCP, no settings; the cheapest
      model that passes the replay test, docs/runbook.md);
@@ -124,8 +124,8 @@ DOOR_JS = (
     'const got = await file(JSON.parse(s), "unrouted-check");'
     'process.stdout.write(JSON.stringify(got) + "\\n");'
 )
-# Not conversations with the owner: scheduled runs and the deploy smoke turn.
-SKIP_SESSION_RE = re.compile(r":cron:|:explicit:deploy-smoke-")
+# Not conversations with the owner: scheduled runs and proof sessions.
+SKIP_SESSION_RE = re.compile(rf":cron:|{shape.PROOF_SESSION_RE.pattern}")
 
 EVENT_RE = re.compile(r"\bev-[0-9a-f]{12}\b")
 SPOOL_RE = re.compile(r"\bspool:[0-9a-f]{16}\b")
@@ -273,7 +273,7 @@ class Conversation:
 def conversations(messages: list[dict[str, Any]]) -> list[Conversation]:
     """The owner's conversations of the day, one per agent session, in time order."""
     by_key: dict[tuple[str, str], Conversation] = {}
-    for m in (m for m in messages if not shape.is_tap(m)):
+    for m in shape.owner_chat(messages):
         agent = str(m.get("agent") or "")
         key = str(m.get("session_key") or "")
         if not agent or SKIP_SESSION_RE.search(key) or parse_ts(m.get("ts")) is None:
