@@ -28,6 +28,7 @@
   "mcp__openclaw__process",
   "mcp__openclaw__progress_card",
   "mcp__openclaw__read",
+  "mcp__openclaw__screen",
   "mcp__openclaw__session_status",
   "mcp__openclaw__sessions_history",
   "mcp__openclaw__sessions_list",
