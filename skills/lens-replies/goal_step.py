@@ -37,7 +37,10 @@ import sys
 import zoneinfo
 from pathlib import Path
 
-STATE = os.environ.get("GOAL_STEP_STATE") or "/home/node/.openclaw/agents/kit/workspace/state"
+STATE = (
+    os.environ.get("GOAL_STEP_STATE")
+    or "/home/node/.openclaw/agents/kit/workspace/state"
+)
 DAILY = os.environ.get("GOAL_STEP_DAILY") or (
     "/home/node/.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily.py"
 )
@@ -70,7 +73,9 @@ def leetcode_step(day: dt.date) -> dict:
     )
     lines = out.stdout.splitlines()
     if out.returncode != 0:
-        raise SystemExit(f"daily.py next failed ({out.returncode}): {out.stderr.strip()[:200]}")
+        raise SystemExit(
+            f"daily.py next failed ({out.returncode}): {out.stderr.strip()[:200]}"
+        )
     if not lines or lines[0] != "SEND" or len(lines) < 3:
         return none(lines[0] if lines else "daily.py printed nothing")
     title, link = lines[1], lines[2]
@@ -82,7 +87,9 @@ def leetcode_step(day: dt.date) -> dict:
 
 def design_state() -> list[str]:
     try:
-        return list(json.loads((Path(STATE) / "goal-step.json").read_text())["designs_done"])
+        return list(
+            json.loads((Path(STATE) / "goal-step.json").read_text())["designs_done"]
+        )
     except (OSError, ValueError, KeyError):
         return []
 
@@ -142,7 +149,9 @@ def application_step(day: dt.date) -> dict:
             "line": f"**Step:** send the {r['company']} application, {r['role']}: CV and letter ready · reply send",
         }
     scored = [
-        r for r in rows if r["status"] == "Evaluated" and isinstance(r["score"], (int, float))
+        r
+        for r in rows
+        if r["status"] == "Evaluated" and isinstance(r["score"], (int, float))
     ]
     if not scored:
         return none("no draft waits and no open company has a score")
@@ -199,7 +208,11 @@ def main() -> None:
     if args.cmd == "done-design":
         done_design(args.id)
         return
-    day = dt.date.fromisoformat(getattr(args, "date", "")) if getattr(args, "date", "") else today()
+    day = (
+        dt.date.fromisoformat(getattr(args, "date", ""))
+        if getattr(args, "date", "")
+        else today()
+    )
     print(json.dumps(pick(day), ensure_ascii=False))
 
 

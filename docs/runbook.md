@@ -3381,7 +3381,7 @@ deadline in the message until the owner says it is done or snoozes it; the row's
   is filed as a failed source. Operator steps, after the merge has deployed, as the admin account from `/srv/lifekit-stack`:
 
   ```bash
-  CAREER_OPS_DATA_ROOT=<career-ops data root> CAREER_COPY_USER=<account owning it> scripts/tracker-copy/install-tracker-copy.sh
+  CAREER_OPS_DATA_ROOT=<career-ops data root> scripts/tracker-copy/install-tracker-copy.sh
   # mark a finished draft: career-ops' own writer, from the career-ops checkout
   node set-status.mjs <#> Evaluated --note "ready to send: CV and letter drafted"
   python3 scripts/cron/reconcile.py apply   # the GOAL-STEP block and the learning-rule fix

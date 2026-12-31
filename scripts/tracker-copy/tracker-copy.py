@@ -58,7 +58,9 @@ def main() -> int:
     src = Path(sys.argv[1]) / "data" / "applications.md"
     rows = parse(src.read_text(encoding="utf-8"))
     if not rows:
-        print(f"{src} holds no tracker row: the copy is kept as it was", file=sys.stderr)
+        print(
+            f"{src} holds no tracker row: the copy is kept as it was", file=sys.stderr
+        )
         return 1
     out = Path(sys.argv[2])
     out.parent.mkdir(parents=True, exist_ok=True)

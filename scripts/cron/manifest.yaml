@@ -588,7 +588,9 @@ jobs:
           - replace:
               - {old: *old-learning-rule, new: "Learning is not yours: lessons, quizzes and LearnHarness goals reach"}
               - old: "Never add a learning objective, practical output, goal, topic or exercise;"
-                new: "{{file:scripts/cron/messages/today-brief/learning-exception.md}} Never add a learning objective, practical output, goal, topic or exercise of your own;"
+                new: >-
+                  {{file:scripts/cron/messages/today-brief/learning-exception.md}} Never add a
+                  learning objective, practical output, goal, topic or exercise of your own;
           # A row carrying the card's wording of the same rule.
           - replace:
               - old: >-

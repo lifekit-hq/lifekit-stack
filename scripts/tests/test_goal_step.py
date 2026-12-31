@@ -53,7 +53,9 @@ def state(tmp_path):
 def copy(root: Path, out: Path, stamp: str | None = "2027-01-04T07:20:00Z") -> None:
     r = subprocess.run(
         [sys.executable, str(COPY), str(root), str(out / "career-tracker.json")],
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert r.returncode == 0, r.stderr
     if stamp:
@@ -74,7 +76,9 @@ def pick(vault, out: Path, day: str) -> dict:
             "LEARNING_TODAY": day,
             "LEETCODE_TODAY": day,
         },
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
@@ -92,12 +96,18 @@ def test_monday_wednesday_friday_name_the_problem_daily_py_would_send(vault, sta
     assert "pattern" not in step["line"].lower()
     # Looking records nothing: the same problem is still the next one, and 17:30 still sends it.
     assert pick(vault, out, WED)["line"] == step["line"]
-    assert daily(vault, "next", "--record", day=MON).stdout.splitlines()[1:] == first[1:]
+    assert (
+        daily(vault, "next", "--record", day=MON).stdout.splitlines()[1:] == first[1:]
+    )
     assert pick(vault, out, FRI)["kind"] == "leetcode"
 
 
 def test_sunday_has_no_step(vault, state):
-    assert pick(vault, state[1], SUN) == {"kind": "none", "line": None, "why": "Sunday has no step"}
+    assert pick(vault, state[1], SUN) == {
+        "kind": "none",
+        "line": None,
+        "why": "Sunday has no step",
+    }
 
 
 def test_tuesday_names_mongodb_first_then_the_next_draft_after_it_is_sent(vault, state):
@@ -112,18 +122,27 @@ def test_tuesday_names_mongodb_first_then_the_next_draft_after_it_is_sent(vault,
     # A missed step repeats on the next application day.
     copy(root, out, stamp="2027-01-07T07:20:00Z")
     assert pick(vault, out, THU)["line"] == step["line"]
-    (root / "data/applications.md").write_text(TRACKER.replace("| MongoDB | Software Engineer 3, Search Developer | N/A | Evaluated", "| MongoDB | Software Engineer 3, Search Developer | N/A | Applied"))
+    (root / "data/applications.md").write_text(
+        TRACKER.replace(
+            "| MongoDB | Software Engineer 3, Search Developer | N/A | Evaluated",
+            "| MongoDB | Software Engineer 3, Search Developer | N/A | Applied",
+        )
+    )
     copy(root, out, stamp="2027-01-07T07:30:00Z")
     assert pick(vault, out, THU)["company"] == "Fin"
 
 
 def test_with_no_draft_the_top_scored_open_company_gets_a_referral_step(vault, state):
     root, out = state
-    (root / "data/applications.md").write_text(TRACKER.replace("ready to send", "drafted"))
+    (root / "data/applications.md").write_text(
+        TRACKER.replace("ready to send", "drafted")
+    )
     copy(root, out)
     step = pick(vault, out, TUE)
     assert (step["kind"], step["company"]) == ("referral", "SS&C Technologies")
-    assert step["line"].startswith("**Step:** ask someone for a referral at SS&C Technologies (")
+    assert step["line"].startswith(
+        "**Step:** ask someone for a referral at SS&C Technologies ("
+    )
 
 
 def test_a_missing_or_old_tracker_copy_names_no_application(vault, state):
@@ -147,10 +166,30 @@ def test_saturday_walks_the_primers_eight_designs_from_pastebin(vault, state):
     step = pick(vault, out, SAT)
     assert step["kind"] == "design"
     assert step["line"].startswith("**Step:** design Pastebin.com (or Bit.ly) (")
-    assert "CC BY 4.0" in step["line"] and "solutions/system_design/pastebin/README.md" in step["line"]
-    for expected in ("twitter", "web_crawler", "mint", "social_graph", "query_cache", "sales_rank", "scaling_aws"):
-        r = subprocess.run([sys.executable, str(STEP), "done-design"], env={**os.environ, "GOAL_STEP_STATE": str(out)}, capture_output=True, text=True)
+    assert (
+        "CC BY 4.0" in step["line"]
+        and "solutions/system_design/pastebin/README.md" in step["line"]
+    )
+    for expected in (
+        "twitter",
+        "web_crawler",
+        "mint",
+        "social_graph",
+        "query_cache",
+        "sales_rank",
+        "scaling_aws",
+    ):
+        r = subprocess.run(
+            [sys.executable, str(STEP), "done-design"],
+            env={**os.environ, "GOAL_STEP_STATE": str(out)},
+            capture_output=True,
+            text=True,
+        )
         assert r.returncode == 0, r.stderr
         assert expected in pick(vault, out, SAT)["line"]
-    subprocess.run([sys.executable, str(STEP), "done-design"], env={**os.environ, "GOAL_STEP_STATE": str(out)}, check=True)
+    subprocess.run(
+        [sys.executable, str(STEP), "done-design"],
+        env={**os.environ, "GOAL_STEP_STATE": str(out)},
+        check=True,
+    )
     assert pick(vault, out, SAT)["why"] == "all eight designs are done"

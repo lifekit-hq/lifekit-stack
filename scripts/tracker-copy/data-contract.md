@@ -21,8 +21,7 @@ root is host config (`@DATA@`, filled in by the installer), a read-only mount of
 
 | Store | Path | Format | Writer |
 | --- | --- | --- | --- |
-| tracker-copy | `/var/lib/lifekit/career-tracker/career-tracker.json` | json | tracker-copy.py |
-| kit-state | `kit/workspace/state/career-tracker.json` | json | install (ExecStartPost) |
+| kit-state | `kit/workspace/state/career-tracker.json` | json | tracker-copy.py |
 
 ### Never touches
 
