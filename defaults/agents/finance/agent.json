@@ -17,7 +17,8 @@
           "fs": { "workspaceOnly": true },
           "deny": [
             "google-workspace__manage_event",
-            "google-workspace__send_gmail_message"
+            "google-workspace__send_gmail_message",
+            "screen"
           ]
         }
       }
