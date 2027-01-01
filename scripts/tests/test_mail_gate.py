@@ -1,17 +1,18 @@
 """The mail-gate gateway plugin and its ensure script (docs/runbook.md, "Mail gate").
 
-Intent: the owner's choices (LIS-703, Dec 29): a mail to the owner's own address or a
-merchant's support desk on the trusted list needs no Send tap; any other address needs
-one Send tap on Kit's ask, which names every such address, and that one tap covers the
-whole job's mail to them for an hour in the chat where Kit asked. A reply-all that
-takes its addresses from the thread is refused; the check covers every agent.
+Intent: the owner's choices (LIS-703, Dec 29; LIS-473, the second prompt): a mail to
+the owner's own address or a merchant's support desk on the trusted list needs no
+approval; any other address, and any attachment, goes only after the owner taps Allow
+once on OpenClaw's plugin approval, which the gate builds from the send's real to, cc
+and bcc, and that one yes covers the whole job's mail to them for an hour in the chat
+where it was given. A reply-all that takes its addresses from the thread is refused;
+the check covers every agent.
 
 The plugin is loaded in node against a stand-in plugin API that keeps its two
-hooks; each step plays one hook event. An answered ask_user result is built the
-way OpenClaw 2026.12.14's ask_user builds it (`answeredResult`): the text
-`<header>: <labels>` and details `{status: "answered", answers: {answers:
-{<question id>: [labels]}}}`, the shape `question.resolve` takes. The ask is the
-needs-you skill's reply ask as `needs_you.py reply` writes it.
+hooks; each step plays one hook event, and a step's fifth item is the owner's decision
+on the approval that step returns (the host calls its onResolution). An answered
+ask_user result is built the way OpenClaw 2026.12.14's ask_user builds it
+(`answeredResult`), the shape the calendar's Add answer and the Decide check read.
 """
 
 from __future__ import annotations
@@ -43,9 +44,11 @@ const realNow = Date.now;
   logger: { info() {}, warn() {} },
 });
 const out = [];
-for (const [hook, event, ctx, now] of JSON.parse(steps)) {
+for (const [hook, event, ctx, now, decision] of JSON.parse(steps)) {
   Date.now = now === null ? realNow : () => now;
-  out.push((await hooks[hook](event, ctx)) ?? null);
+  const got = (await hooks[hook](event, ctx)) ?? null;
+  if (decision && got?.requireApproval) await got.requireApproval.onResolution(decision);
+  out.push(got);
 }
 process.stdout.write(JSON.stringify(out));
 """
@@ -102,8 +105,8 @@ def after(event, ctx=KIT, now=T0):
     return ["after_tool_call", event, ctx, now]
 
 
-def before(event, ctx=KIT, now=T0 + MINUTE):
-    return ["before_tool_call", event, ctx, now]
+def before(event, ctx=KIT, now=T0 + MINUTE, decision=None):
+    return ["before_tool_call", event, ctx, now, decision]
 
 
 # The trusted list the owner keeps in the state folder, one address per line: the
@@ -148,25 +151,119 @@ def refused(result):
 
 
 @needs_node
-def test_a_send_with_no_send_answer_is_refused_and_says_how_to_ask():
-    (got,) = play(before(send()))
-    assert refused(got)
-    assert "Nothing was sent" in got["blockReason"]
-    assert "ask_user" in got["blockReason"]
+def asks(result):
+    """The approval a send raised: the plugin's requireApproval, or None."""
+    return result.get("requireApproval") if isinstance(result, dict) else None
+
+
+TELEGRAM = {"agentId": "kit", "sessionKey": "agent:kit:telegram:direct:424242"}
+SECOND_PROMPT = (
+    "Send this reply to ana@example.com?\nFriday works.\nSee you then.\n"
+    "(call reply-18f3a0b1c2d3e4f5)"
+)
+YES = "allow-once"
 
 
 @needs_node
-def test_one_send_tap_covers_the_retries_and_follow_ups_to_the_named_address():
+def test_a_send_off_the_trusted_list_asks_for_approval_naming_its_real_recipients():
+    (got,) = play(
+        before(
+            send(
+                to=f"Ana <{ADDRESS}>",
+                cc="lee@example.com",
+                bcc="boss@example.com; owner@example.com",
+            )
+        )
+    )
+    approval = asks(got)
+    assert approval and "block" not in got
+    assert approval["allowedDecisions"] == ["allow-once", "deny"]
+    assert approval["timeoutMs"] == 600_000
+    assert len(approval["title"]) <= 80 and len(approval["description"]) <= 512
+    for field in (
+        "to: Ana <ana@example.com>",
+        "cc: lee@example.com",
+        "bcc: boss@example.com; owner@example.com",
+    ):
+        assert field in approval["description"]
+    scope = approval["scope"]
+    assert scope["kind"] == "message-send" and scope["audience"] == "external"
+    # The trusted owner address is not asked about; the three others are.
+    assert scope["recipients"] == [
+        "ana@example.com",
+        "lee@example.com",
+        "boss@example.com",
+    ]
+    assert scope["recipientCount"] == 4
+
+
+@needs_node
+def test_the_approval_is_built_from_the_call_not_from_any_ask_user_wording():
+    # A Send answer to a question that names the address lets nothing through any more.
+    got = play(
+        after(ask("Send", question=f"Send this reply to {ADDRESS}?")), before(send())
+    )
+    assert asks(got[1])
+
+
+@needs_node
+def test_a_long_recipient_list_is_cut_at_the_gateways_cap_and_scope_shows_five():
+    many = ", ".join(f"person{i}@example.com" for i in range(60))
+    (got,) = play(before(send(to=many)))
+    approval = asks(got)
+    assert len(approval["description"]) == 512 and approval["description"].endswith("…")
+    assert len(approval["scope"]["recipients"]) == 5
+
+
+@needs_node
+def test_an_allow_once_covers_the_retries_and_follow_ups_to_those_addresses_for_the_hour():
     # LIS-703 part 2: one yes covers the whole job, retries and follow-ups included.
     got = play(
-        after(ask("Send (Recommended)")),
+        before(send(), decision=YES),
         before(send()),
-        before(send()),
-        before(send(to=f"Ana <{ADDRESS}>", subject="Re: Re: Ana's lease")),
+        before(send(subject="Re: Re: Ana's lease")),
         before(send(to="boss@example.com")),
     )
-    assert got[1:4] == [None, None, None]
-    assert refused(got[4])
+    assert asks(got[0]) and got[1:3] == [None, None]
+    assert asks(got[3])
+
+
+@needs_node
+@pytest.mark.parametrize("decision", ["deny", "timeout", "cancelled"])
+def test_no_yes_keeps_nothing(decision):
+    got = play(before(send(), decision=decision), before(send()))
+    assert asks(got[1])
+
+
+@needs_node
+def test_an_allow_once_is_kept_for_one_hour():
+    got = play(
+        before(send(), now=T0, decision=YES),
+        before(send(), now=T0 + 59 * MINUTE),
+        before(send(), now=T0 + 61 * MINUTE),
+    )
+    assert got[1] is None
+    assert asks(got[2])
+
+
+@pytest.mark.parametrize(
+    "ctx",
+    [
+        {"agentId": "kit", "sessionKey": "agent:kit:cron-1"},
+        {"agentId": "finance", "sessionKey": "agent:kit:main"},
+    ],
+    ids=["other-session", "other-agent"],
+)
+@needs_node
+def test_a_yes_covers_only_the_chat_and_agent_where_it_was_given(ctx):
+    got = play(before(send(), decision=YES), before(send(), ctx=ctx))
+    assert asks(got[1])
+
+
+@needs_node
+def test_a_telegram_yes_does_not_cover_the_app_session():
+    got = play(before(send(), ctx=TELEGRAM, decision=YES), before(send(), ctx=KIT))
+    assert asks(got[1])
 
 
 @pytest.mark.parametrize(
@@ -175,20 +272,18 @@ def test_one_send_tap_covers_the_retries_and_follow_ups_to_the_named_address():
     ids=["owner", "owner-as-named", "merchant-support-desk"],
 )
 @needs_node
-def test_mail_to_a_trusted_address_needs_no_send_answer(to):
-    # LIS-703 part 1: no Send ask for the owner's own address or a merchant's support desk.
+def test_mail_to_a_trusted_address_needs_no_approval(to):
+    # LIS-703 part 1: none for the owner's own address or a merchant's support desk.
     assert play(before(send(to=to)))[0] is None
 
 
 @needs_node
-def test_a_trusted_address_alongside_an_untrusted_one_still_needs_its_send_answer():
+def test_a_trusted_address_alongside_an_untrusted_one_still_asks():
     got = play(
-        before(send(to="owner@example.com", cc=ADDRESS)),
-        after(ask("Send")),
+        before(send(to="owner@example.com", cc=ADDRESS), decision=YES),
         before(send(to="owner@example.com", cc=ADDRESS)),
     )
-    assert refused(got[0])
-    assert got[2] is None
+    assert asks(got[0]) and got[1] is None
 
 
 @pytest.mark.parametrize(
@@ -196,137 +291,47 @@ def test_a_trusted_address_alongside_an_untrusted_one_still_needs_its_send_answe
 )
 @needs_node
 def test_an_address_off_the_trusted_list_still_asks(to):
-    assert refused(play(before(send(to=to)))[0])
+    assert asks(play(before(send(to=to)))[0])
 
 
 @needs_node
 def test_without_a_trusted_list_every_mail_still_asks():
-    assert refused(play(before(send(to="owner@example.com")), listed=None)[0])
+    assert asks(play(before(send(to="owner@example.com")), listed=None)[0])
 
 
 @pytest.mark.parametrize(
-    "line",
-    ["# owner@example.com", "owner@example.com,", "Owner <owner@example.com"],
-    ids=["commented-out", "trailing-comma-word", "unclosed-angle"],
+    "line", ["owner@example.com@", "owner", "@example.com", "  # owner@example.com"]
 )
 @needs_node
 def test_a_list_line_that_is_not_a_whole_address_trusts_nothing(line):
-    assert refused(play(before(send(to="owner@example.com")), listed=line)[0])
+    assert asks(play(before(send(to="owner@example.com")), listed=line + "\n")[0])
 
 
-# The connector takes an attachment as a path, a url or base64 content (docs/google-mcp-setup.md).
-ATTACHED = [
-    {"attachment_path": "/home/node/.openclaw/media/lease.pdf"},
-    {"attachments": [{"filename": "lease.pdf", "mime_type": "application/pdf"}]},
-    {"attachments": ["lease.pdf"]},
-    {"attachments": [{"url": "https://files.example/lease.pdf"}]},
-    {
-        "attachments": [
-            {"path": "/home/node/.openclaw/media/lease.pdf", "content": "JVBERi0x"}
-        ]
-    },
-]
-ATTACHED_IDS = ["path-field", "object-list", "name-list", "url", "path-with-bytes"]
-
-
-@pytest.mark.parametrize("attachment", ATTACHED, ids=ATTACHED_IDS)
 @needs_node
-def test_a_mail_with_an_attachment_asks_even_to_a_trusted_address(attachment):
-    # LIS-697: the trusted skip covers the recipients the owner named, never an attachment.
-    got = play(before(send(to="owner@example.com", **attachment)))
-    assert refused(got[0])
-    assert "each attachment" in got[0]["blockReason"]
-
-
-@pytest.mark.parametrize("attachment", ATTACHED, ids=ATTACHED_IDS)
-@needs_node
-def test_a_send_ask_that_names_the_attachment_lets_the_mail_through(attachment):
-    question = "Send lease.pdf to owner@example.com? (call reply-18f3a0b1c2d3e4f5)"
+def test_an_allow_once_covers_no_address_it_did_not_name():
     got = play(
-        after(ask("Send", question=question)),
-        before(send(to="owner@example.com", **attachment)),
+        before(send(to=ADDRESS), decision=YES),
+        before(send(to=f"{ADDRESS}, boss@example.com")),
+    )
+    assert asks(got[1])
+    assert got[1]["requireApproval"]["scope"]["recipients"] == [
+        ADDRESS,
+        "boss@example.com",
+    ]
+
+
+@needs_node
+def test_addresses_match_without_case():
+    got = play(
+        before(send(to=ADDRESS), decision=YES), before(send(to="ANA@Example.com"))
     )
     assert got[1] is None
 
 
 @needs_node
-def test_an_inline_attachment_with_no_name_always_asks():
-    question = "Send lease.pdf to owner@example.com? (call reply-18f3a0b1c2d3e4f5)"
-    got = play(
-        after(ask("Send", question=question)),
-        before(send(to="owner@example.com", attachments=[{"content": "JVBERi0x"}])),
-    )
-    assert refused(got[1])
-
-
-@needs_node
-def test_an_empty_attachment_list_is_no_attachment():
-    assert play(before(send(to="owner@example.com", attachments=[])))[0] is None
-
-
-@needs_node
-def test_an_attachment_the_send_ask_does_not_name_is_refused():
-    question = "Send the lease note to ana@example.com? (call reply-18f3a0b1c2d3e4f5)"
-    got = play(
-        after(ask("Send", question=question)),
-        before(send(to=ADDRESS, attachment_path="/home/node/.openclaw/media/tax.pdf")),
-    )
-    assert refused(got[1])
-
-
-@needs_node
-def test_the_trusted_path_keeps_every_other_send_check():
-    got = play(
-        before(send(to="owner@example.com", reply_all=True)),
-        before(send(to="owner@example.com", cc="owner@example.com; x@@example.com")),
-        before(send(to="owner@example.com"), ctx={"agentId": "kit"}),
-    )
-    assert all(refused(result) for result in got)
-    assert "reply_all" in got[0]["blockReason"]
-
-
-@needs_node
-def test_a_typed_send_answer_counts_and_the_address_is_matched_without_case():
-    got = play(after(ask("send")), before(send(to="ANA@Example.com")))
-    assert got[1] is None
-
-
-@pytest.mark.parametrize(
-    "answer", ["Skip", "Send it to everyone", "Send nothing", None]
-)
-@needs_node
-def test_any_answer_but_send_lets_nothing_through(answer):
-    assert refused(play(after(ask(answer)), before(send()))[1])
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [
-        {"cc": "boss@example.com"},
-        {"bcc": "Boss <boss@example.com>"},
-        {"to": f"Ana <{ADDRESS}>, boss@example.com"},
-    ],
-    ids=["cc", "bcc", "second-to"],
-)
-@needs_node
-def test_an_address_the_ask_did_not_name_is_refused(extra):
-    assert refused(play(after(ask("Send")), before(send(**extra)))[1])
-
-
-@needs_node
-def test_every_address_the_ask_names_may_be_used_together():
-    question = "Send the lease note to ana@example.com, cc boss@example.com? (call x)"
-    got = play(
-        after(ask("Send", question=question)),
-        before(send(cc="boss@example.com")),
-    )
-    assert got[1] is None
-
-
-@needs_node
-def test_reply_all_is_refused_even_after_a_send_tap():
-    got = play(after(ask("Send")), before(send(reply_all=True)))
-    assert refused(got[1]) and "reply_all" in got[1]["blockReason"]
+def test_reply_all_is_refused_and_never_asked():
+    got = play(before(send(reply_all=True), decision=YES))
+    assert refused(got[0]) and "reply_all" in got[0]["blockReason"]
 
 
 @pytest.mark.parametrize(
@@ -335,220 +340,19 @@ def test_reply_all_is_refused_even_after_a_send_tap():
     ids=["empty", "no-address", "unreadable", "broken-second"],
 )
 @needs_node
-def test_a_recipient_the_gate_cannot_read_is_refused(to):
-    assert refused(play(after(ask("Send")), before(send(to=to)))[1])
+def test_a_recipient_the_gate_cannot_read_is_refused_and_never_asked(to):
+    assert refused(play(before(send(to=to)))[0])
 
 
 @needs_node
-def test_a_send_tap_is_kept_for_one_hour():
-    got = play(
-        after(ask("Send")),
-        before(send(), now=T0 + 59 * MINUTE),
-        after(ask("Send")),
-        before(send(), now=T0 + 61 * MINUTE),
-    )
-    assert got[1] is None
-    assert refused(got[3])
-
-
-@pytest.mark.parametrize(
-    "ctx",
-    [
-        {"agentId": "kit", "sessionKey": "agent:kit:telegram:direct:424242"},
-        {"agentId": "finance", "sessionKey": "agent:kit:main"},
-        {"agentId": "kit"},
-    ],
-    ids=["other-chat", "other-agent", "no-session"],
-)
-@needs_node
-def test_a_tap_covers_only_the_chat_and_agent_where_it_was_asked(ctx):
-    assert refused(play(after(ask("Send")), before(send(), ctx=ctx))[1])
-
-
-# LIS-473 part digest-card, the owner's pick mail_yes = telegram: a Send answer in
-# the Decide turn is followed by this second prompt, asked in Kit's
-# Telegram chat, and the gate keeps the answer for that session as it does in the app.
-TELEGRAM = {"agentId": "kit", "sessionKey": "agent:kit:telegram:direct:424242"}
-SECOND_PROMPT = (
-    "Send this reply to ana@example.com?\nFriday works.\nSee you then.\n"
-    "(call reply-18f3a0b1c2d3e4f5)"
-)
-
-
-@needs_node
-def test_a_send_passes_in_kits_telegram_chat_after_the_second_prompts_send_answer():
-    got = play(
-        before(send(), ctx=TELEGRAM),
-        after(ask("Send", question=SECOND_PROMPT, qid="send_mail"), ctx=TELEGRAM),
-        before(send(), ctx=TELEGRAM),
-        before(send(), ctx=TELEGRAM),
-    )
-    assert refused(got[0])
-    assert got[2] is None
-    assert got[3] is None
-
-
-@needs_node
-def test_a_telegram_send_answer_does_not_cover_the_app_session():
-    got = play(
-        after(ask("Send", question=SECOND_PROMPT, qid="send_mail"), ctx=TELEGRAM),
-        before(send(), ctx=KIT),
-    )
-    assert refused(got[1])
-
-
-# A bug fixed here: Kit's prompt named the address in bold ("Send this reply to
-# **<address>**?"), the owner answered Send, and the send to that address was
-# refused, because * is also a legal address character and the gate read
-# "**<address>" from the question. An ask_user question is Markdown that Telegram
-# shows rendered (OpenClaw's ask-user docs), so the gate reads an address as the
-# owner sees it. Each shape here shows the addresses the test sends to, and nothing
-# else, in OpenClaw 2026.12.14's Telegram renderer (markdownToTelegramHtml).
-def marked_prompt(named):
-    return f"Send this reply to {named}?\nFriday works.\nSee you then.\n(call reply-18f3a0b1c2d3e4f5)"
-
-
-@pytest.mark.parametrize(
-    "named, recipients",
-    [
-        ("**ana@example.com**", {}),
-        ("__ana@example.com__", {}),
-        ("*ana@example.com*", {}),
-        ("_ana@example.com_", {}),
-        ("***ana@example.com***", {}),
-        ("`ana@example.com`", {}),
-        ("**`ana@example.com`**", {}),
-        ("[ana@example.com](mailto:ana@example.com)", {}),
-        ("[**ana@example.com**](mailto:ana@example.com)", {}),
-        ("**Ana** <ana@example.com>", {}),
-        ("'ana@example.com'", {}),
-        ("**ana@example.com and bo@example.com**", {"cc": "bo@example.com"}),
-        (r"ana\_lee@example.com", {"to": "ana_lee@example.com"}),
-        (
-            "ana_lee@example.com, cc bo_ray@example.com",
-            {"to": "ana_lee@example.com", "cc": "bo_ray@example.com"},
-        ),
-    ],
-    ids=[
-        "bold",
-        "bold-underscores",
-        "italic",
-        "italic-underscores",
-        "bold-italic",
-        "code",
-        "bold-code",
-        "link",
-        "bold-link",
-        "bold-name-angle-address",
-        "single-quoted",
-        "bold-phrase-of-two",
-        "escaped-underscore",
-        "underscores-inside-addresses",
-    ],
-)
-@needs_node
-def test_a_send_answer_to_a_question_naming_the_address_in_markdown_lets_it_through(
-    named, recipients
-):
-    got = play(
-        after(ask("Send", question=marked_prompt(named), qid="send"), ctx=TELEGRAM),
-        before(send(**{"to": ADDRESS, **recipients}), ctx=TELEGRAM),
-    )
-    assert got[1] is None
-
-
-# A question names an address only where the gate's reading is the text OpenClaw's
-# renderer shows: a link shows its text and a reference definition nothing, so an
-# address only there is not named, and a question with HTML, a control or invisible
-# character ("an\x08a@" or "an\u200ba@example.com" shows ana@example.com), or a mark
-# that may stay in an address ("*Ana,\nat a*b@example.com" shows "at ab@example.com")
-# names none.
-@pytest.mark.parametrize(
-    "named, to",
-    [
-        ("**ana@example.com**", "bo@example.com"),
-        ("**ana@example.com**", "**ana@example.com"),
-        ("[Ana](mailto:ana@example.com)", ADDRESS),
-        ("[Ana][1]", ADDRESS),
-        ('<a href="mailto:ana@example.com">Ana</a>', ADDRESS),
-        ("[bo@example.com](mailto:ana@example.com)", ADDRESS),
-        ("an\x08a@example.com", "a@example.com"),
-        ("an\u200ba@example.com", "a@example.com"),
-        ("*Ana,\nat a*b@example.com", "a*b@example.com"),
-    ],
-    ids=[
-        "other-address",
-        "mark-copied-into-to",
-        "link-target-only",
-        "reference-link-only",
-        "html-link-only",
-        "link-text-names-another",
-        "control-character-inside-an-address",
-        "zero-width-space-inside-an-address",
-        "mark-left-in-an-address",
-    ],
-)
-@needs_node
-def test_a_send_answer_covers_no_address_the_owner_did_not_see_in_the_question(
-    named, to
-):
-    question = marked_prompt(named) + "\n\n[1]: mailto:ana@example.com"
-    got = play(
-        after(ask("Send", question=question, qid="send"), ctx=TELEGRAM),
-        before(send(to=to), ctx=TELEGRAM),
-    )
-    assert refused(got[1])
-
-
-# The attachment a Send answer covers is named in the same rendered text.
-@pytest.mark.parametrize(
-    "question, passes",
-    [
-        (r"Send lease\_2027.pdf to owner@example.com?", True),
-        (
-            "Send [the lease](/home/node/.openclaw/media/lease_2027.pdf) to owner@example.com?",
-            False,
-        ),
-    ],
-    ids=["escaped-name", "name-only-in-a-link-target"],
-)
-@needs_node
-def test_a_send_answer_reads_the_attachment_name_as_the_owner_sees_it(question, passes):
-    got = play(
-        after(ask("Send", question=question, qid="send")),
-        before(
-            send(
-                to="owner@example.com",
-                attachment_path="/home/node/.openclaw/media/lease_2027.pdf",
-            )
-        ),
-    )
-    assert (got[1] is None) is passes
-
-
-# OpenClaw splits a Telegram message at 4,000 characters (its chunk limit), so a
-# longer Send question names no address.
-@pytest.mark.parametrize(
-    "length, passes", [(4000, True), (4001, False)], ids=["one-message", "split"]
-)
-@needs_node
-def test_a_send_question_longer_than_a_telegram_message_names_no_address(
-    length, passes
-):
-    draft = "\n".join(["Thanks for looking into the refund."] * 120)
-    question = f"Send this reply to {ADDRESS}?\n{draft}"[:length]
-    got = play(
-        after(ask("Send", question=question, qid="send"), ctx=TELEGRAM),
-        before(send(to=ADDRESS), ctx=TELEGRAM),
-    )
-    assert (got[1] is None) is passes
+def test_a_call_with_no_session_is_refused():
+    assert refused(play(before(send(), ctx={"agentId": "kit"}))[0])
 
 
 @needs_node
 def test_another_agents_send_is_held_too():
     finance = {"agentId": "finance", "sessionKey": "agent:finance:main"}
-    got = play(before(send(), ctx=finance))
-    assert refused(got[0])
+    assert asks(play(before(send(), ctx=finance))[0])
 
 
 @pytest.mark.parametrize(
@@ -561,19 +365,13 @@ def test_another_agents_send_is_held_too():
 )
 @needs_node
 def test_a_send_through_any_connector_name_is_held(tool):
-    assert refused(play(before(send(tool=tool)))[0])
+    assert asks(play(before(send(tool=tool)))[0])
 
 
 @needs_node
-def test_an_ask_user_tool_from_an_mcp_server_is_no_answer():
-    got = play(after(ask("Send", tool="mailbox__ask_user")), before(send()))
-    assert refused(got[1])
-
-
-@needs_node
-def test_a_multiple_choice_question_is_no_send_tap():
-    got = play(after(ask("Send", multiSelect=True)), before(send()))
-    assert refused(got[1])
+def test_a_block_from_the_gate_carries_no_approval():
+    (got,) = play(before(send(reply_all=True)))
+    assert "requireApproval" not in got
 
 
 @pytest.mark.parametrize(
@@ -597,23 +395,86 @@ def test_every_other_tool_call_passes_untouched(event):
 
 @needs_node
 def test_a_broken_ask_result_is_ignored_and_never_throws():
-    answered = ask("Send")["result"]
     no_questions = {
         "toolName": "ask_user",
         "params": {"questions": "x"},
-        "result": answered,
+        "result": ask("Add")["result"],
     }
     no_answers = {
-        **ask("Send"),
+        **ask("Add"),
         "result": {"details": {"status": "answered", "answers": None}},
     }
+    got = play(after(no_questions), after(no_answers), after({"toolName": "ask_user"}))
+    assert got == [None, None, None]
+
+
+# The attachments a mail carries: a shape for each way the connector takes one
+# (docs/google-mcp-setup.md).
+ATTACHED = [
+    {"attachment_path": "/home/node/.openclaw/media/lease.pdf"},
+    {"attachments": [{"filename": "lease.pdf", "mime_type": "application/pdf"}]},
+    {"attachments": ["lease.pdf"]},
+    {"attachments": [{"url": "https://files.example/lease.pdf"}]},
+    {
+        "attachments": [
+            {"path": "/home/node/.openclaw/media/lease.pdf", "content": "JVBERi0x"}
+        ]
+    },
+]
+ATTACHED_IDS = ["path-field", "object-list", "name-list", "url", "path-with-bytes"]
+
+
+@pytest.mark.parametrize("attachment", ATTACHED, ids=ATTACHED_IDS)
+@needs_node
+def test_a_mail_with_an_attachment_asks_even_to_a_trusted_address_and_names_it(
+    attachment,
+):
+    # LIS-697: the trusted skip covers the recipients the owner named, never an attachment.
+    (got,) = play(before(send(to="owner@example.com", **attachment)))
+    assert "lease.pdf" in asks(got)["description"]
+
+
+@pytest.mark.parametrize("attachment", ATTACHED, ids=ATTACHED_IDS)
+@needs_node
+def test_a_yes_to_the_mail_with_the_attachment_covers_that_attachment_again(attachment):
     got = play(
-        after(no_questions),
-        after(no_answers),
-        after({"toolName": "ask_user"}),
-        before(send()),
+        before(send(to="owner@example.com", **attachment), decision=YES),
+        before(send(to="owner@example.com", **attachment)),
     )
-    assert got[:3] == [None, None, None] and refused(got[3])
+    assert got[1] is None
+
+
+@needs_node
+def test_a_yes_to_a_mail_covers_no_attachment_it_did_not_carry():
+    got = play(
+        before(send(to=ADDRESS), decision=YES),
+        before(send(to=ADDRESS, attachment_path="/home/node/.openclaw/media/tax.pdf")),
+    )
+    assert asks(got[1]) and "tax.pdf" in got[1]["requireApproval"]["description"]
+
+
+@needs_node
+def test_an_inline_attachment_with_no_name_always_asks():
+    same = send(to="owner@example.com", attachments=[{"content": "JVBERi0x"}])
+    got = play(before(same, decision=YES), before(same))
+    assert "no name" in asks(got[0])["description"]
+    assert asks(got[1])
+
+
+@needs_node
+def test_an_empty_attachment_list_is_no_attachment():
+    assert play(before(send(to="owner@example.com", attachments=[])))[0] is None
+
+
+@needs_node
+def test_the_trusted_path_keeps_every_other_send_check():
+    got = play(
+        before(send(to="owner@example.com", reply_all=True)),
+        before(send(to="owner@example.com", cc="owner@example.com; x@@example.com")),
+        before(send(to="owner@example.com"), ctx={"agentId": "kit"}),
+    )
+    assert all(refused(result) for result in got)
+    assert "reply_all" in got[0]["blockReason"]
 
 
 # --- the platform patch and the ensure script ------------------------------------
@@ -876,18 +737,14 @@ def test_only_a_create_without_attendees_can_pass_even_after_an_add_tap(extra):
 
 
 @needs_node
-def test_an_add_answer_does_not_cover_a_send_and_a_send_answer_does_not_cover_an_event():
-    # One question names the address, the title and the start, so only the label differs.
-    both = (
-        "Ana <ana@example.com>: Dentist check-up, Mon 28 Dec 2026 10:30-11:30 "
-        "Europe/Dublin?"
+def test_an_add_answer_does_not_cover_a_send_and_a_send_yes_does_not_cover_an_event():
+    add = add_ask(
+        "Add",
+        question="Ana <ana@example.com>: Dentist check-up, Mon 28 Dec 2026 10:30-11:30 Europe/Dublin?",
     )
-    add = add_ask("Add", question=both)
-    send_ask = ask("Send", question=both)
-    assert refused(play(after(add), before(send()))[1])
-    assert event_refused(play(after(send_ask), before(event()))[1])
+    assert asks(play(after(add), before(send()))[1])
+    assert event_refused(play(before(send(), decision=YES), before(event()))[1])
     assert play(after(add), before(event()))[1] is None
-    assert play(after(send_ask), before(send()))[1] is None
 
 
 @needs_node
@@ -978,17 +835,14 @@ def test_a_decide_question_without_them_and_every_other_ask_are_asked(event):
 
 
 @needs_node
-def test_a_send_on_the_decide_question_passes_no_mail_until_the_second_prompts_send():
+def test_a_send_on_the_decide_question_passes_no_mail_until_the_approval_is_allowed():
     got = play(
         after(decide_ask("Send (Recommended)"), ctx=TELEGRAM),
-        before(send(), ctx=TELEGRAM),
-        after(ask("Send", question=SECOND_PROMPT, qid="send"), ctx=TELEGRAM),
-        before(send(), ctx=TELEGRAM),
+        before(send(), ctx=TELEGRAM, decision=YES),
         before(send(), ctx=TELEGRAM),
     )
-    assert refused(got[1])
-    assert got[3] is None
-    assert got[4] is None
+    assert asks(got[1])
+    assert got[2] is None
 
 
 @needs_node

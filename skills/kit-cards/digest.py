@@ -189,7 +189,7 @@ def filing(core, entry: dict) -> dict:
         f"Ledger entry: {eid}",
         f"To ask it again: `{run} ask-again --id {eid}` lists it in the next "
         "digest, and the owner answers it with Decide. A Send or an Add goes "
-        "only this way, through the mail gate's second prompt.",
+        "only this way, through the mail gate's approval or an event's second prompt.",
         f"To close it when no step follows (the owner drops it or picks Skip): "
         f'`{run} close --id {eid} --answer "<the owner\'s words>"`.',
     ]

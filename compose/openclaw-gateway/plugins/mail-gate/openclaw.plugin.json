@@ -1,7 +1,7 @@
 {
   "id": "mail-gate",
   "name": "Mail gate",
-  "description": "Refuses every Gmail send and every calendar write that the owner did not answer Send or Add to on an ask naming it",
+  "description": "Holds every untrusted Gmail send on the owner's plugin approval, and refuses every calendar write the owner did not answer Add to",
   "activation": {
     "onStartup": true
   },

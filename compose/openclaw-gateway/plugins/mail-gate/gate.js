@@ -3,17 +3,15 @@
 //
 // A send_gmail_message call passes when every address in its to, cc and bcc is on
 // the trusted list (the owner's own address and the support desks of merchants
-// they have ordered from; index.js reads the list). Any other address needs the
-// owner's Send answer: an ask_user question answered Send in the same agent
-// session within the last hour, whose text names every address the call sends to
-// that is not trusted, as the owner reads it rendered (asShown): Markdown marks
-// around an address are not part of it, an address only in a link's target is not
-// named, and a question the gate cannot read exactly names none. One Send answer
-// covers every such mail to those addresses for that hour, so a retry or a
-// follow-up needs no new ask. For a send, every doubt refuses: a recipient field
-// the regex cannot read whole, reply_all (the connector then takes the recipients
-// from the thread, where this check cannot see them), a call with no session, or
-// no matching answer.
+// they have ordered from; index.js reads the list) and it carries no attachment.
+// Any other send needs the owner's yes on OpenClaw's plugin approval, which the
+// plugin raises from the send's real to, cc and bcc and attachment names
+// (approvalFor), not from any wording of Kit's. An allow-once answer keeps covering
+// those addresses and attachments in the same agent session for the hour (remember),
+// so a retry or a follow-up needs no new approval. For a send, every doubt refuses:
+// a recipient field the regex cannot read whole, reply_all (the connector then takes
+// the recipients from the thread, where this check cannot see them), or a call with
+// no session.
 //
 // A manage_event call is held the same way (docs/runbook.md, "Mail gate"): the
 // connector cannot limit itself, since calendar:full is its only writing level.
@@ -25,13 +23,13 @@
 //
 // The Decide question is never that answer (docs/runbook.md, "Mail gate"). A
 // Decide tap asks each open decision as an ask_user question with the id
-// "decision" (skills/needs-you/SKILL.md), and a mail or an event waits for the
-// second prompt after it. So a Send or Add answer to a question with that id is
-// not kept, and an ask whose Decide question names a mail address or a ledger id
-// is refused before the owner sees it.
+// "decision" (skills/needs-you/SKILL.md), and an event waits for the second prompt
+// after it. So an Add answer to a question with that id is not kept, and an ask
+// whose Decide question names a mail address or a ledger id is refused before the
+// owner sees it.
 
 export const SEND_TOOL = "send_gmail_message";
-// Only OpenClaw's own ask_user counts as the owner's answer. A tool of that name
+// Only OpenClaw's own ask_user counts as the owner's Add answer. A tool of that name
 // on an MCP server arrives as `<server>__ask_user` and could hand back a forged
 // "answered" result, so suffix matches are for sends only.
 export const CALENDAR_TOOL = "manage_event";
@@ -39,16 +37,6 @@ export const ASK_TOOL = "ask_user";
 export const ANSWER_TTL_MS = 60 * 60_000;
 export const DECIDE_QUESTION_ID = "decision";
 const MAX_ANSWERS_PER_SESSION = 20;
-// OpenClaw's TELEGRAM_TEXT_CHUNK_LIMIT (2026.12.14).
-const MAX_QUESTION_CHARS = 4000;
-// What OpenClaw's renderer shows otherwise than as written, where the gate gives up:
-// an HTML tag or comment (some pass as formatting, others show as text), an entity
-// reference, a Telegram spoiler (||), a control character other than a tab or a line
-// break, and an invisible format character (Unicode Cf, such as a zero-width space,
-// so "an\u200ba@example.com" shows ana@example.com and the regex reads a@example.com).
-const UNREADABLE =
-  /<!--|<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>|&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);|\|\||[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\p{Cf}]/iu;
-
 const ADDRESS =
   /[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/gi;
 const WHOLE_ADDRESS = new RegExp(`^${ADDRESS.source}$`, "i");
@@ -83,218 +71,9 @@ function addressesIn(text) {
   return [...new Set((String(text).match(ADDRESS) ?? []).map((a) => a.toLowerCase()))];
 }
 
-// The addresses a rendered question names, or none when any of them is not plain.
-// A plain address holds only letters, digits, . + - and an _ between two of them,
-// none of which is ever a Markdown mark there, has no punycode domain (OpenClaw
-// shows it decoded), and no letter, digit or combining mark joins either end:
-// "a*b@example.com" may have lost a mark the owner does not see, and in
-// "\u0430na@example.com" (a Cyrillic a first) the owner reads one address where the
-// regex reads na@example.com. A ' on both sides of an address, not inside a word,
-// is a quotation mark, though ' is a legal address character.
-const PLAIN_LOCAL_PART = /^(?:[a-z0-9.+-]|(?<=[a-z0-9])_(?=[a-z0-9]))+@/i;
-const JOINED_BEFORE = /[\p{L}\p{N}\p{M}\\@]/u;
-const JOINED_AFTER = /[\p{L}\p{N}\p{M}\\@_-]/u;
-function shownAddressesIn(shown) {
-  const out = new Set();
-  for (const m of shown.matchAll(ADDRESS)) {
-    const before = shown[m.index - 1] ?? "";
-    const after = shown[m.index + m[0].length] ?? "";
-    const quoted = m[0].startsWith("'") && after === "'" && !JOINED_BEFORE.test(before);
-    const address = quoted ? m[0].slice(1) : m[0];
-    if (!PLAIN_LOCAL_PART.test(address) || DECODED.test(address) || JOINED_BEFORE.test(before) || JOINED_AFTER.test(after)) {
-      return [];
-    }
-    out.add(address.toLowerCase());
-  }
-  return [...out];
-}
-
-// What the owner reads of an ask_user question, or null where the gate cannot be
-// sure. Its text is Markdown, which Telegram shows rendered (OpenClaw's
-// markdownToTelegramHtml; the ask-user docs), and its marks are legal address
-// characters too: read as written, "to **ana@example.com**?" names "**ana@example.com".
-// The rule is one invariant: a question names an address only where the gate's
-// reading is the text the renderer shows. So the gate reads the CommonMark it can
-// follow exactly (emphasis and GitHub's ~~ strikethrough, code spans and autolinks
-// within a line, escapes, a link or image on one line, which shows its text, and a
-// reference definition, which shows nothing) and gives up on the rest: a code
-// block, which shows its marks as written, a backtick or bracket left over, which
-// opens a code span or link the gate did not read, a mark left unpaired in a line,
-// which may pair with one on the next, a bare link holding a mark, and an
-// autolink's %-escape or punycode. sendAnswers gives up before this on what
-// UNREADABLE names.
-//
-// A space is matched in one place only, so a long run of markers cannot backtrack
-// for ever, and a marker need not be followed by a space: reading more lines as a
-// quote or list only removes more.
-const CONTAINER = String.raw`[ \t]*(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*`;
-// A definition's destination and title may each start on the next line.
-const REFERENCE_DEFINITION = new RegExp(
-  String.raw`^${CONTAINER}\[(?:\\.|[^[\]\\\n])+\]:[ \t]*(?:\n${CONTAINER})?\S.*$(?:\n[ \t]*["'(].*$)?`,
-  "gm",
-);
-// A fence, or a tab or four spaces before a line's text or inside its quote and list
-// markers, which may start an indented code block.
-const CODE_BLOCK = new RegExp(String.raw`^${CONTAINER}(?:\`{3,}|~{3,})|^[ \t>*+\-\d.)]*(?:\t| {4})`, "m");
-// OpenClaw links a bare scheme:// address before it pairs marks, so a mark inside
-// one is not a mark; the gate cannot tell where the renderer ends the link. One in
-// a code span, an autolink or a link's target is read already, so this looks at the
-// text around them, where \u0000 starts one.
-const URL_WITH_MARK = /:\/\/\S*?[*_~`[\]<>!\\\u0000]/;
-// A mark after an odd number of backslashes is escaped, so it opens nothing.
-const UNESCAPED = String.raw`(?<=(?:^|[^\\])(?:\\\\)*)`;
-// A code span opens and closes with backtick runs of one length (CommonMark 6.1);
-// an autolink shows what its angle brackets hold, without them (6.5). Whichever
-// starts first takes the text, and both bind before a link does.
-const CODE_SPAN_OR_AUTOLINK = new RegExp(
-  String.raw`(?<!\`)${UNESCAPED}(\`+)(?!\`)(.*?[^\`])\1(?!\`)|${UNESCAPED}<([a-z][a-z0-9+.-]{1,31}:[^\s<>]*|[a-z0-9.!#$%&'*+/=?^_\`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*)>`,
-  "gi",
-);
-// OpenClaw shows a link's %-escapes and a punycode domain decoded, so such text is
-// not what the question holds.
-const DECODED = /%|xn--/i;
-// A code span, an autolink or a link stands in the text as \u0000<n>\u0001 once
-// read, so its characters are never marks outside it and a bracket in a code span
-// opens no link.
-const SPAN_REF = /\u0000(\d+)\u0001/;
-// An image shows its text too, without its !.
-const INLINE_LINK = new RegExp(
-  UNESCAPED +
-    String.raw`(!?)\[((?:\\[\s\S]|[^[\]\\]|\[(?:\\[\s\S]|[^[\]\\])*\])*)\]\([ \t]*(?:<[^<>\n]*>|[^\s()<>]*(?:\([^\s()]*\)[^\s()<>]*)*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)`,
-  "g",
-);
-const ESCAPABLE = /[!-/:-@[-`{-~]/;
-const WHITESPACE = /\s/u;
-const PUNCTUATION = /[\p{P}\p{S}]/u;
-
-function asShown(markdown) {
-  if (CODE_BLOCK.test(markdown)) return null;
-  const spans = [];
-  const span = (open, chars, close) => `\u0000${spans.push({ open, chars, close }) - 1}\u0001`;
-  let sure = true;
-  const literal = (text) => [...text].map((c) => ({ c, literal: true }));
-  const text = markdown
-    .replace(REFERENCE_DEFINITION, "")
-    .split("\n")
-    .map((line) =>
-      line.replace(CODE_SPAN_OR_AUTOLINK, (_, ticks, code, link) => {
-        if (ticks) return span("`", literal(code), "`");
-        if (DECODED.test(link)) sure = false;
-        return span("<", literal(link), ">");
-      }),
-    )
-    .join("\n")
-    .replace(INLINE_LINK, (_, image, label) => {
-      // A mark in a link's text pairs only inside it, so one left unpaired stays. A
-      // text over two lines may be two blocks, and then no link.
-      const read = label.includes("\n") ? null : shownChars(label, spans, "[", "]");
-      if (!read) sure = false;
-      return span(image || "[", literal((read?.chars ?? []).map(({ c }) => c).join("")), ")");
-    });
-  if (!sure || URL_WITH_MARK.test(text)) return null;
-  const lines = [];
-  for (const line of text.split("\n")) {
-    const read = shownChars(line, spans);
-    if (!read || read.unpaired) return null;
-    lines.push(read.chars.map(({ c }) => c).join(""));
-  }
-  return lines.join("\n");
-}
-
-// The characters shown of a line or a link's text, marks that pair removed, or null
-// at a backtick or a bracket no code span or link took. A span's backticks or
-// brackets are not shown, but a mark beside one flanks them as it does in the text.
-function shownChars(text, spans, open, close) {
-  const chars = open ? [{ c: open, literal: true, ghost: true }] : [];
-  const parts = text.split(SPAN_REF);
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (i % 2 === 1) {
-      const read = spans[Number(part)];
-      chars.push({ c: read.open, literal: true, ghost: true }, ...read.chars, { c: read.close, literal: true, ghost: true });
-      continue;
-    }
-    for (let k = 0; k < part.length; k++) {
-      if (part[k] === "\\" && ESCAPABLE.test(part[k + 1] ?? "")) chars.push({ c: part[++k], literal: true });
-      else if ("`[]".includes(part[k])) return null;
-      else chars.push({ c: part[k], literal: false });
-    }
-  }
-  if (close) chars.push({ c: close, literal: true, ghost: true });
-  return withoutEmphasis(chars);
-}
-
-// CommonMark's emphasis rules (6.2, "process emphasis"): a run of * or _ (or a run of
-// exactly two ~) is a mark only where it flanks a word and pairs with a closing run
-// of the same character; an unpaired run, or an _ inside a word such as
-// ana_lee@example.com, is shown as written. A run closes from its left end and opens
-// from its right end, so one run can do both. unpaired says a run that could still
-// open is left, which a closing run after these characters could pair with.
-function withoutEmphasis(chars) {
-  const runs = [];
-  for (let i = 0; i < chars.length; ) {
-    const { c, literal } = chars[i];
-    let j = i;
-    while (!literal && "*_~".includes(c) && j < chars.length && chars[j].c === c && !chars[j].literal) j++;
-    if (j === i || (c === "~" && j - i !== 2)) {
-      i = Math.max(j, i + 1);
-      continue;
-    }
-    const before = chars[i - 1]?.c ?? " ";
-    const after = chars[j]?.c ?? " ";
-    const left = !WHITESPACE.test(after) && (!PUNCTUATION.test(after) || WHITESPACE.test(before) || PUNCTUATION.test(before));
-    const right = !WHITESPACE.test(before) && (!PUNCTUATION.test(before) || WHITESPACE.test(after) || PUNCTUATION.test(after));
-    const open = c === "_" ? left && (!right || PUNCTUATION.test(before)) : left;
-    const close = c === "_" ? right && (!left || PUNCTUATION.test(after)) : right;
-    runs.push({ c, start: i, end: j, length: j - i, closed: 0, opened: 0, open, close });
-    i = j;
-  }
-  const left = (run) => run.length - run.closed - run.opened;
-  const oddMatch = (opener, closer) =>
-    closer.c !== "~" &&
-    (opener.close || closer.open) &&
-    (opener.length + closer.length) % 3 === 0 &&
-    !(opener.length % 3 === 0 && closer.length % 3 === 0);
-  // The runs that may still open, nearest last (CommonMark's delimiter stack). A
-  // closer that finds no opener sets its character's bottom, so no later closer
-  // searches below it again: a long run of marks stays linear, not quadratic.
-  const stack = [];
-  const bottom = { "*": 0, _: 0, "~": 0 };
-  const hidden = new Set();
-  for (const closer of runs) {
-    if (closer.close) {
-      let o = stack.length - 1;
-      while (left(closer) > 0 && o >= bottom[closer.c]) {
-        const opener = stack[o];
-        if (opener.c !== closer.c || oddMatch(opener, closer)) {
-          o--;
-          continue;
-        }
-        const use = closer.c === "~" ? 2 : Math.min(2, left(opener), left(closer));
-        for (let n = 0; n < use; n++) {
-          hidden.add(opener.end - 1 - opener.opened - n);
-          hidden.add(closer.start + closer.closed + n);
-        }
-        opener.opened += use;
-        closer.closed += use;
-        // The runs between a pair can no longer pair with anything outside it.
-        stack.length = left(opener) > 0 ? o + 1 : o;
-        for (const c of "*_~") bottom[c] = Math.min(bottom[c], stack.length);
-        o = stack.length - 1;
-      }
-      if (left(closer) > 0) bottom[closer.c] = stack.length;
-    }
-    if (closer.open && left(closer) > 0) stack.push(closer);
-  }
-  return {
-    chars: chars.filter((ch, i) => !hidden.has(i) && !ch.ghost),
-    unpaired: stack.some((run) => left(run) > 0),
-  };
-}
-
 // The trusted list: one address per line, read from the line's first word. A line
 // starting with # is a comment, and a first word that is not a whole address trusts
-// nothing, so a malformed line leaves its address to the owner's Send answer.
+// nothing, so a malformed line leaves its address to the owner's approval.
 export function trustedSet(text) {
   const out = new Set();
   for (const line of String(text ?? "").split(/\r?\n/)) {
@@ -329,14 +108,14 @@ export function recipients(params) {
 }
 
 // The send fields the gate reads as text. Any other field that reads as a file, or
-// any structured field, is taken as an attachment and must be named by the Send ask.
+// any structured field, is taken as an attachment and is named in the approval.
 const KNOWN_SEND_PARAMS = new Set(["user_google_email", "to", "cc", "bcc", "subject", "body", "body_format", "thread_id", "reply_all"]);
 // The connector takes an attachment as a path, a url or base64 content (docs/google-mcp-setup.md).
 const ATTACHMENT_KEY = /attach|file|path|url|document|upload|blob|content/i;
 // Metadata and the inline bytes of a file are not its name.
 const NOT_A_NAME_KEY = /mime|type|size|content|data|base64/i;
-// Stands for an attachment with no name the ask could show (inline bytes only): no
-// Send ask can name it, so such a send always asks, and the refusal says why.
+// Stands for an attachment with no name the approval could show (inline bytes only):
+// no earlier yes covers it, so such a send asks every time.
 const UNNAMED_ATTACHMENT = "\u0000unnamed attachment";
 
 function namesIn(value, out) {
@@ -371,18 +150,10 @@ export function attachmentsOf(params) {
 // The file name of an attachment's name: the last part of a path or url.
 const fileOf = (name) => name.split(/[\\/]/).pop();
 
-// Whether an answer's question text names an attachment: its whole name, or its
-// file name when the name is a path.
-function namedIn(text, name) {
-  const file = fileOf(name);
-  return text.includes(name) || (file.length > 0 && text.includes(file));
-}
-
 // "Send (Recommended)" is the needs-you skill's spelling of the first option.
 function labelIs(word, label) {
   return String(label ?? "").replace(/\s*\([^)]*\)\s*$/, "").trim().toLowerCase() === word;
 }
-const isSendLabel = (label) => labelIs("send", label);
 
 function squash(text) {
   return String(text ?? "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -412,31 +183,6 @@ export function decideAsk(params) {
     if (LEDGER_ID.test(text)) return { allow: false, reason: askRefusal("it names a ledger id") };
   }
   return { allow: true };
-}
-
-// From one finished ask_user call: the addresses and the text of each question the
-// owner answered with Send alone, the Decide question left out. The answered result
-// is OpenClaw's own (ask-user-tool, 2026.12.14): details {status: "answered",
-// answers: {answers: {<question id>: [chosen labels]}}}.
-export function sendAnswers(params, result) {
-  const details = result?.details;
-  if (!details || details.status !== "answered") return [];
-  const chosen = details.answers?.answers;
-  if (!chosen || typeof chosen !== "object") return [];
-  const questions = Array.isArray(params?.questions) ? params.questions : [];
-  const out = [];
-  for (const q of questions) {
-    if (!q || typeof q.id !== "string" || q.multiSelect === true || isDecideQuestion(q)) continue;
-    const picked = chosen[q.id.trim()];
-    if (!Array.isArray(picked) || picked.length !== 1 || !isSendLabel(picked[0])) continue;
-    // A question longer than a Telegram message, which OpenClaw splits, names no
-    // address, and the cap bounds the reading's work inside the gateway's hook.
-    const question = String(q.question ?? "");
-    const shown = question.length > MAX_QUESTION_CHARS || UNREADABLE.test(question) ? null : asShown(question);
-    const addresses = shown === null ? [] : shownAddressesIn(shown);
-    if (addresses.length > 0) out.push({ addresses, text: squash(shown) });
-  }
-  return out;
 }
 
 // From one finished ask_user call: the text of each question the owner answered
@@ -469,7 +215,7 @@ function startWords(startTime) {
 }
 
 export class Gate {
-  // trusted() returns the lower-case addresses that need no Send answer; it is read
+  // trusted() returns the lower-case addresses that need no approval; it is read
   // on every send, so an edit to the list needs no reload.
   constructor(now = () => Date.now(), trusted = () => new Set()) {
     this.now = now;
@@ -492,16 +238,16 @@ export class Gate {
     return list;
   }
 
-  // Each answer is {addresses, text}: the addresses its question names and the question's text.
-  record(agentId, sessionKey, answers) {
+  // An allow-once answer to a send's approval: the addresses and the attachment names
+  // it named, kept for the hour in this session. An unnamed attachment is never kept.
+  remember(agentId, sessionKey, addresses, attachments) {
     const key = this.#key(agentId, sessionKey);
-    if (!key || answers.length === 0) return 0;
+    if (!key || addresses.length === 0) return 0;
     const list = this.#fresh(key);
-    for (const { addresses, text } of answers) {
-      list.push({ addresses: new Set(addresses), text, at: this.now() });
-    }
+    const names = new Set(attachments.filter((n) => n !== UNNAMED_ATTACHMENT));
+    list.push({ addresses: new Set(addresses), names, at: this.now() });
     this.answers.set(key, list.slice(-MAX_ANSWERS_PER_SESSION));
-    return answers.length;
+    return 1;
   }
 
   recordAdds(agentId, sessionKey, questions) {
@@ -548,47 +294,61 @@ export class Gate {
     return { allow: false, reason: calendarRefusal("no Add answer from the owner in this session in the last hour names its title and start") };
   }
 
+  // {allow: true}, {allow: false, reason} for a send the gate cannot judge, or
+  // {approve: {addresses, attachments, recipients}} for one only the owner's
+  // approval can let through: recipients is every address the call sends to.
   decide(agentId, sessionKey, params) {
     const to = recipients(params);
     if (!to.ok) return { allow: false, reason: refusal(to.why) };
     const key = this.#key(agentId, sessionKey);
-    if (!key) return { allow: false, reason: refusal("the call carries no agent session to match an answer in") };
+    if (!key) return { allow: false, reason: refusal("the call carries no agent session to match an approval in") };
     const trusted = this.trusted();
     const asked = to.addresses.filter((a) => !trusted.has(a));
     const attachments = attachmentsOf(params);
     if (asked.length === 0 && attachments.length === 0) return { allow: true, count: to.addresses.length };
     const list = this.#fresh(key);
-    const covers = (answer) =>
-      asked.every((a) => answer.addresses.has(a)) && attachments.every((name) => namedIn(answer.text, name));
+    const covers = (yes) =>
+      asked.every((a) => yes.addresses.has(a)) && attachments.every((name) => yes.names.has(name));
     if (list.some(covers)) return { allow: true, count: to.addresses.length };
-    // The refusal spells out each name the question needs: a file sent by path and
-    // filename goes by both, and a chat image's path ends in a sha256 name Kit would
-    // not guess, so a vaguer hint costs the owner a second Send tap.
-    const names = [...new Set(attachments.filter((n) => n !== UNNAMED_ATTACHMENT).map(fileOf))];
-    return {
-      allow: false,
-      reason: refusal(
-        "no Send answer from the owner in this session in the last hour names all of its addresses that are not on the trusted list" +
-          (attachments.length ? " and each attachment" : "") +
-          (names.length ? `, which goes by each of these names: ${names.join(", ")}` : ""),
-      ),
-    };
+    return { approve: { addresses: to.addresses, asked, attachments } };
   }
+}
+
+// The approval OpenClaw shows the owner for a send (plugin approvals, 2026.12.14): the
+// gateway caps the title at 80 characters and the description at 512, and shows at most
+// five recipients in the scope, so the description names every address the mail goes
+// to, by field, and each attachment, in that order, cut at the cap.
+export const APPROVAL_TIMEOUT_MS = 10 * 60_000;
+const DESCRIPTION_CAP = 512;
+export function approvalFor(params, { addresses, asked, attachments }) {
+  const p = params && typeof params === "object" ? params : {};
+  const field = (name) => (typeof p[name] === "string" && p[name].trim() ? `${name}: ${p[name].trim().replace(/\s+/g, " ")}` : "");
+  const named = attachments.map((n) => (n === UNNAMED_ATTACHMENT ? "an attachment with no name" : fileOf(n)));
+  const parts = [field("to"), field("cc"), field("bcc"), named.length ? `attachments: ${named.join(", ")}` : ""].filter(Boolean);
+  let description = `Send this mail? ${parts.join(" | ")}`;
+  if (description.length > DESCRIPTION_CAP) description = `${description.slice(0, DESCRIPTION_CAP - 1)}…`;
+  return {
+    title: `Send mail to ${addresses.length === 1 ? addresses[0] : `${addresses.length} addresses`}`.slice(0, 80),
+    description,
+    severity: "warning",
+    scope: {
+      kind: "message-send",
+      target: "email",
+      recipientCount: addresses.length,
+      recipients: (asked.length ? asked : addresses).slice(0, 5),
+      audience: "external",
+    },
+    allowedDecisions: ["allow-once", "deny"],
+    timeoutMs: APPROVAL_TIMEOUT_MS,
+  };
 }
 
 export function refusal(why) {
   return (
-    `mail-gate refused this send: ${why}. A mail to an address off the trusted list goes only after the owner answers Send to an ask_user ` +
-    "question in this same session, asked within the hour, whose question text names every address in " +
-    "to, cc and bcc that is not on the trusted list, and each attachment by every name the send gives it " +
-    "(the file name of its path or url, and its filename), as the owner " +
-    "reads it rendered (plain or in bold, italic or code, not only as a link's target; an address of letters, " +
-    "digits, . + - and _ only) in a question of at most 4000 characters with no HTML, code block or hidden " +
-    "character (options Send and Skip); a question whose Markdown the gate cannot read exactly names no " +
-    "address, so escape a lone * _ or ~ with a backslash and put a bare link in angle brackets. A mail " +
-    "with an attachment always asks. One Send answer covers every mail to those addresses for that hour. " +
-    "Nothing was sent. Ask that question, then send to exactly those addresses. A run without ask_user " +
-    "(a scheduled run or a subagent) cannot send: record the reply in needs-you for the main session instead."
+    `mail-gate refused this send: ${why}. A mail to an address off the trusted list, or with an ` +
+    "attachment, goes only after the owner answers allow-once on the approval the gateway raises for it. " +
+    "Name every address in to and cc and bcc, not reply_all, and send again: the owner is then asked. " +
+    "Nothing was sent."
   );
 }
 
@@ -596,9 +356,9 @@ function askRefusal(why) {
   return (
     `mail-gate refused this Decide question: ${why}. The ask_user question with id decision asks the ` +
     "entry's ask with no mail address, no (call <id>) and none of the entry's ids, because a Send or Add " +
-    "answer to it never lets a mail or an event through. Nothing was asked. Ask it again without them; " +
-    "after a Send or an Add, ask the second prompt as its own question with the id send or add: that " +
-    "prompt names the addresses or the event, and its answer is the one the gate keeps."
+    "answer to it never lets an event through. Nothing was asked. Ask it again without them; a mail's " +
+    "second prompt is the approval the gateway raises when the send is made, and an event's is its own " +
+    "question with the id add."
   );
 }
 

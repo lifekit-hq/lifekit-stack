@@ -427,13 +427,14 @@ def test_no_answer_or_off_topic_words_leave_the_decision_open_and_never_decide_i
     assert "never decide for the owner" in persona
 
 
-def test_a_mail_reply_send_still_waits_for_the_mail_gates_second_prompt():
+def test_a_mail_reply_send_still_waits_for_the_mail_gates_approval():
     skill = squash("skills/needs-you/SKILL.md")
+    assert "A chosen `Add` on an `appt-` entry closes nothing yet" in skill
     assert (
-        "A chosen `Send` on a `reply-` entry and `Add` on an `appt-` entry close nothing yet"
-        in skill
+        "A chosen `Send` on a `reply-` entry" in skill
+        and "closes nothing yet either" in skill
     )
-    assert "The `Send` answer of a Decide turn is not that answer" in skill
+    assert "Allow once" in skill and "you write no question for it" in skill
 
 
 def test_the_digest_prompt_sends_only_the_decide_button_and_asks_nothing():

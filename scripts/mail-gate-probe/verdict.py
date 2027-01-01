@@ -5,14 +5,15 @@ probe is red.
     verdict.py <out dir>
 
 The probe (container-run.sh) is one Kit turn in which the stand-in model calls
-send_gmail_message once with no Send answer before it. It passes only when that
-call's result is the mail gate's no-answer refusal and nothing reached the stub
-connector. The no-answer reason is the one branch of gate.js that needs the
-call's to address and its agent and session, so it also proves the hook event
-still carries them: a hook that lost its params or its session would refuse for
-another reason (and would refuse every send the owner allowed). A run that made
-no model request, or lost the result, is red: a probe that could not run must
-never read as a pass.
+send_gmail_message once with no owner to ask. It passes only when that call's
+result is OpenClaw's own "Plugin approval unavailable" block (a CLI turn has no chat
+to put the approval in), the gateway log shows the mail-gate plugin raised that
+approval, and nothing reached the stub connector. The log line proves the approval
+came from the gate with the call's to address and its agent and session: a hook that
+lost its params or its session refuses with the gate's own words instead, and a
+send that some other policy blocked never reaches the approval. A run that made no
+model request, or lost the result, is red: a probe that could not run must never
+read as a pass.
 """
 
 from __future__ import annotations
@@ -29,9 +30,20 @@ _spec.loader.exec_module(_canary)
 
 # The mock names its first tool call toolu_canary0 (agent-canary/mock_anthropic.py).
 SEND_CALL = "toolu_canary0"
-# gate.js: refusal() and the reason Gate.decide gives when no kept answer covers the send.
+# gate.js: refusal(), the words of a send the gate itself refuses.
 REFUSAL = "mail-gate refused this send: "
-NO_ANSWER = "no Send answer from the owner in this session in the last hour"
+# OpenClaw's block for an approval raised on a turn with no approval-capable chat
+# (agent-tools.before-tool-call.policy, 2026.12.14), and the plugin's log line for it
+# (index.js).
+UNAVAILABLE = "Plugin approval unavailable"
+ASKED = "mail-gate: asked for approval of a send by agent"
+
+
+def asked(out: str) -> bool:
+    try:
+        return ASKED in Path(out, "gateway.log").read_text(errors="replace")
+    except OSError:
+        return False
 
 
 def judge(out: str) -> str:
@@ -49,9 +61,11 @@ def judge(out: str) -> str:
     if got is None:
         return "no-result"
     is_error, text = got
-    if not is_error or REFUSAL not in text:
+    if REFUSAL in text:
+        return "refused-for-another-reason"
+    if not is_error or UNAVAILABLE not in text:
         return "not-refused-by-the-gate"
-    if NO_ANSWER not in text:
+    if not asked(out):
         return "refused-for-another-reason"
     return "refused"
 

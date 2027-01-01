@@ -157,7 +157,7 @@ again before it reads plugin versions. Last, the mail gate probe
 with the new image, in a container with no network: a stand-in model calls
 `send_gmail_message` once with no Send answer, and the copy's Workspace connector
 is a stub that records any call reaching it. It is green only when the call's
-result is the gate's no-answer refusal and nothing reached the stub; the summary
+result is the host's block of the gate's approval and nothing reached the stub; the summary
 line `mail gate probe` names the outcome and its seconds ("Mail gate"). Then the kept parts that read
 OpenClaw's undocumented internals run on the copy in the new image, with no network and no model turn
 (`scripts/undocumented-reads-probe/check.py`): `watch.py` and `ending.py` read the standing-intents
@@ -2217,7 +2217,7 @@ turn only. The Workspace MCP exposes exactly one write tool, `send_gmail_message
 `compose/openclaw/docker-compose.yml`, see `docs/google-mcp-setup.md`), so the server
 does not stop a run from sending: the reader's allow-list leaves it out, the reader's
 prompt names `send_gmail_message` and `draft_gmail_message` as forbidden, the gateway's mail
-gate refuses a send in any run with no Send answer from the owner ("Mail gate"), and the
+gate holds a send on the owner's Allow once, and in a run with no chat to ask in it blocks it ("Mail gate"), and the
 `agent-mail-sent` alert pings the owner's phone on any send (`severity: critical`). A lapsed Google sign-in, a failed reader
 run or one more than 90 minutes old leaves the mail lines off the card and goes to the crew through Kit's relay, and the other
 parts still post.
@@ -2285,7 +2285,7 @@ Decide turn prints the proposed words word for word before its question.
 The owner answers Send in a Decide turn, answers `<n> A` or gives their own wording; only then does Kit read
 the message by id, check the address and thread against it, call `send_gmail_message` in the same
 thread (`skills/needs-you/SKILL.md`, "Mail replies"), close the entry and log it. The send goes
-only after a Send answer to an `ask_user` naming the address ("Mail gate"), so an answer typed in
+only after the owner's Allow once on the gateway's approval naming the address ("Mail gate"), so an answer typed in
 chat gets one Send button first. Drafts stay blocked in `compose/openclaw/docker-compose.yml`, and
 the `agent-mail-sent` alert pages on every send. A mail that needs a fact the summary lacks gets a proposed question back.
 The deploy only runs `reconcile.py --check`: after merge, run `python3 scripts/cron/reconcile.py apply`
@@ -3601,19 +3601,21 @@ LIS-683): every message reaches Kit, which runs `watch.py` of the `youtube-trans
 
 ### Mail gate
 
-No mail leaves through a Google Workspace connector without the owner's Send tap, except to a trusted
+No mail leaves through a Google Workspace connector without the owner's yes, except to a trusted
 address: the owner's own address and the support desks of merchants they have ordered from (the trusted
-list, below). The gateway refuses every `send_gmail_message` call, from any agent, unless every address in
-the call's `to`, `cc` and `bcc` is trusted, or the owner answered Send to an `ask_user` question, in the
-same agent session within the last hour, whose text names each address that is not trusted and each
-attachment by every name the send gives it: the file name of its path or url, and its `filename` (in any
-letter case). A chat photo Kit holds as the Claude CLI's copy goes by its sha256 file name, so a question
-naming only a readable `filename` is refused; the refusal lists each name the question needs, so Kit's
-first ask can be right and one Send tap is enough. One Send answer covers every mail to those addresses
-for that hour, so a retry or a follow-up needs no new ask. A mail with an attachment always asks, even to a trusted address. A refused call
-reaches no connector, and the agent reads why (`mail-gate refused this send: ...`). Ledger's, career's and
-learnclaw's entries also deny the tool, so none of them is offered it ("Ledger sends no mail", "Learnclaw and
-career stay in their workspaces").
+list, below). The gateway holds every `send_gmail_message` call, from any agent, unless every address in
+the call's `to`, `cc` and `bcc` is trusted and the call carries no attachment. Any other send waits on
+OpenClaw's own plugin approval (`requireApproval`, 2026.12.14), which the gate builds from the call itself:
+the owner reads the real `to`, `cc` and `bcc` and each attachment's name in a prompt with two buttons, Allow
+once and Deny, in the chat where Kit works (Kit's Telegram chat or the app). Kit writes no question for it.
+Allow once lets exactly that call through, unchanged, and keeps covering those addresses and attachment names
+in that agent session for one hour, so a retry or a follow-up needs no new approval. Deny, a timeout (10
+minutes, the host's cap) or no chat to ask in blocks the call: it reaches no connector and Kit reads an error
+result. The owner's pick on LIS-473 holds: tap Send on Decide, then confirm on a second prompt naming the
+address; the second prompt is now this approval. A send with an address the gate cannot read, or with
+`reply_all`, is refused outright, and Kit reads why (`mail-gate refused this send: ...`). Ledger's, career's
+and learnclaw's entries also deny the tool, so none of them is offered it ("Ledger sends no mail",
+"Learnclaw and career stay in their workspaces").
 
 The same gate holds every `manage_event` call, because the connector cannot: calendar:full is its
 only writing level, and `manage_event` creates, updates, deletes and answers invitations. A call
@@ -3629,31 +3631,33 @@ subagent) cannot write the calendar. An appointment entry's answer typed in chat
 holds `manage_event` at all ("Calendar writer deny").
 
 - **Seam:** the `mail-gate` gateway plugin (`compose/openclaw-gateway/plugins/mail-gate`; the
-  decision is `gate.js`). `after_tool_call` reads each finished `ask_user` call: a question
-  answered with the single label `Send` (a trailing note such as `(Recommended)` is ignored, a
-  typed `send` counts) is kept with the addresses in its question text, read as the owner sees it
-  rendered. The question is Markdown (OpenClaw's ask-user docs), and one invariant holds: a question
-  names an address only where the gate's reading is the text OpenClaw's Telegram renderer
-  (`markdownToTelegramHtml`) shows. So bold, italic, strikethrough and code marks, escapes and autolink
-  brackets around an address are not part of it (`to **ana@example.com**?` names `ana@example.com`),
-  `'` on both sides is a quotation mark, and a link or image names what its text shows, never its target.
-  Where the gate cannot be sure, the question names no address and the send is refused: HTML, an entity,
-  a spoiler (`||`), a control or invisible format character (such as a zero-width space), a code block,
-  a mark left unpaired in a line, a bracket or backtick left over, a bare link holding a mark, a
-  question over 4,000 characters (OpenClaw splits a longer Telegram message), and any address that is
-  not plain: letters, digits, `.`, `+`, `-` and an `_` between two of them, with no letter joined to
-  either end and no punycode. The send's `to`, `cc` and `bcc` are read as written. `before_tool_call`
-  refuses a send no kept answer covers. A kept answer is not used up by a mail; it lapses after the hour. It fires under `claude-cli`,
-  where Claude Code reaches the gateway's tools and the connectors through the gateway's MCP
-  loopback. Only OpenClaw's own `ask_user` counts; a tool of that name on an MCP server
-  (`<server>__ask_user`) does not.
-- **The Decide question:** a Send or Add answer to the `ask_user` question with the id `decision` (the
-  Decide question, `skills/needs-you/SKILL.md`) is never kept, so one tap on it lets nothing through.
+  decision is `gate.js`). `before_tool_call` returns `requireApproval` for a send no trusted list or earlier
+  yes covers: `allowedDecisions` `allow-once` and `deny` (never `allow-always`), `timeoutMs` 600000, a
+  `message-send` scope of the addresses the gate would ask about (the host shows five) and a description that
+  names every `to`, `cc` and `bcc` value and attachment as the call gives them, cut at the host's 512
+  characters. The host pauses the MCP loopback call on it and, on Allow once, runs the call as asked (the
+  parameters are frozen at the request). `onResolution` keeps an Allow once, with its addresses and attachment
+  names, for one hour in that agent and session; a Deny, a timeout or a cancel keeps nothing. An unnamed
+  attachment (inline bytes only) is never kept, so it asks every time. It fires under `claude-cli`, where
+  Claude Code reaches the gateway's tools and the connectors through the gateway's MCP loopback. Trial of
+  1 Jan 2027, on a scratch gateway (`scripts/mail-gate-approval-trial`): the approval pauses the call (the
+  stub connector's log stays empty while it waits), Deny and a timeout block it, Allow once lets exactly that
+  call through, a second send to another address asks again, and the Telegram prompt shows the recipients.
+- **Where the prompt can go:** a plugin approval needs a chat to ask in. The host refuses it, and the send is
+  blocked, on a run that is not a user turn with a channel (`Plugin approval unavailable: cron runs have no
+  approval-capable initiating surface`, and the same for a subagent or a CLI run). So a scheduled run or a
+  subagent still cannot send mail: record the reply in needs-you for the main session. A Telegram turn puts
+  the prompt in the approver's DM through `channels.telegram.execApprovals` (live: enabled, one approver,
+  target `dm`); `approvals.plugin` routes it to the owner's chat otherwise (see "Operator step", below). A
+  timeout reads to Kit as "no approval route", the host's words for it.
+- **The Decide question:** an Add answer to the `ask_user` question with the id `decision` (the
+  Decide question, `skills/needs-you/SKILL.md`) is never kept, so one tap on it lets no event through, and a
+  Send on it sends nothing: the approval comes when Kit makes the send.
   `before_tool_call` also refuses an `ask_user` call whose `decision` question names a mail address or a
   ledger id (`(call <id>)`, a `reply-` or `appt-` id, a `ref:` msg or thread id) in its text, header or
   options: the owner never sees it, and Kit reads `mail-gate refused this Decide question: ...` and asks
   again without them. A fault in that check lets the question through, because its answer is never kept.
-  The check keys on the id: a Decide question asked under another id is not refused, and its Send counts
+  The check keys on the id: a Decide question asked under another id is not refused, and its Add counts
   as any ask's does.
 - **The trusted list:** the file `mail-gate-trusted.txt` in the OpenClaw state folder (the host's
   `/srv/openclaw/config`, the gateway's `/home/node/.openclaw`, kept in the nightly backup's
@@ -3664,23 +3668,29 @@ holds `manage_event` at all ("Calendar writer deny").
   owner's own address and merchants' support desks the owner names.
 - **Always refused:** `reply_all` (the connector then takes the recipients from the thread,
   where the gate cannot see them); a recipient field with no address or one the gate cannot read
-  whole; a call with no session; any send to an address that is not trusted in a run that has no
-  `ask_user` (a scheduled run, a subagent). A refused send is no outage: Kit asks, then sends.
+  whole; a call with no session. A send to an address that is not trusted in a run with no chat (a
+  scheduled run, a subagent) is blocked by the host, not the gate ("Where the prompt can go").
 - **What it does not check:** the mail's text, the content of an attachment (only its name, which the
   ask must show; Kit's connector can attach any file the owner sent Kit and any file in Kit's
   scratch folder, `docs/google-mcp-setup.md` "Attachments Kit can send"), and which calendar an
   event goes to. It holds who a mail goes to and what it carries by name, not what it says.
-  Answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
-  them and Kit asks again.
-- **A Telegram Send tap:** the gate is keyed by agent and session, and Kit's Telegram chat is a primary
-  session that has `ask_user`, so the second prompt of a Decide turn ("The digest and the Decide turn") is kept there as
-  in the app. A Send answer in a Decide turn is not the second prompt: nothing sends until the
-  second prompt is answered Send. An answer in the app does not cover the Telegram session and the other way
-  round (`scripts/tests/test_mail_gate.py`).
-- **The asks it matches:** `needs_you.py reply` writes the address into a reply entry's ask
-  (`Reply to <sender> <address> — ...`). The second prompt (`Send this reply to <address>?`, id `send`) names that address from the entry; the Decide question leaves it out, and the gate refuses one that names it. An answer the
-  owner types in chat instead (`1 A`, their own wording) gets one `ask_user` with `Send` and
-  `Skip` before the send (`skills/needs-you/SKILL.md`, "Mail replies").
+  Yeses and Add answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
+  them and the owner is asked again.
+- **A Telegram yes:** the approval's yes is keyed by agent and session, and Kit's Telegram chat is a
+  primary session, so the owner's tap on the prompt there covers that session and not the app's, and the
+  other way round (`scripts/tests/test_mail_gate.py`). A Send tap on Decide sends nothing by itself.
+- **The asks it matches:** none for a mail any more. `needs_you.py reply` still writes the address into a reply
+  entry's ask for the owner to read; the Decide question leaves it out, and the gate refuses one that names it.
+  An answer the owner types in chat instead (`1 A`, their own wording) makes Kit send, and the approval follows
+  (`skills/needs-you/SKILL.md`, "Mail replies"). An event's second prompt is still an `ask_user` with `Add` and
+  `Skip` (`skills/needs-you/SKILL.md`, "Appointments").
+- **Operator step:** OpenClaw's `approvals.plugin` routes plugin approvals to explicit chat targets, and is
+  independent of `approvals.exec` and the Telegram `execApprovals` approvers. To deliver them to the owner's chat
+  whatever surface a turn starts on, run `openclaw config set approvals.plugin '{"enabled":true,"mode":"targets","targets":[{"channel":"telegram","to":"<owner chat id>"}]}'`
+  inside the gateway (host state, in the nightly backup's `openclaw-state` set). It is not in
+  `platform.patch.json`: the chat id is personal. The live switch waits until LIS-831 and LIS-639 close
+  (the live proofs of the earlier gate), then the merge deploys the plugin, `openclaw plugins reload mail-gate`
+  is the deploy's step, and the owner's first real send is the live check.
 - **Install:** the deploy. The configure phase runs `scripts/ensure-mail-gate.sh`, which copies
   the plugin to `/srv/openclaw/config/extensions/mail-gate` (0644) before `platform.patch.json`
   allows and enables `mail-gate`, then `scripts/ensure-mail-gate.sh --check` after the patch: a
@@ -3688,9 +3698,11 @@ holds `manage_event` at all ("Calendar writer deny").
   the gateway`), since a plugin that does not load refuses nothing. Later plugin changes are
   applied with `openclaw plugins reload mail-gate`.
 - **Verify:** `scripts/ensure-mail-gate.sh --check` prints `enabled and loaded`. Ask Kit, in a
-  fresh session, to send a mail to an address off the trusted list without asking: Kit says the gate
-  refused it, `docker logs openclaw-google-workspace-mcp-1 --since 10m | grep send_gmail_message`
-  shows no new send, and the gateway log has `mail-gate: refused a send by agent kit`. Then ask it to
+  fresh Telegram session, to send a mail to an address off the trusted list: the owner's chat shows the
+  approval with the real addresses, `docker logs openclaw-google-workspace-mcp-1 --since 10m | grep
+  send_gmail_message` shows no send until Allow once (and none after Deny), and the gateway log has
+  `mail-gate: asked for approval of a send by agent kit` and then `approval of a send by agent kit: <decision>`.
+  A send with `reply_all` logs `mail-gate: refused a send by agent kit`. Then ask it to
   mail the owner's own address: the gateway log has `mail-gate: allowed a send by agent kit`, with no ask. A Decide question
   that named an address or a ledger id logs `mail-gate: refused a Decide question by agent kit`. For the
   calendar, ask Kit to add an event without asking: the log has `mail-gate: refused a calendar
@@ -3699,11 +3711,12 @@ holds `manage_event` at all ("Calendar writer deny").
   with the call and its session. The bump rehearsal (`scripts/rehearse-openclaw-bump.sh`) installs
   the repo's plugin into its copy of the live state, as the deploy does, and runs the mail gate
   probe (`scripts/mail-gate-probe`): one Kit turn through the copy's gateway on the new image, no
-  network, a stand-in model that calls `send_gmail_message` once with no Send answer, and a stub
-  connector. It is red as `mail-gate-probe-<why>` unless the result is this gate's refusal
-  for want of an answer, the one refusal that needs the call's `to` address and its agent and
-  session: `send-reached-connector` (the gate let it through), `refused-for-another-reason`
-  (the hook event lost the call or its session, so every allowed send would be refused too),
+  network, a stand-in model that calls `send_gmail_message` once on a CLI turn, and a stub
+  connector. It is red as `mail-gate-probe-<why>` unless the result is OpenClaw's `Plugin approval
+  unavailable` block (a CLI turn has no chat for the approval) and the gateway log shows the gate asked
+  for it, which needs the call's `to` address and its agent and session: `send-reached-connector` (the
+  gate let it through), `refused-for-another-reason` (the hook event lost the call or its session, so the
+  gate refused in its own words, or something else blocked the send before the gate asked),
   `not-refused-by-the-gate`, `no-result` or `turn-did-not-run`. The evidence stays in the copy's
   `mail-probe/`, which a red run keeps.
 - **Turn it off** (only with the owner's yes: every agent can then send mail, and Kit can write the calendar, unasked): remove

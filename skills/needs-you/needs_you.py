@@ -300,7 +300,7 @@ def cmd_reply(args: argparse.Namespace) -> dict:
     return _propose_once(
         {
             "id": f"reply-{msg}",
-            # The mail gate lets a reply go only to an address its ask names.
+            # The address goes in the ask for the owner to read; the mail gate's approval names it again at the send.
             "ask": f"Reply to {sender} <{address}> — {subject}? Proposed reply: {proposed}",
             "options": ["Send", "Skip"],
             "origin": "main",

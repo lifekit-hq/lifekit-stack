@@ -334,7 +334,7 @@ before the call is only a status line that is deleted when the turn ends): one s
 recommended one first and ` (Recommended)`, no authored Other option (Telegram adds its own `Other…` button),
 `timeoutSeconds` 900. On Telegram that is one message with a full-width button per option. Kit records the
 answer through `needs_you.py close`. A mail reply's `Send` and an appointment's `Add` still close nothing: Kit
-asks the mail gate's second prompt, which names the address or the event. A picked `Skip` closes the decision
+asks a second prompt: a mail's is the mail gate's approval, which names the address, an event's is an `ask_user` naming it. A picked `Skip` closes the decision
 and sends nothing. On no answer, or a timeout, or typed words that do not answer it, the
 decision stays open for the next digest and Kit never decides it; OpenClaw's own text after a
 missing answer says to continue with best judgment, and Kit's `AGENTS.md` and the `needs-you` skill override
@@ -346,7 +346,7 @@ answers that it is out of date and changes nothing.
 
 This page governs messages pushed to the owner's Telegram. Kit's decision prompts
 (`ask_user` cards) are conversation instead: they are
-committed into kit's own Control UI chat, or its Telegram chat for the mail second prompt, and the app renders
+committed into kit's own Control UI chat, or its Telegram chat for the mail second prompt (the gateway's plugin approval), and the app renders
 them. The twice-daily needs-you digest and its push are plain lists with one Decide button (above). None of them passes through
 the relay, and the envelope does not apply to them. The digest's failure alert is the
 OpenClaw cron alert, sent through kit's Telegram bot like the career weekly alert
