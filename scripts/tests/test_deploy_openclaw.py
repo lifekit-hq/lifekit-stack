@@ -2007,3 +2007,10 @@ def test_a_failing_crew_limiter_report_never_fails_the_deploy(env, tmp_path):
     r, trace, _ = full_deploy(env, tmp_path, crew_limits="#!/bin/sh\nexit 3\n")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "crew container limits: the report itself failed" in r.stderr
+
+
+def test_the_deploy_installs_no_packages_inside_the_running_gateway():
+    """Intent (image-entrypoint): a package installed into the running container is gone on its
+    next recreate, so skill deps and CLIs come from the gateway image, never from the deploy."""
+    script = (REPO / "scripts/deploy-openclaw.sh").read_text()
+    assert not re.search(r"\bnpm (install|i|ci)\b", script)

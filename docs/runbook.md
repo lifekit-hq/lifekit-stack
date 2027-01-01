@@ -89,12 +89,11 @@ checkout, so the UI refuses it), and anything it did install would be gone
 on the next container recreate while the Dockerfile still says the old
 version. The image is the unit of deployment.
 
-The agent CLIs (`claude`, `clawhub`, `summarize`)
+The agent and skill CLIs (`claude`, `clawhub`, `summarize`, `life-state`)
 are baked into the same image at the exact versions in `compose/openclaw-gateway/package.json`;
 Dependabot's npm ecosystem opens their bump PRs. Only those top-level
-versions are pinned, not their transitive trees. The entrypoint installs
-only remain as a fallback when a command is missing. The other skill CLI
-(`life-state`) stays entrypoint-installed (a host checkout).
+versions are pinned, not their transitive trees. The gateway keeps the
+image's own entrypoint, so no CLI is installed when the container starts.
 
 The deploy takes the full verified state backup itself, on every version change and
 before the gateway stops (see the deploy steps above), so a bump needs no
@@ -9633,8 +9632,8 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   `openclaw-browser` can reach it, nothing else, never published). OpenClaw's Desktop panel connects only to
   `127.0.0.1` of the gateway, so the service `kit-browser-screen` (one `socat`, the same image) joins the gateway's network
   namespace and forwards that loopback port 5900 to `kit-browser:5900`. `platform.patch.json` sets
-  `desktop.host` to `enabled`, `port` 5900 (a port selects attach mode) and `passwordFile` `/tmp/kit-browser-vnc-password`,
-  which the gateway's entrypoint writes (mode 0600) from `KIT_BROWSER_VNC_PASSWORD` in its container layer. `openclaw`'s
+  `desktop.host` to `enabled`, `port` 5900 (a port selects attach mode) and `passwordFile` `/run/secrets/kit-browser-vnc-password`,
+  which compose mounts read-only from `KIT_BROWSER_VNC_PASSWORD` in the project's env file as a secret (mode 0400, owned by `node`); no shell writes it. `openclaw`'s
   `desktop.observe` hands that password to the signed-in admin's page for the connection; a server with no password is refused.
   The clock is `TZ: Europe/Dublin` on `kit-browser`; WebGL stays off. Proved 2026-12-31 with throwaway containers of the real
   images: with this config the gateway's `desktop.observe` (source `host`) answered `auth: vnc-password`, and x11vnc logged the
@@ -12104,25 +12103,12 @@ platform-specific bits — `node_modules/` built for the wrong arch, or a CLI
 binary that was `npm install -g`'d on the laptop and never replayed on the
 VPS.
 
-`scripts/deploy-openclaw.sh` now reinstalls every skill's `package.json` inside the
-gateway container after rsync, and `compose/openclaw-gateway/Dockerfile`
-bakes in `python3 / make / g++` so native modules (sharp ships a vendored libvips;
-better-sqlite3, etc.) can rebuild on-host. That covers the per-skill
-`node_modules` case automatically — re-run `scripts/deploy-openclaw.sh` and the
-`sharp` error should clear.
-
-Skill CLIs that live outside this repo (e.g. `life-state`, which is built
-from `~/projects/life-state` on the maintainer's laptop) are NOT handled
-automatically — they have to be installed once on the VPS after the first
-rsync. Inside the gateway container:
-
-```bash
-docker compose -p openclaw -f compose/openclaw/docker-compose.yml --env-file /srv/lifekit-secrets/env/openclaw.env \
-  exec openclaw-gateway npm install -g /home/node/.openclaw/workspace/external/life-state
-```
-
-…and then restart the gateway. If `external/life-state` isn't there yet,
-rsync it across alongside the skills directory.
+The deploy does not install packages inside the running gateway container: a package
+installed there is gone on the next recreate. So a skill's native modules are not rebuilt on the
+VPS. `life-state`, the one skill CLI that ships a `package.json`, is pinned in
+`compose/openclaw-gateway/package.json` and baked into the gateway image; its only dependency
+(`yaml`) is pure JavaScript. A skill that needs native modules must be baked the same way: add its
+CLI or package to the image's `package.json` and `Dockerfile`, then deploy the image.
 
 ## When `queue.jsonl` grows without draining
 

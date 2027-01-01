@@ -292,14 +292,24 @@ def test_the_forwarder_binds_the_gateways_loopback_and_adds_no_network_or_port()
 def test_the_desktop_panel_attaches_to_the_forwarded_port_with_the_password_file():
     host = PATCH["desktop"]["host"]
     gateway = SERVICES["services"]["openclaw-gateway"]
-    entrypoint = gateway["entrypoint"][2]
 
     assert host["enabled"] is True and host["port"] == 5900
-    assert gateway["environment"]["KIT_BROWSER_VNC_PASSWORD"].startswith(
-        "${KIT_BROWSER_VNC_PASSWORD"
-    )
-    assert f"> {host['passwordFile']}" in entrypoint
-    assert "KIT_BROWSER_VNC_PASSWORD" in entrypoint
+    # The gateway keeps the image's own entrypoint; the password arrives as a
+    # compose secret from the environment, never through a shell script.
+    assert "entrypoint" not in gateway
+    assert "KIT_BROWSER_VNC_PASSWORD" not in gateway.get("environment", {})
+    assert gateway["secrets"] == [
+        {
+            "source": "kit-browser-vnc-password",
+            "target": "kit-browser-vnc-password",
+            "mode": "0400",
+            "uid": "1000",
+        }
+    ]
+    assert SERVICES["secrets"]["kit-browser-vnc-password"] == {
+        "environment": "KIT_BROWSER_VNC_PASSWORD"
+    }
+    assert host["passwordFile"] == "/run/secrets/kit-browser-vnc-password"
 
 
 # ── the relay, as the gateway calls it ───────────────────────────────────────

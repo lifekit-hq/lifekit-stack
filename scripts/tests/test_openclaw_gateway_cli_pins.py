@@ -50,6 +50,7 @@ def test_expected_clis_are_present():
         "@anthropic-ai/claude-code",
         "clawhub",
         "@steipete/summarize",
+        "life-state",
     }
 
 
