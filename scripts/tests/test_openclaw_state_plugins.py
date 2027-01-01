@@ -63,6 +63,21 @@ LOBSTER = {
 }
 
 
+# Lobster on a restored copy: the version is at the core, but the off-box tar
+# leaves out node_modules, so the record loads with an error status.
+LOBSTER_RESTORED = {
+    **LOBSTER,
+    "status": "error",
+    "error": "required dependencies are missing: @clawdbot/lobster, typebox",
+    "dependencyStatus": {
+        "hasDependencies": True,
+        "installed": False,
+        "requiredInstalled": False,
+        "missing": ["@clawdbot/lobster", "typebox"],
+    },
+}
+
+
 def listing(*records: dict) -> str:
     return json.dumps(
         {
@@ -109,6 +124,19 @@ def test_a_new_core_asks_for_every_declared_plugin_at_that_core():
         "searxng @openclaw/searxng-plugin@2026.12.16",
         "lobster @openclaw/lobster@2026.12.16",
     ]
+
+
+def test_a_declared_plugin_at_the_core_with_an_error_status_is_reinstalled():
+    r = run(listing(CODEX, OTEL, PROMETHEUS, SEARXNG, LOBSTER_RESTORED))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == ["lobster @openclaw/lobster@2026.12.14"]
+
+
+def test_an_error_status_on_an_undeclared_plugin_asks_for_nothing():
+    broken = {**CODEX, "status": "error"}
+    r = run(listing(broken, OTEL, PROMETHEUS, SEARXNG, LOBSTER))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == ""
 
 
 def test_json_log_lines_around_the_list_are_skipped():

@@ -5,7 +5,8 @@ Usage: openclaw plugins list --json | openclaw-state-plugins.py <declared> <core
 
 <declared> is compose/openclaw-gateway/state-plugins.txt (`<id> <package>` per
 line, # comments). For each declared plugin the list does not hold at version
-<core>, absent or at another version, prints `<id> <package>@<core>`: the spec
+<core>, absent or at another version, or holds with an error status (a restored
+state dir has no node_modules, so it loads as an error), prints `<id> <package>@<core>`: the spec
 scripts/deploy-openclaw.sh installs. Never @latest, which runs ahead of the
 pinned core.
 
@@ -67,11 +68,12 @@ def declared(text: str) -> list[tuple[str, str]]:
 def to_install(
     records: list[dict], rows: list[tuple[str, str]], core: str
 ) -> list[str]:
-    versions = {p["id"]: str(p.get("version") or "") for p in records}
+    by_id = {p["id"]: p for p in records}
     return [
         f"{plugin_id} {package}@{core}"
         for plugin_id, package in rows
-        if versions.get(plugin_id) != core
+        if str((by_id.get(plugin_id) or {}).get("version") or "") != core
+        or by_id[plugin_id].get("status") == "error"
     ]
 
 

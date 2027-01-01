@@ -11433,7 +11433,7 @@ Restoring from such a mirror is step 3 of
 
 - `/srv/memory/` — the vault (most important)
 - `/srv/openclaw/config/` — OpenClaw config (the compose env file lives in `/srv/lifekit-secrets/`)
-- `/srv/openclaw/secret-key/` — OpenClaw OAuth encryption key (lose this and you re-pair every channel)
+- `/srv/openclaw/secret-key/` — a legacy encrypted-sidecar recovery key; it does not protect current SQLite rows, but OpenClaw's guide says to keep all three folders, so keep backing it up
 - `/srv/openclaw/workspace/` — workspace skills (recoverable from this repo, but having a local copy is faster)
 - `/srv/openclaw/backups/identity/` — nightly dumps of the identity provider's database (users, sign-in settings, OIDC clients and signing keys; [Identity provider (Logto)](#identity-provider-logto) has the restore)
 
@@ -11824,6 +11824,21 @@ K=~/.config/sops/age/keys.txt
   age -d -i $K set/openclaw-sqlite.tar.zst.age | zstd -dc | sudo -u lifekit tar -x -C /srv/openclaw/config
   ```
 
+  The tars leave out `node_modules`, so a plugin installed in the state dir comes
+  back with an error status ("required dependencies are missing"); the deploy
+  below reinstalls each declared one.
+
+  The restored state carries the lock of the gateway that was running when the
+  set was taken. Before the gateway starts on it, inspect the lock, then confirm
+  the fingerprint it reports, as "Restore after a migrating bump" does (`oc` is
+  defined there):
+
+  ```bash
+  oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway gateway recover-lock --json
+  oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
+    gateway recover-lock --confirm "<fingerprint>"
+  ```
+
   Then reinstall the npm plugins (above) and start the gateway with `bash scripts/deploy-openclaw.sh`.
 
 **Retiring dead host data** (the owner's call, 2026-12-02: dead data is deleted
@@ -12141,7 +12156,8 @@ git reset --hard origin/main
 # 4. Restore /srv/openclaw/secret-key/, the OpenClaw state, the identity dump,
 #    the nutrition-claw and life-state directories and the backstage, basket and
 #    wger databases from the newest R2 set ("Off-box backup (R2)"
-#    above, restoring by hand). Without the secret key, you re-pair every channel.
+#    above, restoring by hand). The secret key is a legacy recovery key that does
+#    not protect current SQLite rows; restore it anyway, with the other folders.
 ```
 
 Total recovery time: ~30 minutes if your backups are current.
