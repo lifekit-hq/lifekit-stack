@@ -31,6 +31,8 @@ MEMORY_MCP_ENV_FILE="$(env_file_of memory-mcp)"
 BUGSINK_ENV_FILE="$(env_file_of bugsink)"
 REMINDER_BOT_ENV_FILE="$(env_file_of reminder-bot)"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}"
+# Outside the state dir: the full pre-bump archives (deploy-openclaw.sh build phase).
+OPENCLAW_BACKUP_DIR="${OPENCLAW_BACKUP_DIR:-$(dirname "${OPENCLAW_CONFIG_DIR}")/backups}"
 # shellcheck disable=SC2034  # used by the scripts that source this file
 COMPOSE_FILE="${REPO_DIR}/compose/docker-compose.yml"
 # OpenClaw (gateway, cli, google-workspace-mcp) is its own compose project,
@@ -73,6 +75,50 @@ except ValueError:  # a hand edit left JSON5; the mode string is still there
 print("trusted-proxy" if mode == "trusted-proxy" else "token")
 PY
 }
+# Full verified backup of the state before a version-changing OpenClaw deploy
+# stops the gateway: openclaw_full_backup <running version> <built version>.
+openclaw_full_backup() {
+  local UPGRADE_BACKUP_NAME old
+  # The one full, verified copy of the state that matches the old release: the
+  # rollback after a migrating bump restores it with the :prev image
+  # (docs/runbook.md "Rolling back OpenClaw"). `backup create` is built to run
+  # while the gateway serves, so it runs before the stop and adds no downtime.
+  # The archive goes to a host folder outside the state dir (mounted only for
+  # this run, so it never lands in a later backup or rehearsal copy); a failed
+  # backup or verify stops the deploy with the gateway untouched. One archive
+  # FILE path per run: backup create refuses to overwrite an existing one.
+  say "OpenClaw ${1} -> ${2}: full verified backup of the state, gateway still serving"
+  mkdir -p "${OPENCLAW_BACKUP_DIR}"
+  UPGRADE_BACKUP_NAME="openclaw-full-${1}-to-${2}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+  # OpenClaw's backup docs: a file that changes during the backup can fail the
+  # command, and the answer is to retry it. One retry, after removing the
+  # partial archive, before refusing.
+  # It runs on lifekit-openclaw:prev, the release being left (just built from
+  # the running image): the release that writes the archive is the one that
+  # restores it. Workspaces stay out, as in the restore steps: a bump migrates
+  # config and databases, and the restore keeps the newest workspaces.
+  upgrade_backup_once() {
+    OPENCLAW_GATEWAY_IMAGE=lifekit-openclaw:prev openclaw_compose \
+      run --rm --no-deps -T -v "${OPENCLAW_BACKUP_DIR}:/backups" --entrypoint openclaw openclaw-gateway \
+        backup create --verify --no-include-workspace --output "/backups/${UPGRADE_BACKUP_NAME}"
+  }
+  if ! upgrade_backup_once; then
+    rm -f "${OPENCLAW_BACKUP_DIR}/${UPGRADE_BACKUP_NAME}"
+    say "the full state backup failed; retrying once"
+    if ! upgrade_backup_once; then
+      rm -f "${OPENCLAW_BACKUP_DIR}/${UPGRADE_BACKUP_NAME}"
+      echo "OpenClaw ${1} -> ${2}: the full state backup failed or did not verify twice (output above). Refusing to migrate without a rollback point; the gateway was not touched." >&2
+      return 1
+    fi
+  fi
+  # Keep the last two full archives (this one and the one before it).
+  # shellcheck disable=SC2012  # names are ours: letters, digits, dots, dashes
+  ls -1t "${OPENCLAW_BACKUP_DIR}"/openclaw-full-*.tar.gz 2>/dev/null | tail -n +3 | while read -r old; do
+    say "removing older full backup ${old##*/}"
+    rm -f -- "${old}"
+  done || true
+}
+
 openclaw_compose() {
   local mode files=(-f "${OPENCLAW_COMPOSE_FILE}")
   mode="$(openclaw_auth_mode)" || return 1

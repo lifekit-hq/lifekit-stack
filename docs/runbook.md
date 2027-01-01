@@ -46,9 +46,12 @@ The deploy then does:
    `scripts/deploy-openclaw.sh`: builds the new image,
    and because the version changed: tags the running image as
    `lifekit-openclaw:prev` (the [one-rollback rule](#the-one-rollback-rule)),
-   stops the gateway, writes a config-only archive
-   (`openclaw-config-<old>-to-<new>-<stamp>.tar.gz`) to `/srv/openclaw/config/`,
-   which holds `openclaw.json` alone and is not a rollback point, runs
+   takes a full `openclaw backup create --verify --no-include-workspace` of the
+   state with the old release's image (`:prev`), while the old
+   gateway still serves (`openclaw-full-<old>-to-<new>-<stamp>.tar.gz` in
+   `/srv/openclaw/backups/`, outside the state folder; the last two are kept,
+   and a backup that fails or does not verify stops the deploy before the
+   gateway is touched), stops the gateway, runs
    `doctor --fix --non-interactive` with the new image against the live
    state (config rewrite, SQLite migrations, official-plugin re-pin), then
    recreates the gateway and runs `openclaw doctor`, `health`,
@@ -93,32 +96,16 @@ versions are pinned, not their transitive trees. The entrypoint installs
 only remain as a fallback when a command is missing. The other skill CLI
 (`life-state`) stays entrypoint-installed (a host checkout).
 
-Before any bump that migrates databases, take a full verified state backup,
-right before merging it: the migrations are one-way and an older gateway cannot
-read the migrated state, so the image tags alone do not roll back, and the
-deploy's own config-only archive does not either. A bump migrates databases when
-`OPENCLAW_STATE_SCHEMA_VERSION` or `OPENCLAW_AGENT_SCHEMA_VERSION` (upstream
-`src/state`) differs between the two release tags; if you have not checked,
-assume it does. Roughly 6 GB compressed, 20+ minutes, the gateway can stay up:
-
-```bash
-ssh <your-vps-tailscale-name>
-sudo docker run -d --name openclaw-backup --entrypoint openclaw \
-  -e HOME=/home/node -e OPENCLAW_STATE_DIR=/home/node/.openclaw \
-  -e OPENCLAW_CONFIG_PATH=/home/node/.openclaw/openclaw.json \
-  --env-file /srv/lifekit-secrets/env/openclaw.env \
-  -v /srv/openclaw/config:/home/node/.openclaw \
-  -v /srv/openclaw/workspace:/home/node/.openclaw/workspace \
-  -v /srv/openclaw/backups:/backups \
-  lifekit-openclaw:local backup create --output /backups --verify --no-include-workspace
-docker logs -f openclaw-backup     # ends with {"ok": true, ...}; then docker rm openclaw-backup
-```
-
-Run it detached (`-d`) as above: an SSH session that drops mid-archive
-takes a foreground `docker run` with it. Everything under
-`/srv/openclaw/config` must be owned by uid 1000 (the container user);
-root-owned `.bak-*` leftovers from hand edits make the archive fail with
-EACCES and stall the Codex session-sidecar migration. Fix with
+The deploy takes the full verified state backup itself, on every version change and
+before the gateway stops (see the deploy steps above), so a bump needs no
+manual one. The migrations are one-way and an older gateway cannot read the
+migrated state, so the image tags alone do not roll back. A bump migrates
+databases when `OPENCLAW_STATE_SCHEMA_VERSION` or `OPENCLAW_AGENT_SCHEMA_VERSION`
+(upstream `src/state`) differs between the two release tags; if you have not
+checked, assume it does. Everything under `/srv/openclaw/config` must be owned
+by uid 1000 (the container user): root-owned `.bak-*` leftovers from hand edits
+make the archive fail with EACCES and stall the Codex session-sidecar
+migration, and the deploy refuses to go on over them. Fix with
 `sudo find /srv/openclaw/config ! -user lifekit -exec chown lifekit:lifekit {} +`.
 
 Keep no hand-made copies of live state. A `.bak`, `.bak-*` or `.bak.N` file
@@ -133,7 +120,7 @@ files are not hand-made and the check leaves them alone: its config ring
 write), its per-agent `models.json.bak-<ms>`, and its migration originals. The
 Ledger persona composer keeps a replaced live edit outside the state folder
 (see "Ledger persona from finance-sentry"). For a rollback point, take it with
-`openclaw backup create --verify` (see the command above), never by copying a
+`openclaw backup create --verify` (the deploy's build phase runs it), never by copying a
 live `.sqlite` file.
 Retire an old copy by its exact path after the owner's yes. The off-box state
 archive also carries hand-made copies: its exclusions cover only
@@ -153,7 +140,10 @@ the flags). It builds the image as `lifekit-openclaw:rehearse` (never `:local`
 or `:prev`), copies the state and workspace under `~/rehearsal/`, runs
 `doctor --fix` twice plus the SQLite dry-run and a `doctor --json` lint on the
 copy, checks plugin versions against core, and prints a summary of key paths and
-counts with no config values. Before doctor it clears the copied gateway
+counts with no config values. Before doctor it runs the new release's
+`database preflight` on a consolidated snapshot of the copied state database
+(`incompatible` or `indeterminate` is red; `migration-required` is the expected
+answer for a bump that migrates), and it clears the copied gateway
 ownership record with `gateway recover-lock` (inspect, then `--confirm` the
 confirmation it returns; the copy holds the live gateway's owner lease, which 2026.11.7+
 doctor will not reclaim from another pid namespace and waits ~94 s on); it
@@ -5375,8 +5365,56 @@ before touching the gateway. Rebuild that version from its commit, tag it
 `:prev` and add the keep label ([Rollback
 images](#scheduled-docker-image-and-build-cache-prune)) to unblock it.
 
-If the new version misbehaves after the deploy checks passed, and the bump did
-not migrate databases (otherwise use the restore below):
+Whether the bump migrated databases is not a guess: OpenClaw's own check
+(`reference/database-schemas/storage-changes.md`, "Preflight a target
+release") runs the release you would roll back to against a copy of the live
+state database. Snapshot it with SQLite's backup API (one consolidated file, no
+`-wal`/`-shm`; do not copy the file by hand) and run the `:prev` image's
+preflight on it:
+
+```bash
+# As the state owner (lifekit, uid 1000): the image's node user must read the
+# snapshot, and a root-owned open of the live WAL database would leave
+# root-owned -wal/-shm files in the state folder.
+sudo -u lifekit bash -s <<'SH'
+set -euo pipefail
+snap=$(mktemp -d)
+trap 'rm -rf "$snap"' EXIT   # the snapshots hold credentials
+state=/srv/openclaw/config
+snapshot() {  # <live db> <copy>: SQLite's backup API, one consolidated file
+  python3 -I - "$1" "$2" <<'PY'
+import sqlite3, sys
+src = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
+dst = sqlite3.connect(sys.argv[2])
+src.backup(dst)
+dst.close()
+PY
+}
+snapshot "$state/state/openclaw.sqlite" "$snap/openclaw.sqlite"
+docker run --rm --network none -v "$snap:/preflight:ro" --entrypoint openclaw \
+  lifekit-openclaw:prev database preflight /preflight/openclaw.sqlite --json || true
+# Shared-state preflight cannot validate agent databases: one per agent, and
+# only `exact` counts. A :prev without this command vouches for none of them.
+for db in "$state"/agents/*/agent/openclaw-agent.sqlite; do
+  id=$(basename "$(dirname "$(dirname "$db")")")
+  snapshot "$db" "$snap/$id.sqlite"
+  docker run --rm --network none -v "$snap:/preflight:ro" --entrypoint openclaw \
+    lifekit-openclaw:prev database preflight-agent "/preflight/$id.sqlite" --agent-id "$id" --json || true   # nonzero when not exact: still report every store
+done
+SH
+```
+
+`exact` (or `startup-repairable`) from the shared-state preflight, and `exact`
+from every agent's, means the old release reads the live state as it is: use the
+image-only rollback below. Any other agent status, or a `:prev` with no
+`preflight-agent` command, counts like `incompatible`. `incompatible` means the bump
+migrated the database and the old release cannot read it: use the restore that
+follows, with the archive the bump's deploy took. `migration-required` and
+`indeterminate` mean the old release cannot vouch for the database: treat them
+like `incompatible` unless the output says otherwise.
+
+If the new version misbehaves after the deploy checks passed, and the preflight
+reads `exact` or `startup-repairable` (otherwise use the restore below):
 
 ```bash
 ssh <your-vps-tailscale-name>
@@ -5400,7 +5438,9 @@ rollback.
 ### Restore after a migrating bump
 
 The old gateway cannot read migrated databases, so put the full pre-upgrade
-backup back first. Do not merge the revert, or anything else, until this is
+backup back first: the newest `openclaw-full-<old>-to-<new>-*.tar.gz` in
+`/srv/openclaw/backups/`, restored by the matching `:prev` image as below (the
+docs' rule: restore a verified pre-update backup with its matching release). Do not merge the revert, or anything else, until this is
 done: a deploy in between runs `doctor --fix` on whatever state is there.
 The restore rolls back approvals and delivery/dedupe state too, and drops
 everything written after the backup. These steps follow the upstream backup
@@ -5415,7 +5455,7 @@ old=/srv/openclaw/config.before-restore-$ts
 # 1. extract into a fresh directory (the gateway can still be up)
 sudo docker run --rm --entrypoint openclaw -e HOME=/home/node \
   -v /srv/openclaw/backups:/backups lifekit-openclaw:prev \
-  backup restore /backups/<archive>.tar.gz --target /backups/restore-$ts
+  backup restore /backups/<openclaw-full-archive>.tar.gz --target /backups/restore-$ts
 state=$(sudo python3 -I - "$restore" <<'PY'
 import glob, json, sys
 [manifest] = glob.glob(sys.argv[1] + "/*/manifest.json")

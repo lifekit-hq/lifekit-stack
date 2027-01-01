@@ -359,8 +359,8 @@ openclaw_phase_build() {
 # (config rewrite, SQLite migrations, official-plugin re-pin to the new core)
 # and a second pass is a no-op. It must run with the old Gateway stopped.
 # Gated on an actual version change so ordinary deploys keep zero downtime.
-# The config-only backup is seconds and no rollback point; the full state
-# backup is a manual step (docs/runbook.md "Updating OpenClaw").
+# The full verified state backup is taken first, while the old gateway still
+# serves (docs/runbook.md "Rolling back OpenClaw").
 
 # Pin the image the gateway runs BEFORE the build. Under the containerd image
 # store (`docker info`: io.containerd.snapshotter.v1) an image id stays
@@ -465,17 +465,13 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
     exit 1
   fi
 
+  # The full verified rollback point (docs/runbook.md "Rolling back OpenClaw").
+  openclaw_full_backup "${RUNNING_VER}" "${BUILT_VER}" || exit 1
+
   say "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: stopping gateway, migrating state"
   openclaw_cutover
   openclaw_compose --profile cli \
     stop openclaw-cli openclaw-gateway
-  # openclaw backup create --output takes an archive FILE path, not a directory;
-  # a fixed path here would collide with an earlier deploy's archive and refuse
-  # to overwrite it. One unique path per run instead.
-  UPGRADE_BACKUP="/home/node/.openclaw/openclaw-config-${RUNNING_VER}-to-${BUILT_VER}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
-  openclaw_compose \
-    run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
-      backup create --only-config --verify --output "${UPGRADE_BACKUP}"
   openclaw_compose \
     run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
       doctor --fix --non-interactive
