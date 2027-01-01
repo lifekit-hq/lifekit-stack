@@ -277,7 +277,7 @@ jobs:
         scripts/tests/test_kit_relay.py=1234
         scripts/lint/data-flow.py=1106
         skills/doc-door/door.py=1068
-        scripts/deploy-openclaw.sh=1100
+        scripts/deploy-openclaw.sh=1073
         skills/video-eval/video.py=998
         scripts/lint/metrics-census.py=1040
         scripts/unrouted/unrouted.py=1020
