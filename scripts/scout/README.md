@@ -76,7 +76,7 @@ Every normal run copies the `candidates/<date>.txt` files of the last 14
 days to `SCOUT_SHARE_DIR` (default `/var/lib/lifekit/state/scout-candidates`,
 which the OpenClaw gateway mounts read-only into Kit's workspace) and removes
 older copies. Kit's `ai-brief`
-cron row (Monday 08:30, `scripts/ensure-ai-brief.sh`, prompt
+cron row (Monday 08:30, declared in `scripts/cron/manifest.yaml`, prompt
 `scripts/cron/messages/ai-brief.md`) and the weekly Freshness rule read the last 7 of them. The deploy
 creates the directory (`scripts/deploy-openclaw.sh`), because the scout user
 cannot; until it exists the run prints a warning and goes on. A copy that fails makes the run exit 1 and sends one alert, `scout-copy-failed-<date>`,

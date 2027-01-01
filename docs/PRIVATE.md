@@ -30,21 +30,20 @@ When auditing a workspace skill before adding it to `skills/`:
 - ❌ Specific addresses, gym names, restaurant names, place names
 - ❌ Account numbers, brokerage accounts, exchange handles
 - ❌ Phone numbers, email addresses (other than the maintainer's own in `LICENSE`/`CONTRIBUTING.md`)
-- ❌ Specific dietary constraints (e.g. "gluten-intolerant" — should be `{{ user.dietary.constraints }}`)
+- ❌ Specific dietary constraints (e.g. "gluten-intolerant" — should stay out of the repo)
 - ❌ Specific work / employer / project details
 - ❌ Specific calendar event names from your real calendar
 - ❌ Chat IDs, channel IDs, group IDs (other than placeholder `123456789`)
-- ❌ Tailscale node names (`{{ host.tailscale_name }}` instead)
+- ❌ Tailscale node names (use a placeholder name instead)
 
-Everything personal lives in the user-context YAML the wizard generates locally. Templates read it via `{{ user.* }}` substitutions.
+Everything personal lives on the host, outside this repo. Skill files hold no personal values, and nothing in the repo renders them.
 
 ## What IS allowed in this repo
 
 - ✅ Maintainer's name + email in `LICENSE` and `.github/CONTRIBUTING.md`.
 - ✅ Example/placeholder values (`example.com`, `your-bot-name`, `123456789`).
 - ✅ Documentation that references the structure of a domain file but not its contents.
-- ✅ Skill prompts written for the general case, with `{{ user.* }}` substitutions for any user-specific values.
-- ✅ Default values (`defaults.yaml`) per skill — sensible generic defaults so the skill works without user input.
+- ✅ Skill files written for the general case, with no personal values. The deploy copies them as they are.
 
 ## Pre-commit gate
 
@@ -73,4 +72,4 @@ CI repeats all of these on push. Any leak that escapes the local hook gets caugh
 
 ## When in doubt
 
-Default to keeping it out. If a piece of data feels borderline, treat it as personal and parameterize it. The cost of an extra `{{ user.* }}` substitution is zero; the cost of a leak is hours of rotation + a public record of the slip.
+Default to keeping it out. If a piece of data feels borderline, treat it as personal and keep it out of the repo. Leaving it out costs nothing; the cost of a leak is hours of rotation + a public record of the slip.

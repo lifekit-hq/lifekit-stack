@@ -4,7 +4,7 @@ Two kinds of skills live here:
 
 **System skills** (committed to this repo) — wiring skills that are part of the stack itself, not personal content. They encode how OpenClaw interacts with the deployed modules.
 
-**Personal skills** (not committed) — your personal vocabulary, routines, and preferences. These stay on disk and get rsynced to the VPS at deploy time.
+**Personal skills** (not committed) — your personal vocabulary, routines, and preferences. They stay out of git; the deploy does not install them, and this repo does not say how they reach the host.
 
 ## System skills
 
@@ -20,39 +20,3 @@ Every system skill is one row of [`scripts/skills/manifest.yaml`](../scripts/ski
 | `learning-record` | learnclaw's one write path into the vault: `record.py status` computes the learning loop's projections (last artefact, checkpoints met by an artefact row, due or missed, what each open topic lacks) from the artefact record on `domains/learning/learning.md` at read time, and `record.py append` adds one row, runs the vault's own lint on the page and puts it back on any finding; it never commits. `record.py progress` moves a topic on the page's In-progress or Solid list the same way. A change to the LearnHarness session goals or their tracks is asked of the owner in chat, and once they say yes `record.py goal` (add, reword, move or drop a goal) and `record.py track` (add, rename or drop a track) apply it with the same lock and lint; a Backlog change has no command. Declared for learnclaw's workspace; the agent and its allowlist are operator steps (`docs/runbook.md`, "learnclaw (the learning loop)") |
 | `needs-you` | kit's decision procedure (act or ask by reversibility, record, ask, close) and needs-you ledger writer: `needs_you.py open` and `close` take an exclusive lock on the ledger, replace `open.json` whole, only ever append to `closed.jsonl` and print a receipt, so two writers cannot overwrite each other. Declared for kit's workspace; the allowlist and the live `AGENTS.md` install are operator steps (`docs/runbook.md`, "Kit's needs-you decisions and the daily digest") |
 | `youtube-transcript` | Plain-text captions of a YouTube video so an agent can summarize it, fetched with a pinned yt-dlp through an SSH SOCKS tunnel to the owner's PC (YouTube refuses the VPS IP); answers `transcript unavailable - the PC is off` when the PC is off. Tunnel unit: `scripts/yt-tunnel/`; declared for the gateway's shared skills dir with its pinned yt-dlp (`docs/runbook.md`, "YouTube transcripts through the PC"). Its `media.py` holds the egress fetch, captions, `.vtt` to text, the yt-dlp downloads and whisper |
-
-## Personal skills (v0.x)
-
-## Why
-
-`lifekit-stack` ships the *infrastructure layer* — Docker Compose for OpenClaw + lifekit-curator, the host bootstrap script, the deploy script. Workspace skills are *personal content*: they encode how you specifically want your agent to behave, your specific vocabulary, your scheduled routines, your domain interests. Bundling them in the public template would either:
-
-- Bake one person's preferences into a "shared default" that doesn't fit anyone else, or
-- Force every skill to be parameterized via Jinja2 templates (parameterization, not built yet).
-
-So in v0.x, **your skills live at `~/.openclaw/workspace/skills/` on your laptop** and get `rsync`'d to the VPS at deploy time. They're never committed to git.
-
-## How to get your skills onto the VPS
-
-From your laptop, once after `scripts/bootstrap-vps.sh` finishes:
-
-```bash
-rsync -av --delete \
-  ~/.openclaw/workspace/skills/ \
-  <vps-tailscale-name>:/srv/openclaw/workspace/skills/
-```
-
-Then on the VPS, restart the gateway so it picks up the new skill manifest:
-
-```bash
-docker compose -p openclaw -f compose/openclaw/docker-compose.yml --env-file /srv/lifekit-secrets/env/openclaw.env \
-  restart openclaw-gateway
-```
-
-## What's coming later
-
-Parameterized neutral skills are not built yet. The plan is for this directory to hold templates with `{{ user.name }}` substitutions and defaults for everything personal, and for a render step to write each result into `/srv/openclaw/workspace/skills/`. No tool renders these templates today.
-
-See `docs/customizing-skills.md` for the eventual convention.
-
-For now: skills stay on disk. Repo stays clean.

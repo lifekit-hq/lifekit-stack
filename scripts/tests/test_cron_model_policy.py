@@ -5,7 +5,7 @@ compose/openclaw-gateway/platform.patch.json, read by scripts/lib/cron-model.sh.
 lint fails when a script spells a model out instead of asking the lib, or when the
 model the lib hands out is not on modelPolicy.allow. Kit's own chat model (host state) is not covered. That the jobs and
 the smoke turn really carry the model is proved by running them against a stubbed
-openclaw: test_reader_agent.py, test_kit_cron_models.py, test_finance_pulse.py and
+openclaw: test_reader_agent.py, test_finance_pulse.py and
 test_deploy_openclaw.py.
 """
 

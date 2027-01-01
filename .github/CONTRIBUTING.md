@@ -56,9 +56,9 @@ To test a bootstrap or deploy change end-to-end, you'll need a sacrificial VPS o
 ## How to add a new skill
 
 1. Create `skills/<your-skill-name>/` with:
-   - `SKILL.md` — the skill prompt, Jinja2 template, reading `{{ user.* }}` for any user-specific values.
-   - `defaults.yaml` — sensible default values so the skill works without explicit user input.
-   - `README.md` — what the skill does, what user-context it expects, example interactions.
+   - `SKILL.md` — the skill prompt, plain text; the deploy copies it as it is.
+   - `README.md` — what the skill does, what it reads, example interactions.
+   - Add the skill's row to `scripts/skills/manifest.yaml`; `python3 scripts/skills/reconcile.py --check` checks it.
 2. Audit against [`docs/PRIVATE.md`](../docs/PRIVATE.md). Run `gitleaks detect` on your branch.
 3. Run `pre-commit run --all-files` — it must pass clean.
 4. Open a PR with `feat(skills): add <skill-name>` as the commit message.

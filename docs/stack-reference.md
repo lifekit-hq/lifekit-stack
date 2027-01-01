@@ -6,7 +6,7 @@
 
 - **[OpenClaw](https://openclaw.ai/)** — the runtime gateway (the `RuntimeGateway` adapter port). Chat bot, voice, scheduled briefs, conversational agent, workspace skills.
 - **[lifekit](https://github.com/lifekit-hq/lifekit)** — the archived Python framework this stack was built against. Nothing here installs it.
-- **Workspace skills** — parameterized skill templates (`{{ user.* }}` placeholders, never personal data) in [`skills/`](../skills/).
+- **Workspace skills** — system skills with no personal data, in [`skills/`](../skills/).
 - **Docker Compose + a single bash bootstrap script** — infrastructure-as-code. Reproducible from `git clone`.
 - **Mesh-VPN + loopback-only** — no public ingress but two opt-in Tailscale Funnel paths (learn-mcp, the study coach's connector, and memory-mcp, the chat apps' connector), no domain, no TLS to manage. Outbound long-polling only.
 
@@ -167,7 +167,7 @@ lifekit-stack/
 │   ├── edge/             # docker-compose.yml for compose project `edge` (traefik, oauth2-proxy: the tailnet sign-in gate)
 │   └── observability/    # prometheus + loki config, Grafana provisioning (datasources, dashboard providers, ALERT RULES)
 ├── scripts/              # bootstrap-vps.sh, deploy.sh, oclaw
-├── skills/               # parameterized workspace skills (`{{ user.* }}` placeholders)
+├── skills/               # system workspace skills (declared in scripts/skills/manifest.yaml)
 ├── docs/                 # quickstart, architecture, runbook, google-mcp-setup, customizing-skills, PRIVATE.md (the never-commit audit checklist)
 └── .github/workflows/    # CI (pre-commit lint + doc-drift, gitleaks full-history, tests on hosted runners, deploy on the VPS self-hosted runner), release-please + weekly release
 ```
@@ -202,13 +202,13 @@ This repository contains **only code, config templates, and deploy logic**. Pers
 
 - **Your `~/.life/` data** — your journal, domains, knowledge layer. Lives on your VPS. Optionally back it up to your own private git repo, never this one.
 - **Secrets** — bot tokens, API keys, encryption keys. Kept only encrypted under `secrets/`, decrypted on the host by `scripts/secrets/render-stack-env.sh`.
-- **Anything PII** — names, schedules, locations, dietary constraints, financial details. These are injected into skills at deploy time through their `{{ user.* }}` placeholders, never committed.
+- **Anything PII** — names, schedules, locations, dietary constraints, financial details. They stay on the host, never committed.
 
 Pre-commit hooks ([gitleaks](https://github.com/gitleaks/gitleaks)) catch slip-ups before they push.
 
 ## Customizing skills
 
-Each skill in `skills/` is parameterized via Jinja2 templates that read `{{ user.* }}` values. Want to write your own? See [`docs/customizing-skills.md`](./customizing-skills.md).
+Each skill in `skills/` is copied as it is and declared as one row of `scripts/skills/manifest.yaml`. Want to write your own? See [`docs/customizing-skills.md`](./customizing-skills.md).
 
 ## Architecture, in depth
 

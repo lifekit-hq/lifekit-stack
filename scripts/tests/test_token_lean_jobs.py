@@ -1,5 +1,5 @@
 """The script that keeps model turns out of kit's needs-you digest:
-skills/secondmate-relay/needs-you-digest.mjs (the digest's precomputed reads),
+skills/secondmate-relay/needs-you-digest.mjs (the digest's health read),
 and the prompt the reconciler gives the digest row.
 
 Nothing touches live data or the gateway: the ledger is a scratch file.
@@ -40,7 +40,7 @@ def run_digest(tmp_path, ledger):
 
 
 @pytestmark_node
-def test_digest_lists_the_open_ledger_oldest_first_with_lettered_options(tmp_path):
+def test_digest_prints_only_the_open_count(tmp_path):
     ledger = [
         {"ask": "newer", "options": ["x", "y"], "opened": "2026-10-30"},
         {
@@ -52,11 +52,7 @@ def test_digest_lists_the_open_ledger_oldest_first_with_lettered_options(tmp_pat
     ]
     r = run_digest(tmp_path, ledger)
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines() == [
-        "ledger: 2 open, oldest first",
-        "- older | context: http://c | options: A) p B) q C) r",
-        "- newer | options: A) x B) y",
-    ]
+    assert r.stdout.splitlines() == ["ledger: 2 open"]
 
 
 @pytestmark_node
@@ -80,49 +76,3 @@ def test_the_digest_prompt_names_no_fleet_source(cron_rows):
     text = cron_rows["needs-you-digest"]["payload"]["message"]
     assert "fleet" not in text.lower()
     assert "relay.sh status" not in text
-
-
-@pytestmark_node
-def test_digest_hides_a_reply_entrys_mail_ids_only(tmp_path):
-    # The ids after 'ref:' serve the send in kit's main session only; the
-    # owner's digest message must never carry them.
-    ledger = [
-        {
-            "id": "reply-18f3a0b1c2d3e4f5",
-            "ask": "Reply to Ana - Lease? Proposed reply: Yes, Friday works.",
-            "options": ["Send", "Skip"],
-            "context": "ref: msg=18f3a0b1c2d3e4f5 thread=18f39 to=ana@example.com",
-            "opened": "2026-12-21",
-        },
-        {
-            "id": "other",
-            "ask": "other",
-            "options": ["x", "y"],
-            "context": "see http://c ref: 1",
-            "opened": "2026-12-22",
-        },
-    ]
-    r = run_digest(tmp_path, ledger)
-    assert r.stdout.splitlines() == [
-        "ledger: 2 open, oldest first",
-        "- Reply to Ana - Lease? Proposed reply: Yes, Friday works. | options: A) Send B) Skip",
-        "- other | context: see http://c ref: 1 | options: A) x B) y",
-    ]
-
-
-@pytestmark_node
-def test_digest_hides_an_appointment_entrys_mail_ids_only(tmp_path):
-    ledger = [
-        {
-            "id": "appt-18f3a0b1c2d3e4f5",
-            "ask": "Add to your calendar: Dentist, Mon 28 Dec 2026 10:30-11:30 Europe/Dublin?",
-            "options": ["Add", "Skip"],
-            "context": "ref: msg=18f3a0b1c2d3e4f5 start=2026-12-28T10:30 end=2026-12-28T11:30 tz=Europe/Dublin",
-            "opened": "2026-12-21",
-        },
-    ]
-    r = run_digest(tmp_path, ledger)
-    assert r.stdout.splitlines() == [
-        "ledger: 1 open, oldest first",
-        "- Add to your calendar: Dentist, Mon 28 Dec 2026 10:30-11:30 Europe/Dublin? | options: A) Add B) Skip",
-    ]

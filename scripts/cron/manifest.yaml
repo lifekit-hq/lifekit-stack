@@ -272,10 +272,10 @@ jobs:
   # reads untrusted mail holds no write, send or relay tool. Its trigger,
   # query.js, calls no tool and fires on every run: it only appends the run's
   # inbox query (docs/runbook.md, "The mail reader's inbox query"). The row is
-  # ungated, and mail.js cannot replace query.js as the row stands (the
-  # reconciler refuses it): a trigger script gets only the row's own tools, and
-  # mail.js needs exec, which would also hand door.py to the turn that reads
-  # the mail. Gating it is a decision about that cap (docs/runbook.md, "Gates
+  # ungated, and a gate that calls door.py cannot replace query.js as the row
+  # stands (the reconciler refuses it): a trigger script gets only the row's own
+  # tools, and such a gate needs exec, which would also hand door.py to the turn
+  # that reads the mail. Gating it is a decision about that cap (docs/runbook.md, "Gates
   # for the scheduled mail jobs").
   - name: needs-you-mail-reader
     agent: reader

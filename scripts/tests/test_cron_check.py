@@ -1,4 +1,5 @@
-"""`--check` on every cron-installing ensure-*.sh, and the deploy sweep over them (#678).
+"""`--check` on the cron-installing ensure-*.sh scripts that remain (doc-door and the
+finance pulse), and the deploy sweep over them (#678).
 
 Each script's own test module already stubs `docker` with a fake gateway whose
 `cron list` prints a state file and whose `cron add`/`edit`/`enable` apply their
@@ -8,8 +9,8 @@ flags to it; these tests reuse those fakes. For every declaration:
   names the drift, and writes nothing;
 - agreement: after a converge, `--check` exits 0 and writes nothing.
 
-The deploy's check is scripts/cron/reconcile.py now (test_cron_reconcile.py); the
-old scripts stay until it is clean on the box, and their `--check` with them.
+The deploy's check is scripts/cron/reconcile.py (test_cron_reconcile.py), which
+declares every other row in scripts/cron/manifest.yaml.
 """
 
 from __future__ import annotations
@@ -26,9 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_cron_reconcile as rc  # noqa: E402
 import test_finance_pulse as fp  # noqa: E402
-import test_ai_brief as ab  # noqa: E402
-import test_learnclaw_morning as lm  # noqa: E402
-import test_leetcode_daily as lc  # noqa: E402
 import test_reader_agent as ra  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -58,110 +56,6 @@ def assert_drift(r: subprocess.CompletedProcess, needle: str) -> None:
 def assert_agrees(r: subprocess.CompletedProcess, job: str) -> None:
     assert r.returncode == 0, r.stderr
     assert f"ok: cron '{job}'" in r.stdout, r.stdout
-
-
-# --- the full declarations: one fake each, from the script's own tests -------------
-
-FULL = [
-    # (module, script, job name, env for the fake box)
-    (ab, SCRIPTS / "ensure-ai-brief.sh", "ai-brief", {}),
-    (lm, SCRIPTS / "ensure-learnclaw-morning.sh", "learnclaw-morning", {}),
-    (lc, SCRIPTS / "ensure-leetcode-daily.sh", "leetcode-daily", {}),
-]
-
-
-@pytest.mark.parametrize("mod,script,job,extra", FULL, ids=[f[2] for f in FULL])
-def test_a_missing_row_is_drift_and_nothing_is_written(
-    tmp_path, mod, script, job, extra
-):
-    state, env = mod.fake_box(tmp_path, [], extra)
-    r = run(script, env, "--check")
-    assert_drift(r, f"drift: cron '{job}' is declared by {script.name} but not live")
-    assert json.loads(state.read_text())["jobs"] == []
-    assert writes(tmp_path / "calls.jsonl") == []
-
-
-@pytest.mark.parametrize("mod,script,job,extra", FULL, ids=[f[2] for f in FULL])
-def test_a_converged_row_agrees_and_check_writes_nothing(
-    tmp_path, mod, script, job, extra
-):
-    state, env = mod.fake_box(tmp_path, [], extra)
-    assert run(script, env).returncode == 0
-    before, logged = state.read_text(), len(writes(tmp_path / "calls.jsonl"))
-    assert_agrees(run(script, env, "--check"), job)
-    assert state.read_text() == before
-    assert len(writes(tmp_path / "calls.jsonl")) == logged
-
-
-@pytest.mark.parametrize("mod,script,job,extra", FULL, ids=[f[2] for f in FULL])
-def test_a_paused_row_is_drift_and_check_leaves_it_paused(
-    tmp_path, mod, script, job, extra
-):
-    state, env = mod.fake_box(tmp_path, [], extra)
-    assert run(script, env).returncode == 0
-    data = json.loads(state.read_text())
-    data["jobs"][0]["enabled"] = False
-    state.write_text(json.dumps(data))
-    assert_drift(run(script, env, "--check"), "enabled=False, want enabled")
-    assert json.loads(state.read_text())["jobs"][0]["enabled"] is False
-
-
-@pytest.mark.parametrize(
-    "field,value,needle",
-    [
-        ("expr", "0 3 * * 0", "schedule '0 3 * * 0', want"),
-        ("tz", "Pacific/Auckland", "schedule.tz='Pacific/Auckland', want"),
-    ],
-)
-@pytest.mark.parametrize("mod,script,job,extra", FULL, ids=[f[2] for f in FULL])
-def test_a_hand_moved_schedule_is_drift(
-    tmp_path, mod, script, job, extra, field, value, needle
-):
-    state, env = mod.fake_box(tmp_path, [], extra)
-    assert run(script, env).returncode == 0
-    data = json.loads(state.read_text())
-    data["jobs"][0]["schedule"][field] = value
-    state.write_text(json.dumps(data))
-    assert_drift(run(script, env, "--check"), needle)
-
-
-MODEL_TURNS = [f for f in FULL if f[2] != "leetcode-daily"]
-
-
-# The Console key is removed from the gateway, so a row on the cron model must read
-# bare: one still pinned to the key's account is drift, not agreement.
-@pytest.mark.parametrize(
-    "mod,script,job,extra", MODEL_TURNS, ids=[f[2] for f in MODEL_TURNS]
-)
-def test_a_row_pinned_to_the_console_account_is_drift(
-    tmp_path, mod, script, job, extra
-):
-    state, env = mod.fake_box(tmp_path, [], extra)
-    assert run(script, env).returncode == 0
-    data = json.loads(state.read_text())
-    data["jobs"][0]["payload"]["model"] += "@anthropic:api-key"
-    state.write_text(json.dumps(data))
-    assert_drift(run(script, env, "--check"), "payload.model=")
-
-
-def test_an_agent_turn_leetcode_row_is_drift_not_replaced(tmp_path):
-    old = {
-        "id": "old1",
-        "name": "leetcode-daily",
-        "agentId": "learnclaw",
-        "payload": {"kind": "agentTurn", "message": "x", "model": lc.MODEL},
-    }
-    state, env = lc.fake_box(tmp_path, [old])
-    r = run(SCRIPTS / "ensure-leetcode-daily.sh", env, "--check")
-    assert_drift(r, "payload.kind='agentTurn', want command")
-    assert json.loads(state.read_text())["jobs"] == [old]
-    assert writes(tmp_path / "calls.jsonl") == []
-
-
-def test_a_bad_argument_is_a_usage_error_not_drift(tmp_path):
-    state, env = lc.fake_box(tmp_path, [])
-    r = run(SCRIPTS / "ensure-leetcode-daily.sh", env, "--chek")
-    assert r.returncode == 2 and "usage:" in r.stderr
 
 
 # --- the reader's declaration: doc-door ----------------------------------------------
@@ -259,7 +153,7 @@ def test_a_refused_door_edit_is_still_drift_under_check(reader_box):
     assert reader_box.script("ensure-doc-door.sh", "--check").returncode == 1
 
 
-# --- the marker editors: finance pulse, goal check-in -------------------
+# --- the marker editor: finance pulse -------------------
 
 
 def test_finance_pulse_check(tmp_path):
@@ -297,18 +191,6 @@ def fp_env(tmp_path):
     }
 
 
-def test_goal_checkin_check(tmp_path):
-    state, env = lc.fake_box(tmp_path, [lc.CHECKIN])
-    assert_drift(
-        run(lc.CHECKIN_SCRIPT, env, "--check"), "does not carry the solved-count block"
-    )
-    assert writes(tmp_path / "calls.jsonl") == []
-    assert run(lc.CHECKIN_SCRIPT, env).returncode == 0
-    assert_agrees(run(lc.CHECKIN_SCRIPT, env, "--check"), "goal-weekly-checkin")
-    state.write_text(json.dumps({"jobs": []}))
-    assert_drift(run(lc.CHECKIN_SCRIPT, env, "--check"), "declared by")
-
-
 # --- the deploy check ---------------------------------------------------------------
 #
 # deploy.sh runs scripts/check-cron-declarations.sh, which since issue 842 is
@@ -321,12 +203,8 @@ def test_goal_checkin_check(tmp_path):
 # each script's `cron add --name` and declared job names when the manifest was
 # written (issue 842): the migration must keep every one of them.
 SCRIPT_ROWS = {
-    "ai-brief": "ensure-ai-brief.sh",
     "doc-door": "ensure-doc-door.sh",
     "ledger-pulse": "ensure-finance-pulse.sh",
-    "goal-weekly-checkin": "ensure-goal-checkin-solved.sh",
-    "learnclaw-morning": "ensure-learnclaw-morning.sh",
-    "leetcode-daily": "ensure-leetcode-daily.sh",
 }
 
 

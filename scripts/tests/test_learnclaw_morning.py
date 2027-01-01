@@ -1,8 +1,7 @@
-"""ensure-learnclaw-morning.sh declares learnclaw's 07:15 morning learning message (#609).
+"""The learnclaw morning learning message (#609) and the LearnHarness sync behind it.
 
-`docker` is stubbed: `cron list` prints a state file, `cron add` and `cron edit`
-apply their flags to it, so the live-row check the script runs after converging
-is exercised against what it actually wrote.
+The row is declared in scripts/cron/manifest.yaml (its message is
+scripts/cron/messages/learnclaw-morning.md) and checked by scripts/cron/reconcile.py.
 """
 
 from __future__ import annotations
@@ -19,256 +18,13 @@ import yaml
 from test_pin_host_key import scan_of_fresh_key
 
 REPO = Path(__file__).resolve().parents[2]
-SCRIPT = REPO / "scripts/ensure-learnclaw-morning.sh"
 MODEL = "anthropic/claude-sonnet-5-5"
 MIRROR = "/home/node/.openclaw/agents/learnclaw/workspace/learnharness-mirror"
 
-FAKE_DOCKER = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
-state = pathlib.Path(os.environ["FAKE_STATE"])
-args = sys.argv[1:]
-if args[0] == "ps":
-    print("gw123")
-    sys.exit(0)
-cmd = args[args.index("openclaw") + 1:]
-data = json.loads(state.read_text())
-log = state.parent / "calls.jsonl"
-def flag(name):
-    return cmd[cmd.index(name) + 1] if name in cmd else None
-def apply(job):
-    p = job.setdefault("payload", {})
-    if flag("--message") is not None:
-        p["message"] = flag("--message")
-    if flag("--model") is not None:
-        p["model"] = flag("--model")
-    if flag("--tools") is not None:
-        p["toolsAllow"] = flag("--tools").split(",")
-    p["kind"] = "agentTurn"
-    if flag("--session") is not None:
-        job["sessionTarget"] = flag("--session")
-    if flag("--agent") is not None:
-        job["agentId"] = flag("--agent")
-    if flag("--description") is not None:
-        job["description"] = flag("--description")
-    if flag("--cron") is not None:
-        job["schedule"] = {"expr": flag("--cron"), "tz": flag("--tz")}
-    d = job.setdefault("delivery", {})
-    if "--announce" in cmd:
-        d["mode"] = "announce"
-    for f, k in (("--channel", "channel"), ("--account", "accountId"), ("--to", "to")):
-        if flag(f) is not None:
-            d[k] = flag(f)
-    if os.environ.get("FAKE_WRONG_ACCOUNT"):
-        d["accountId"] = "default"
-with log.open("a") as f:
-    f.write(json.dumps(cmd) + "\n")
-if cmd[:2] == ["cron", "list"]:
-    print(json.dumps(data))
-elif cmd[:2] == ["cron", "add"]:
-    job = {"id": "new1", "name": flag("--name")}
-    apply(job)
-    data["jobs"].append(job)
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "rm"]:
-    data["jobs"] = [j for j in data["jobs"] if j["id"] != cmd[2]]
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "edit"]:
-    for job in data["jobs"]:
-        if job["id"] == cmd[2]:
-            apply(job)
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "enable"]:
-    for job in data["jobs"]:
-        if job["id"] == cmd[2]:
-            job["enabled"] = True
-    state.write_text(json.dumps(data))
-else:
-    sys.exit("unexpected: " + " ".join(cmd))
-"""
 
-
-def fake_box(tmp_path, jobs, env_extra=None):
-    state = tmp_path / "state.json"
-    state.write_text(json.dumps({"jobs": jobs}))
-    bindir = tmp_path / "bin"
-    bindir.mkdir(exist_ok=True)
-    docker = bindir / "docker"
-    docker.write_text(FAKE_DOCKER)
-    docker.chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bindir}:{os.environ['PATH']}",
-        "FAKE_STATE": str(state),
-        "ENV_FILE": str(tmp_path / "absent.env"),
-        "LEARNCLAW_MORNING_CHAT": "424242",
-        **(env_extra or {}),
-    }
-    return state, env
-
-
-def run_script(env):
-    return subprocess.run(
-        ["bash", str(SCRIPT)], env=env, capture_output=True, text=True, check=False
-    )
-
-
-def test_the_job_is_declared_read_only_on_learnclaws_own_bot(tmp_path):
-    state, env = fake_box(tmp_path, [])
-    r = run_script(env)
-    assert r.returncode == 0, r.stderr
-    (job,) = json.loads(state.read_text())["jobs"]
-    assert job["name"] == "learnclaw-morning" and job["agentId"] == "learnclaw"
-    assert job["schedule"] == {"expr": "15 7 * * 1,2,3,4,5,6", "tz": "Europe/Dublin"}
-    assert job["sessionTarget"] == "isolated"
-    assert job["delivery"] == {
-        "mode": "announce",
-        "channel": "telegram",
-        "accountId": "reading",
-        "to": "424242",
-    }
-    p = job["payload"]
-    assert p["kind"] == "agentTurn" and p["model"].startswith("anthropic/")
-    # Read-only: no write, no subagent, no web, no send tool. learnclaw's read
-    # stays in its workspace, so the vault page needs memory_get.
-    assert p["toolsAllow"] == ["read", "memory_get"]
-    msg = p["message"]
-    assert "at most 3 lines" in msg
-    assert "weekly-count.json" not in msg  # no writer since issue 840
-    assert "mirror newest session <YYYY-MM-DD>" in msg
-    assert "/home/node/memory/domains/learning/learning.md" in msg
-    assert MIRROR in msg
-    assert ".life-state" not in msg  # outside what the read tool reaches
-    assert "write nothing" in msg
-    # Re-running converges on the same row, and enables it again.
-    assert run_script(env).returncode == 0
-    assert len(json.loads(state.read_text())["jobs"]) == 1
-    calls = (tmp_path / "calls.jsonl").read_text()
-    assert '"cron", "enable"' in calls
-    assert json.loads(state.read_text())["jobs"][0]["enabled"] is True
-
-
-def declared_message(tmp_path, extra=None):
-    state, env = fake_box(tmp_path, [], extra)
-    r = run_script(env)
-    assert r.returncode == 0, r.stderr
-    (job,) = json.loads(state.read_text())["jobs"]
-    return job["payload"]["message"]
-
-
-def test_the_owner_chat_is_not_in_the_message(tmp_path):
-    state, env = fake_box(tmp_path, [])
-    assert run_script(env).returncode == 0
-    (job,) = json.loads(state.read_text())["jobs"]
-    assert "424242" not in job["payload"]["message"]
-
-
-def test_the_chat_comes_from_the_env_file(tmp_path):
-    envfile = tmp_path / "stack.env"
-    envfile.write_text("LIFEKIT_TELEGRAM_CHAT='777'\n")
-    state, env = fake_box(
-        tmp_path, [], {"ENV_FILE": str(envfile), "LEARNCLAW_MORNING_CHAT": ""}
-    )
-    assert run_script(env).returncode == 0
-    (job,) = json.loads(state.read_text())["jobs"]
-    assert job["delivery"]["to"] == "777"
-
-
-def test_no_chat_id_fails_before_touching_the_gateway(tmp_path):
-    state, env = fake_box(tmp_path, [], {"LEARNCLAW_MORNING_CHAT": ""})
-    r = run_script(env)
-    assert r.returncode == 1 and "no owner chat id" in r.stderr
-    assert json.loads(state.read_text())["jobs"] == []
-
-
-@pytest.mark.parametrize(
-    "expr",
-    [
-        "15 7 * * 0",
-        "15 7 * * 1,7",
-        "15 7 * * *",
-        "15 7 * * 1-6",
-        "15 7 1 * 1,2",
-        "15 7 * *",
-    ],
-)
-def test_a_schedule_that_can_fire_on_sunday_is_refused(tmp_path, expr):
-    state, env = fake_box(tmp_path, [], {"LEARNCLAW_MORNING_CRON": expr})
-    r = run_script(env)
-    assert r.returncode == 1 and "refusing" in r.stderr
-    assert json.loads(state.read_text())["jobs"] == []  # nothing was created
-
-
-def test_a_row_that_would_deliver_through_the_wrong_bot_fails_the_run(tmp_path):
-    _, env = fake_box(tmp_path, [], {"FAKE_WRONG_ACCOUNT": "1"})
-    r = run_script(env)
-    assert r.returncode == 1
-    assert "delivery.accountId='default'" in r.stderr
-
-
-def test_a_row_for_another_agent_is_repointed_or_fails_closed(tmp_path):
-    # The agent flag is always sent, so a stray row converges to learnclaw.
-    stray = {
-        "id": "old1",
-        "name": "learnclaw-morning",
-        "agentId": "kit",
-        "payload": {
-            "kind": "agentTurn",
-            "message": "x",
-            "toolsAllow": ["read", "write"],
-        },
-    }
-    state, env = fake_box(tmp_path, [stray])
-    r = run_script(env)
-    assert r.returncode == 0, r.stderr
-    (job,) = json.loads(state.read_text())["jobs"]
-    assert job["id"] == "old1" and job["agentId"] == "learnclaw"
-    assert job["payload"]["toolsAllow"] == ["read", "memory_get"]
-
-
-def test_an_existing_row_takes_the_manifests_description(tmp_path):
-    # Re-running the installer on a row an older run created must leave nothing
-    # for check-cron-declarations to report: the manifest's description is the oracle.
-    manifest = yaml.safe_load((REPO / "scripts/cron/manifest.yaml").read_text())
-    (declared,) = [j for j in manifest["jobs"] if j["name"] == "learnclaw-morning"]
-    old = {
-        "id": "old1",
-        "name": "learnclaw-morning",
-        "agentId": "learnclaw",
-        "description": "At most 4 lines at 07:15 Monday to Saturday (an older run).",
-        "payload": {"kind": "agentTurn", "message": "x", "toolsAllow": ["read"]},
-    }
-    state, env = fake_box(tmp_path, [old])
-    r = run_script(env)
-    assert r.returncode == 0, r.stderr
-    (job,) = json.loads(state.read_text())["jobs"]
-    assert job["id"] == "old1"
-    assert job["description"] == declared["description"]
-
-
-def test_a_live_row_that_drifts_from_the_declaration_fails_the_run(tmp_path):
-    # A stub that silently ignores --tools leaves write on the row: refused.
-    state, env = fake_box(tmp_path, [])
-    docker = tmp_path / "bin/docker"
-    docker.write_text(
-        docker.read_text().replace(
-            'p["toolsAllow"] = flag("--tools").split(",")',
-            'p["toolsAllow"] = ["read", "exec"]',
-        )
-    )
-    r = run_script(env)
-    assert r.returncode == 1 and "payload.toolsAllow" in r.stderr
-
-
-@pytest.mark.parametrize("tz", ["UTC", None])
-def test_a_live_row_in_the_wrong_timezone_fails_the_run(tmp_path, tz):
-    # 07:15 UTC is 08:15 in Dublin in summer: the cron expression alone is not enough.
-    state, env = fake_box(tmp_path, [])
-    docker = tmp_path / "bin/docker"
-    docker.write_text(
-        docker.read_text().replace('"tz": flag("--tz")}', '"tz": ' + repr(tz) + "}")
-    )
-    r = run_script(env)
-    assert r.returncode == 1 and "schedule.tz=" + repr(tz) in r.stderr
+def declared_message():
+    """The message the manifest declares for the row."""
+    return (REPO / "scripts/cron/messages/learnclaw-morning.md").read_text()
 
 
 # --- #611: the read tool reaches the workspace, so the mirror is copied there ---
@@ -389,7 +145,7 @@ RESULT = MIRROR + "/.last-result"
     ],
 )
 def test_line_3_has_one_form_per_sync_state(tmp_path, state, rule):
-    msg = declared_message(tmp_path)
+    msg = declared_message()
     (line3,) = [ln for ln in msg.splitlines() if ln.startswith("Line 3:")]
     assert "in exactly one of six forms" in line3
     assert rule in line3
@@ -398,7 +154,7 @@ def test_line_3_has_one_form_per_sync_state(tmp_path, state, rule):
 def test_a_stale_copy_takes_its_cause_only_from_a_recent_run(tmp_path):
     # A word from a run older than the timer's 10 minutes, three times over, is
     # not the unit's last result: the unit itself has stopped running.
-    msg = declared_message(tmp_path)
+    msg = declared_message()
     (line3,) = [ln for ln in msg.splitlines() if ln.startswith("Line 3:")]
     assert (
         f"When it is older than 30 minutes, the copy is stale, not unreadable, and "
@@ -409,7 +165,7 @@ def test_a_stale_copy_takes_its_cause_only_from_a_recent_run(tmp_path):
 
 
 def test_a_stale_copy_is_never_reported_unreadable(tmp_path):
-    msg = declared_message(tmp_path)
+    msg = declared_message()
     (line3,) = [ln for ln in msg.splitlines() if ln.startswith("Line 3:")]
     assert (
         "mirror unreadable in place of mirror newest session <YYYY-MM-DD> only when "

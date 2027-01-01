@@ -43,7 +43,7 @@ The owner's live standing intents (the "when X comes up, remind me" asks the `in
 The routing rule in `openclaw.json` that sends a channel (optionally an account or peer) to an agent; the most specific match wins. Changed with `openclaw agents bind` / `unbind`.
 
 **Workspace skill**:
-A Jinja2-templated, opt-in skill under `skills/` installed into the OpenClaw workspace. It wraps a backing CLI that owns its own data and is never vendored with personal values (`{{ user.* }}` only).
+An opt-in skill under `skills/` installed into the OpenClaw workspace, declared as one row of `scripts/skills/manifest.yaml`. It wraps a backing CLI that owns its own data and is never vendored with personal values.
 
 **Vault**:
 The owner's plain-text memory store (`~/memory/`, on the box `/srv/memory`), mounted into the gateway and searchable by every agent. It is the single source of truth for durable knowledge; agents propose edits rather than writing there, except through skills and CLIs that own their data, and agent auto-memory is switched off.

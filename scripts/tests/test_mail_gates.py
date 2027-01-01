@@ -232,7 +232,7 @@ DOOR_PATH = "/home/node/.openclaw/agents/reader/workspace/skills/doc-door/door.p
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 @pytest.mark.parametrize(
     "script,sub,head",
-    [("scan.js", "check", "DOOR"), ("mail.js", "mail-check", "MAIL")],
+    [("scan.js", "check", "DOOR")],
 )
 def test_gate_js_idle_fires_nothing_busy_fires_with_the_reason_and_odd_throws(
     script, sub, head
