@@ -73,6 +73,11 @@ case "$args" in
     if [ -n "${STUB_TORN:-}" ] && [ ! -f "$STUB_STATE/torn-done" ]; then st=indeterminate; fi
     echo "{\"schema\":\"openclaw.state-schema-preflight.v1\",\"status\":\"$st\"}"
     exit 0 ;;
+  *" /probe/check.py "*)
+    # The undocumented-reads checks: one result line per check, as check.py prints them.
+    if [ -n "${STUB_READS_OUT:-}" ]; then printf '%b' "$STUB_READS_OUT"; else
+      printf 'standing-intents ok\nunrouted-sessions ok\nstop-hook ok\n'; fi
+    exit "${STUB_READS_RC:-0}" ;;
   *" gateway run "*)
     # The probe gateway takes ownership of the copy and is only ever
     # force-removed, so its record stays until recover-lock clears it.

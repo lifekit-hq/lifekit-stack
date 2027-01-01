@@ -158,7 +158,13 @@ with the new image, in a container with no network: a stand-in model calls
 `send_gmail_message` once with no Send answer, and the copy's Workspace connector
 is a stub that records any call reaching it. It is green only when the call's
 result is the gate's no-answer refusal and nothing reached the stub; the summary
-line `mail gate probe` names the outcome and its seconds ("Mail gate").
+line `mail gate probe` names the outcome and its seconds ("Mail gate"). Then the kept parts that read
+OpenClaw's undocumented internals run on the copy in the new image, with no network and no model turn
+(`scripts/undocumented-reads-probe/check.py`): `watch.py` and `ending.py` read the standing-intents
+SQLite, `chats.mjs` reads the session transcript tables, and the Stop hook the image's managed settings
+declare runs on a recorded owner turn (a reply over the budget is blocked, a one-line reply passes). Any
+that breaks, or prints no result, is red as `reads-<check>`; the summary line `undocumented reads` names
+each. The Stop hook's firing inside Claude Code is not run here: that needs a model turn.
 `--lint-only` is the quick read-only pass against
 live state. The copy skips the gateway's `tmp/` and cache dirs (plugin-build
 scratch that is deleted while it copies) and treats rsync exit 24 (files

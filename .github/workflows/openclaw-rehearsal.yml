@@ -23,6 +23,11 @@ on:
       - "scripts/mail-gate-probe/**"
       - "scripts/agent-canary/**"
       - "compose/openclaw-gateway/plugins/mail-gate/**"
+      - "scripts/undocumented-reads-probe/**"
+      - "scripts/standing-intents/**"
+      - "scripts/unrouted/chats.mjs"
+      - "scripts/tests/fixtures/kit-reply-check/**"
+      - "compose/openclaw-gateway/managed-settings.json"
   workflow_dispatch:
 
 permissions:
