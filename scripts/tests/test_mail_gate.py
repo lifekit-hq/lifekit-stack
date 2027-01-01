@@ -457,11 +457,12 @@ def test_a_send_answer_to_a_question_naming_the_address_in_markdown_lets_it_thro
     assert got[1] is None
 
 
-# The owner reads the rendered question: a link shows its text, and a reference
-# definition shows nothing, so an address only there is not named. A question with
-# HTML names no address, since OpenClaw shows a tag as formatting or as text by tag,
-# nor does one with a control character, since the owner may read
-# "an\x08a@example.com" as ana@example.com.
+# A question names an address only where the gate's reading is the text OpenClaw's
+# renderer shows: a link shows its text and a reference definition nothing, so an
+# address only there is not named, and a question with HTML, a control or invisible
+# character ("an\x08a@" or "an\u200ba@example.com" shows ana@example.com), or a mark
+# that may stay in an address ("*Ana,\nat a*b@example.com" shows "at ab@example.com")
+# names none.
 @pytest.mark.parametrize(
     "named, to",
     [
@@ -472,6 +473,8 @@ def test_a_send_answer_to_a_question_naming_the_address_in_markdown_lets_it_thro
         ('<a href="mailto:ana@example.com">Ana</a>', ADDRESS),
         ("[bo@example.com](mailto:ana@example.com)", ADDRESS),
         ("an\x08a@example.com", "a@example.com"),
+        ("an\u200ba@example.com", "a@example.com"),
+        ("*Ana,\nat a*b@example.com", "a*b@example.com"),
     ],
     ids=[
         "other-address",
@@ -481,6 +484,8 @@ def test_a_send_answer_to_a_question_naming_the_address_in_markdown_lets_it_thro
         "html-link-only",
         "link-text-names-another",
         "control-character-inside-an-address",
+        "zero-width-space-inside-an-address",
+        "mark-left-in-an-address",
     ],
 )
 @needs_node
