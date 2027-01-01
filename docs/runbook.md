@@ -54,8 +54,8 @@ The deploy then does:
    gateway is touched), stops the gateway, runs
    `doctor --fix --non-interactive` with the new image against the live
    state (config rewrite, SQLite migrations, official-plugin re-pin), then
-   recreates the gateway and runs `openclaw doctor`, `health`,
-   `channels status`. Read that log.
+   recreates the gateway and polls `/readyz` (up to 180s), then runs
+   `openclaw channels status --probe`; a miss fails the deploy. Read that log.
 2. deploy-openclaw.sh then runs one real agent turn for `kit` (`SMOKE_AGENTS`
    overrides) in a throwaway `deploy-smoke-<agent>-<time>` session, which it deletes
    (`openclaw sessions delete`, the Control UI's delete) as soon as the turn ends, pass
@@ -838,7 +838,7 @@ gateway stopped and stay `run --rm`.
 
 #### openclaw-cli shares the gateway's PID namespace
 
-The deploy's `doctor`, `health` and `channels status` run in `openclaw-cli`,
+The deploy's one-shot CLI calls run in `openclaw-cli`,
 which shares the gateway's network namespace and so its hostname. It shares the
 gateway's PID namespace too (`pid: service:openclaw-gateway`), as OpenClaw's own
 compose does since 2026.12.1 (OpenClaw docs, `install/docker/compose-operations`).
@@ -6495,9 +6495,9 @@ Then revert the move on `main`, or the next CI deploy moves them again. Verify t
 same way, with `GW=compose-openclaw-gateway-1`, and check that
 `docker ps -a -q --filter label=com.docker.compose.project=openclaw` prints nothing.
 
-**Gateway stop time.** `openclaw-gateway` has `stop_grace_period: 330s`, OpenClaw's
-own stop policy for a non-systemd supervisor. A recreate, `compose stop` or
-`docker stop` of the gateway can therefore take up to about 5.5 minutes when work
+**Gateway stop time.** `openclaw-gateway` has `stop_grace_period: 340s`, OpenClaw's
+documented stop grace period for a non-systemd supervisor. A recreate, `compose stop` or
+`docker stop` of the gateway can therefore take up to about 5.7 minutes when work
 is in flight: it drains active sessions, then releases its owner lease. With
 Docker's 10s default a draining gateway was killed with the lease still live, and
 the next container (new hostname) could not start for 300s. Idle, the stop is
