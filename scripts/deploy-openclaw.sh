@@ -465,44 +465,8 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
     exit 1
   fi
 
-  # The one full, verified copy of the state that matches the old release: the
-  # rollback after a migrating bump restores it with the :prev image
-  # (docs/runbook.md "Rolling back OpenClaw"). `backup create` is built to run
-  # while the gateway serves, so it runs before the stop and adds no downtime.
-  # The archive goes to a host folder outside the state dir (mounted only for
-  # this run, so it never lands in a later backup or rehearsal copy); a failed
-  # backup or verify stops the deploy with the gateway untouched. One archive
-  # FILE path per run: backup create refuses to overwrite an existing one.
-  say "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: full verified backup of the state, gateway still serving"
-  mkdir -p "${OPENCLAW_BACKUP_DIR}"
-  UPGRADE_BACKUP_NAME="openclaw-full-${RUNNING_VER}-to-${BUILT_VER}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
-  # OpenClaw's backup docs: a file that changes during the backup can fail the
-  # command, and the answer is to retry it. One retry, after removing the
-  # partial archive, before refusing.
-  # It runs on lifekit-openclaw:prev, the release being left (just built from
-  # the running image): the release that writes the archive is the one that
-  # restores it. Workspaces stay out, as in the restore steps: a bump migrates
-  # config and databases, and the restore keeps the newest workspaces.
-  upgrade_backup_once() {
-    OPENCLAW_GATEWAY_IMAGE=lifekit-openclaw:prev openclaw_compose \
-      run --rm --no-deps -T -v "${OPENCLAW_BACKUP_DIR}:/backups" --entrypoint openclaw openclaw-gateway \
-        backup create --verify --no-include-workspace --output "/backups/${UPGRADE_BACKUP_NAME}"
-  }
-  if ! upgrade_backup_once; then
-    rm -f "${OPENCLAW_BACKUP_DIR}/${UPGRADE_BACKUP_NAME}"
-    say "the full state backup failed; retrying once"
-    if ! upgrade_backup_once; then
-      rm -f "${OPENCLAW_BACKUP_DIR}/${UPGRADE_BACKUP_NAME}"
-      echo "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: the full state backup failed or did not verify twice (output above). Refusing to migrate without a rollback point; the gateway was not touched." >&2
-      exit 1
-    fi
-  fi
-  # Keep the last two full archives (this one and the one before it).
-  # shellcheck disable=SC2012  # names are ours: letters, digits, dots, dashes
-  ls -1t "${OPENCLAW_BACKUP_DIR}"/openclaw-full-*.tar.gz 2>/dev/null | tail -n +3 | while read -r old; do
-    say "removing older full backup ${old##*/}"
-    rm -f -- "${old}"
-  done
+  # The full verified rollback point (docs/runbook.md "Rolling back OpenClaw").
+  openclaw_full_backup "${RUNNING_VER}" "${BUILT_VER}" || exit 1
 
   say "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: stopping gateway, migrating state"
   openclaw_cutover

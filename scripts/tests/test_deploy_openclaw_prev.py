@@ -10,8 +10,10 @@ its Dockerfile for `built_from`.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+import pytest
 import test_deploy_openclaw as deploy
 
 # pytest finds a fixture by module attribute; importing it by name trips ruff F811.
@@ -20,6 +22,36 @@ build_phase = deploy.build_phase
 image_tags = deploy.image_tags
 labelled = deploy.labelled
 built_from = deploy.built_from
+
+# The shared docker stub answers `backup create` with success and no file. This
+# wrapper goes in front of it for this module: it writes the archive the backup
+# was asked for (even when it then fails, as a killed run leaves a partial one),
+# fails the first $BACKUP_FAILS calls, and records the image compose was told to run.
+BACKUP_DOCKER = """#!/bin/sh
+case " $* " in
+  *" backup create "*)
+    out="${*#*--output }"; out="${out%% *}"
+    touch "$OPENCLAW_BACKUP_DIR/${out##*/}"
+    echo "$OPENCLAW_GATEWAY_IMAGE" > "$OPENCLAW_BACKUP_DIR.image"
+    n=$(cat "$OPENCLAW_BACKUP_DIR.calls" 2>/dev/null || echo 0); echo $((n + 1)) > "$OPENCLAW_BACKUP_DIR.calls"
+    printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
+    [ "$n" -ge "${BACKUP_FAILS:-0}" ] || { echo "verify failed" >&2; exit 1; }
+    exit 0 ;;
+esac
+exec "$STUB_DOCKER" "$@"
+"""
+
+
+@pytest.fixture(autouse=True)
+def _backup_docker(env, tmp_path):
+    wrap = tmp_path / "backup-bin"
+    wrap.mkdir()
+    (wrap / "docker").write_text(BACKUP_DOCKER)
+    (wrap / "docker").chmod(0o755)
+    path = env["PATH"]
+    env["STUB_DOCKER"] = str(Path(path.split(":")[0]) / "docker")
+    env["PATH"] = f"{wrap}:{path}"
+    env["OPENCLAW_BACKUP_DIR"] = str(tmp_path / "backups")
 
 
 def test_build_keeps_the_running_image_as_prev_across_the_build_that_moves_local(env):
@@ -212,8 +244,6 @@ def test_a_failed_backup_stops_the_deploy_with_the_gateway_untouched(env):
 
 
 def test_only_the_last_two_full_backups_are_kept(env):
-    import os
-
     backups = Path(env["OPENCLAW_BACKUP_DIR"])
     backups.mkdir()
     for n, name in enumerate(("a", "b", "c")):
