@@ -925,11 +925,11 @@ def test_prepare_creates_the_scout_share_and_kits_mountpoints(env, tmp_path):
     workspace.mkdir(parents=True)
     r = run_phases(env, ["prepare"])
     assert r.returncode == 0, r.stdout + r.stderr
-    share = tmp_path / "state/state/scout-candidates"
-    assert share.stat().st_mode & 0o7777 == 0o2775
-    # Kit's mountpoints (vault pages: issue 1096; inbound media: its Workspace
-    # connector), made by the deploy account so Docker does not make them as root.
-    for mountpoint in ("scout-candidates", "vault-pages", "media/inbound"):
+    assert (tmp_path / "state/state/scout-candidates").stat().st_mode & 0o7777 == 0o2775
+    # Kit's mountpoints (issue 1096), made by the deploy account so Docker never makes one as root.
+    gateway = ["scout-candidates", "vault-pages"]
+    connector = ["media/inbound", ".openclaw-cli-images", ".openclaw/tmp"]
+    for mountpoint in gateway + connector:
         assert (workspace / mountpoint).is_dir(), mountpoint
 
 
