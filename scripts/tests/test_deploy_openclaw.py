@@ -1703,7 +1703,6 @@ GATE_REF = "refs/lifekit/last-deployed"
         ("compose/openclaw-gateway/plugins/intake-door/door.js", True),
         ("scripts/ensure-intake-door.sh", True),
         ("scripts/openclaw-smoke-verdict.py", True),
-        ("scripts/lib/openclaw-session-delete.sh", True),
         ("scripts/openclaw-secrets-audit.py", True),
         ("scripts/check-state-copies.sh", True),
         ("skills/youtube-transcript/transcript.py", True),

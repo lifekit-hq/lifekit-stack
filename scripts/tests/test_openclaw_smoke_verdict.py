@@ -317,3 +317,22 @@ def test_smoke_phase_fails_the_run_when_its_session_cannot_be_deleted(tmp_path):
         f"(ECONNREFUSED).); it stays in kit's chat list until: openclaw sessions delete {key} "
         "--agent kit --yes"
     ]
+
+
+def test_a_change_to_the_session_delete_helper_runs_the_smoke_phase_again():
+    # The helper is part of the smoke phase, so the OpenClaw path gate
+    # (scripts/lib/openclaw-paths.sh) counts it as an OpenClaw path.
+    lib = REPO / "scripts/lib/openclaw-paths.sh"
+    r = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'source "{lib}"; openclaw_path_matches "$1"',
+            "_",
+            "scripts/lib/openclaw-session-delete.sh",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0
