@@ -203,6 +203,7 @@ case " $* " in
     echo $((n + 1)) > "$STARTUP_COUNT"
     exit 1 ;;
   *" exec -T openclaw-gateway node -e "*"/readyz"*) [ -z "$READYZ_DOWN" ] || exit 1 ;;
+  *" channels status --probe"*) [ -z "$CHANNELS_PROBE_FAIL" ] || { echo "telegram: down" >&2; exit 1; } ;;
   *" --dry-run "*) [ -z "$DRY_RUN_REJECT" ] || { echo rejected >&2; exit 1; } ;;
   *" config patch --stdin "*) [ -z "$PATCH_NEEDS_RESTART" ] || echo "Restart the gateway to apply." ;;
   *" secrets reload "*)

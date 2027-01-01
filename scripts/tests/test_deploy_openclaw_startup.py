@@ -1,11 +1,12 @@
-"""The configure phase's waits for the gateway to finish starting.
+"""The deploy's waits on the gateway's own probes: configure's /startupz wait and post_up's /readyz gate.
 
 scripts/deploy-openclaw.sh calls into the gateway only once its /startupz
 answers "started" (openclaw_await_gateway_started, lib/openclaw-deploy.sh). These
 tests use test_deploy_openclaw.py's docker stub and `env` fixture:
 `$STARTUP_PENDING` keeps the stubbed gateway starting for that many /startupz
 probes ("always": it never finishes), and `$GATEWAY_LISTING` is the plugin
-list the stubbed gateway prints.
+list the stubbed gateway prints. `$READYZ_DOWN` makes the stubbed /readyz probe
+fail, and `$CHANNELS_PROBE_FAIL` makes `channels status --probe` exit 1.
 """
 
 from __future__ import annotations
@@ -108,7 +109,11 @@ def test_configure_calls_the_gateway_only_once_it_has_finished_starting(
 
 
 def test_post_up_fails_the_deploy_when_readyz_never_answers_200(env, tmp_path):
-    """/readyz is the post-up gate; channels status --probe only logs, after a miss too."""
-    r, failures, _ = deploy.post_up_ytt({**env, "READYZ_DOWN": "1"}, tmp_path)
-    assert len([f for f in failures if "/readyz" in f]) == 1
+    """/readyz is the post-up gate; channels status --probe only logs, after a miss too.
+
+    The real CLI exits 1 when it cannot reach the gateway; that must not fail the deploy.
+    """
+    probe_down = {"READYZ_DOWN": "1", "CHANNELS_PROBE_FAIL": "1"}
+    r, failures, _ = deploy.post_up_ytt({**env, **probe_down}, tmp_path)
+    assert len(failures) == 1 and "/readyz" in failures[0]
     assert "channels status --probe" in Path(env["DOCKER_CALL_LOG"]).read_text()
