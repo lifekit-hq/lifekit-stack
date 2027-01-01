@@ -3626,7 +3626,18 @@ holds `manage_event` at all ("Calendar writer deny").
 - **Seam:** the `mail-gate` gateway plugin (`compose/openclaw-gateway/plugins/mail-gate`; the
   decision is `gate.js`). `after_tool_call` reads each finished `ask_user` call: a question
   answered with the single label `Send` (a trailing note such as `(Recommended)` is ignored, a
-  typed `send` counts) is kept with the addresses in its question text. `before_tool_call`
+  typed `send` counts) is kept with the addresses in its question text, read as the owner sees it
+  rendered. The question is Markdown (OpenClaw's ask-user docs), and one invariant holds: a question
+  names an address only where the gate's reading is the text OpenClaw's Telegram renderer
+  (`markdownToTelegramHtml`) shows. So bold, italic, strikethrough and code marks, escapes and autolink
+  brackets around an address are not part of it (`to **ana@example.com**?` names `ana@example.com`),
+  `'` on both sides is a quotation mark, and a link or image names what its text shows, never its target.
+  Where the gate cannot be sure, the question names no address and the send is refused: HTML, an entity,
+  a spoiler (`||`), a control or invisible format character (such as a zero-width space), a code block,
+  a mark left unpaired in a line, a bracket or backtick left over, a bare link holding a mark, a
+  question over 4,000 characters (OpenClaw splits a longer Telegram message), and any address that is
+  not plain: letters, digits, `.`, `+`, `-` and an `_` between two of them, with no letter joined to
+  either end and no punycode. The send's `to`, `cc` and `bcc` are read as written. `before_tool_call`
   refuses a send no kept answer covers. A kept answer is not used up by a mail; it lapses after the hour. It fires under `claude-cli`,
   where Claude Code reaches the gateway's tools and the connectors through the gateway's MCP
   loopback. Only OpenClaw's own `ask_user` counts; a tool of that name on an MCP server
