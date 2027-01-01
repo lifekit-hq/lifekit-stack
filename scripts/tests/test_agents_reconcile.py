@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import uuid
@@ -27,6 +28,7 @@ RECONCILE = REPO / "scripts/agents/reconcile.py"
 MANIFEST = REPO / "scripts/agents/manifest.yaml"
 CHECK = REPO / "scripts/check-agent-declarations.sh"
 ENSURE = REPO / "scripts/ensure-agents.sh"
+POLICY = REPO / "scripts/agents/policy.jsonc"
 FAKE = Path(__file__).resolve().parent / "fake_agent_gateway.py"
 DEFS = REPO / "defaults/agents"
 DOOR = "/home/node/.openclaw/agents/reader/workspace/skills/doc-door/door.py"
@@ -88,6 +90,12 @@ class Box:
         docker.chmod(0o755)
         self.state = tmp_path / "state"
         self.state.mkdir()
+        # the policy file a deploy has installed: a clean box passes the policy check
+        shutil.copyfile(POLICY, self.state / "policy.jsonc")
+        self.policy = tmp_path / "policy.json"
+        self.policy.write_text(
+            json.dumps({"ok": True, "checksRun": 68, "findings": []})
+        )
         for a in workspaces:
             (self.state / "agents" / a / "workspace").mkdir(parents=True)
         self.calls = tmp_path / "calls.jsonl"
@@ -98,6 +106,7 @@ class Box:
             "PATH": f"{bindir}:{os.environ['PATH']}",
             "FAKE_CONFIG": str(self.config),
             "FAKE_CALLS": str(self.calls),
+            "FAKE_POLICY": str(self.policy),
             "OPENCLAW_CONFIG_DIR": str(self.state),
             "LIFEKIT_INSTALLED_DIR": str(tmp_path / "installed"),
         }
@@ -106,6 +115,12 @@ class Box:
 
     def set(self, cfg: dict) -> None:
         self.config.write_text(json.dumps(cfg))
+
+    def findings(self, *findings: dict) -> None:
+        """What `openclaw policy check` answers: the given findings."""
+        self.policy.write_text(
+            json.dumps({"ok": not findings, "findings": list(findings)})
+        )
 
     def get(self) -> dict:
         return json.loads(self.config.read_text())
@@ -173,7 +188,7 @@ def test_apply_installs_the_repo_part_and_the_check_agrees(tmp_path):
     box.edit(lambda c: c["tools"]["agentToAgent"].update(allow=["kit", "finance"]))
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "all 7 agent declarations match live" in r.stdout
+    assert "all 8 agent declarations match live" in r.stdout
     for name in ("learnclaw", "reader"):
         for f in ROWS[name]["contract"]:
             src = (DEFS / name / "workspace" / f).read_text()
@@ -302,10 +317,8 @@ def test_an_undeclared_name_is_exit_2(tmp_path):
 @pytest.mark.parametrize(
     "mutate, needle",
     [
-        (lambda e: e["tools"]["deny"].remove("google-workspace__send_*"), "tools.deny"),
         (lambda e: e["tools"]["allow"].append("group:web"), "tools.allow"),
         (lambda e: e["tools"].update(profile="coding"), "tools.profile"),
-        (lambda e: e["tools"]["exec"].update(mode="full"), "tools.exec.mode"),
         (lambda e: e["sandbox"].update(mode="all"), "sandbox.mode"),
     ],
 )
@@ -565,7 +578,17 @@ def test_a_kit_with_neither_grants_nor_the_ask_policy_gets_the_grants_first(tmp_
     r = box.run("--check")
     assert r.returncode == 1
     assert "exec grants missing: python3" in line(r.stdout, "kit")
-    assert 'tools.exec.mode=null, shipped "ask"' in line(r.stdout, "kit")
+    box.findings(
+        {
+            "checkId": "policy/tools-exec-security-unapproved",
+            "message": "agent 'kit' uses unapproved exec security 'full'.",
+            "ocPath": "oc://openclaw.config/agents/entries/kit/tools/exec/mode",
+        }
+    )
+    assert "policy/tools-exec-security-unapproved" in line(
+        box.run("--check").stdout, "kit"
+    )
+    box.findings()  # the policy check answers clean once kit's exec is set
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
     order = [c[:2] for c in box.writes()]

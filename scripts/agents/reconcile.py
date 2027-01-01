@@ -4,7 +4,10 @@
     reconcile.py --check [<agent> ...]
                                    compare every declared agent (or the named
                                    ones) with its live entry, workspace and exec
-                                   allowlist, and agent-to-agent; writes nothing
+                                   allowlist, and agent-to-agent; the tool posture
+                                   (profile, alsoAllow, deny, workspace-only files,
+                                   exec mode) is `openclaw policy check`'s, against
+                                   policy.jsonc; writes nothing
     reconcile.py apply [--no-check]
                                    install the repo-owned workspace files and
                                    dirs (of an agent with a live entry or a
@@ -69,6 +72,9 @@ from pathlib import Path
 
 import yaml
 
+from agent_to_agent import a2a_allow, a2a_drift, a2a_patch
+from entries import deny_of, fs_only_of, norm, send_of
+
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = Path(
     os.environ.get("AGENTS_MANIFEST") or REPO / "scripts/agents/manifest.yaml"
@@ -76,6 +82,13 @@ MANIFEST = Path(
 DEFS = REPO / "defaults/agents"
 CONTAINER_STATE = "/home/node/.openclaw"
 GLOBAL_TOOLS = REPO / "scripts/agent-canary/global-tools.json"
+# the file OpenClaw's Policy plugin checks
+POLICY = REPO / "scripts/agents/policy.jsonc"
+POLICY_HOST = "policy.jsonc"  # its copy in the state dir, which the gateway mounts
+POLICY_OWNER = "kit"  # `openclaw policy check` wants an owner for a multi-agent roster
+# The tool posture the Policy plugin checks (policy.jsonc): --check leaves these to it,
+# except where its rules cannot say the same (residual_entry, deny_extra).
+POLICY_KEYS = {"profile", "alsoAllow", "fs", "exec", "deny"}
 RUNBOOK = 'docs/runbook.md, "Agent declarations check"'
 CONTRACT_MODE = "0644"
 NOT_INSTALLED = 5
@@ -133,18 +146,6 @@ def shipped(tools: dict, name: str) -> dict:
     """The entry a tools file ships for agent name."""
     entry = ((tools.get("agents") or {}).get("entries") or {}).get(name)
     return entry if isinstance(entry, dict) else {}
-
-
-def send_of(entry: dict):
-    return ((entry.get("tools") or {}).get("agentToAgent") or {}).get("send")
-
-
-def fs_only_of(entry: dict):
-    return ((entry.get("tools") or {}).get("fs") or {}).get("workspaceOnly")
-
-
-def deny_of(entry: dict) -> list:
-    return list((entry.get("tools") or {}).get("deny") or [])
 
 
 # A path an argPattern names literally: regex-escaped dots, up to the first
@@ -306,16 +307,6 @@ def load_manifest(path: Path = MANIFEST) -> list[dict]:
             "has no row: declare the agent here"
         )
     return rows
-
-
-def a2a_allow(rows: list[dict]) -> list[str]:
-    """The global allow list: every enabled agent that may message someone."""
-    return sorted(r["name"] for r in rows if r["enabled"] and send_of(r["entry"]))
-
-
-def isolated(rows: list[dict]) -> list[str]:
-    """The agents nothing may reach: they ship send []."""
-    return sorted(r["name"] for r in rows if send_of(r["entry"]) == [])
 
 
 # --- where an agent lives ---------------------------------------------------
@@ -497,10 +488,6 @@ class Live:
 # --- the check --------------------------------------------------------------
 
 
-def _norm(v):
-    return sorted(v, key=json.dumps) if isinstance(v, list) else v
-
-
 def entry_drift(want: dict, live: dict, at: str = "") -> list[str]:
     """Each key the tools file ships that live does not hold the same."""
     drift = []
@@ -510,7 +497,7 @@ def entry_drift(want: dict, live: dict, at: str = "") -> list[str]:
         h = live.get(k) if isinstance(live, dict) else None
         if isinstance(w, dict):
             drift += entry_drift(w, h if isinstance(h, dict) else {}, f"{at}{k}.")
-        elif _norm(w) != _norm(h):
+        elif norm(w) != norm(h):
             drift.append(f"{at}{k}={json.dumps(h)}, shipped {json.dumps(w)}")
     return drift
 
@@ -528,11 +515,32 @@ def model_of(entry: dict):
     return m.get("primary") if isinstance(m, dict) else m
 
 
-def cap_drift(row: dict, live: Live) -> list[str]:
+def residual_entry(entry: dict) -> dict:
+    """The entry without the tool posture the Policy plugin checks; its deny list
+    is left to deny_extra, which the policy rules cannot say."""
+    tools = (entry.get("tools") or {}).items()
+    return {**entry, "tools": {k: v for k, v in tools if k not in POLICY_KEYS}}
+
+
+def deny_extra(row: dict, entry: dict) -> list[str]:
+    """Deny entries the live entry holds that the tools file does not ship. A deny the
+    file ships and the entry lacks is the policy's (tools.denyTools), not this."""
+    if "deny" not in (row["entry"].get("tools") or {}):
+        return []
+    extra = [d for d in deny_of(entry) if d not in deny_of(row["entry"])]
+    return [f"tools.deny {extra}, which the tools file does not ship"] if extra else []
+
+
+def cap_drift(row: dict, live: Live, policy_checks: bool = False) -> list[str]:
     """How a live entry's tool cap and bindings differ from the declared ones:
-    apply grants a declared exec command only when this is empty."""
+    apply grants a declared exec command only when this is empty. With policy_checks
+    (the --check path), the tool posture the Policy plugin checks is left to it."""
     name, entry = row["name"], live.entries[row["name"]]
-    drift = entry_drift(row["entry"], entry)
+    if policy_checks:
+        drift = entry_drift(residual_entry(row["entry"]), entry)
+        drift += deny_extra(row, entry)
+    else:
+        drift = entry_drift(row["entry"], entry)
     if (
         "allow" in (row["entry"].get("tools") or {})
         and (entry.get("tools") or {}).get("profile") is not None
@@ -547,8 +555,11 @@ def cap_drift(row: dict, live: Live) -> list[str]:
     return drift
 
 
-def agent_drift(row: dict, live: Live) -> tuple[list[str], bool]:
-    """Drift for one row, and whether its entry is live."""
+def agent_drift(
+    row: dict, live: Live, policy: list[str] = ()
+) -> tuple[list[str], bool]:
+    """Drift for one row, and whether its entry is live. policy: the Policy plugin's
+    findings for this agent (policy_by_agent)."""
     name, entry = row["name"], live.entries.get(row["name"])
     if not row["enabled"]:
         if entry is not None or name in live.roster:
@@ -568,7 +579,8 @@ def agent_drift(row: dict, live: Live) -> tuple[list[str], bool]:
         )
     if model_of(entry) != row["model"]:
         drift.append(f"model {model_of(entry)!r}, want {row['model']!r}")
-    drift += cap_drift(row, live)
+    drift += cap_drift(row, live, policy_checks=True)
+    drift += list(policy)
     if "exec_allowlist" in row:
         have, want = live.exec_allowlist(name), sorted(row["exec_allowlist"])
         if have != want:
@@ -595,23 +607,6 @@ def agent_drift(row: dict, live: Live) -> tuple[list[str], bool]:
     return drift, True
 
 
-def a2a_drift(rows: list[dict], live: Live) -> list[str]:
-    if not live.a2a_on:
-        return []
-    allow, want = live.allow, a2a_allow(rows)
-    if not isinstance(allow, list) or not allow:
-        return [
-            "tools.agentToAgent.enabled is true with no allow list: every agent "
-            f"is reachable; want {want}"
-        ]
-    shut = isolated(rows)
-    if any(a in shut or a == "*" or a.endswith("*") for a in allow):
-        return [f"tools.agentToAgent.allow {allow} reaches {', '.join(shut)}"]
-    if sorted(allow) != want:
-        return [f"tools.agentToAgent.allow {sorted(allow)}, want {want}"]
-    return []
-
-
 def global_tools_drift(live: Live) -> list[str]:
     """The global tools.profile and tools.allow are host state every agent's tools are
     cut from; the agent canary proves each cap against scripts/agent-canary/global-tools.json,
@@ -636,14 +631,57 @@ def global_tools_drift(live: Live) -> list[str]:
     return drift
 
 
+def policy_findings(live: Live) -> list[dict]:
+    """OpenClaw's Policy plugin over the live config (`openclaw policy check`, which
+    reads and writes nothing); Unavailable when it does not answer, as when the
+    plugin is not in plugins.allow."""
+    try:
+        r = gw_exec(
+            live.gw, ["openclaw", "policy", "check", "--agent", POLICY_OWNER, "--json"]
+        )
+    except subprocess.TimeoutExpired as e:
+        raise Unavailable("the policy check timed out") from e
+    got = pick_json(r.stdout, dict, "findings")
+    if got is None:
+        why = (r.stderr.strip() or r.stdout.strip())[-200:]
+        raise Unavailable(f"no policy check answer (exit {r.returncode}: {why})")
+    return got["findings"] or []
+
+
+def policy_by_agent(findings: list[dict]) -> dict[str, list[str]]:
+    """Each finding on its agent's row (its ocPath names the entry); one that names no
+    entry is the policy row's."""
+    by: dict[str, list[str]] = {}
+    for f in findings:
+        m = re.search(r"/agents/entries/([a-z0-9_-]+)/", str(f.get("ocPath") or ""))
+        by.setdefault(m.group(1) if m else "policy", []).append(
+            f"{f.get('checkId')}: {f.get('message')}"
+        )
+    return by
+
+
+def policy_file_drift() -> list[str]:
+    have = state_dir() / POLICY_HOST
+    if not have.is_file():
+        return [f"{POLICY_HOST} missing (ensure-agents.sh installs it)"]
+    if have.read_bytes() != POLICY.read_bytes():
+        return [f"{POLICY_HOST} differs from scripts/agents/policy.jsonc"]
+    return []
+
+
 def check(
-    rows: list[dict], live: Live, every: list[dict]
+    rows: list[dict],
+    live: Live,
+    every: list[dict],
+    policy: dict[str, list[str]] | None = None,
 ) -> tuple[list[tuple[str, str, str]], list[str]]:
     """Table lines for rows, and those with no live entry; agent-to-agent is
-    about every declared agent, whichever rows are checked."""
+    about every declared agent, whichever rows are checked. policy: the Policy
+    plugin's findings by row (policy_by_agent)."""
+    policy = policy or {}
     lines, absent = [], []
     for row in rows:
-        drift, installed = agent_drift(row, live)
+        drift, installed = agent_drift(row, live, policy.get(row["name"], []))
         if row["enabled"] and not installed:
             absent.append(row["name"])
         ok = "live, as declared" if row["enabled"] else "retired"
@@ -662,6 +700,14 @@ def check(
             "drift" if drift else "ok",
             "; ".join(drift)
             or "tools.profile and tools.allow as the canaries prove them",
+        )
+    )
+    drift = policy_file_drift() + policy.get("policy", [])
+    lines.append(
+        (
+            "policy",
+            "drift" if drift else "ok",
+            "; ".join(drift) or "policy.jsonc as git, and no finding outside an agent",
         )
     )
     return lines, absent
@@ -689,7 +735,7 @@ def cmd_check(all_rows: list[dict], names: list[str] | None = None) -> int:
             return 2
         rows = [known[n] for n in names]
     live = Live(gateway_id())
-    lines, absent = check(rows, live, all_rows)
+    lines, absent = check(rows, live, all_rows, policy_by_agent(policy_findings(live)))
     rc = print_table(lines)
     if names and absent:
         print(f"not installed on this box: {', '.join(absent)} ({RUNBOOK})")
@@ -748,65 +794,18 @@ def install_files(row: dict) -> list[str]:
     return failed
 
 
-def a2a_patch(rows: list[dict], live: Live) -> dict:
-    """The config patch for each live agent's send and, when on, the allow list;
-    also tools.fs.workspaceOnly for an agent whose tools file ships it (every agent
-    without a tool cap keeps its file tools in its workspace, issue 1096), and the
-    tools.deny entries a tools file ships that its live entry lacks (every agent but
-    Kit denies the calendar writer and Gmail send). A deny list is
-    patched whole, as the live one plus the missing entries: a patch replaces arrays,
-    and apply only narrows. An entry whose tools file ships tools.allow is a cap the
-    operator applies whole after its canary, so a deny missing there stays drift and
-    keeps its command ungranted (gateway_steps)."""
-    patch = {}
-    sends = {
-        r["name"]: send_of(r["entry"])
-        for r in rows
-        if r["enabled"]
-        and isinstance(live.entries.get(r["name"]), dict)
-        and _norm(send_of(live.entries[r["name"]])) != _norm(send_of(r["entry"]))
-    }
-    if sends:
-        patch["agents"] = {
-            "entries": {
-                n: {"tools": {"agentToAgent": {"send": s}}} for n, s in sends.items()
-            }
-        }
-    for r in rows:
-        want_fs = fs_only_of(r["entry"])
-        live_entry = live.entries.get(r["name"])
-        if (
-            r["enabled"]
-            and want_fs is not None
-            and isinstance(live_entry, dict)
-            and fs_only_of(live_entry) != want_fs
-        ):
-            tools = (
-                patch.setdefault("agents", {"entries": {}})["entries"]
-                .setdefault(r["name"], {})
-                .setdefault("tools", {})
-            )
-            tools["fs"] = {"workspaceOnly": want_fs}
-    for r in rows:
-        live_entry = live.entries.get(r["name"])
-        if (
-            not r["enabled"]
-            or not isinstance(live_entry, dict)
-            or "allow" in (r["entry"].get("tools") or {})
-        ):
-            continue
-        have = deny_of(live_entry)
-        if missing := [d for d in deny_of(r["entry"]) if d not in have]:
-            tools = (
-                patch.setdefault("agents", {"entries": {}})["entries"]
-                .setdefault(r["name"], {})
-                .setdefault("tools", {})
-            )
-            tools["deny"] = have + missing
-    want = a2a_allow(rows)
-    if live.a2a_on and (not isinstance(live.allow, list) or sorted(live.allow) != want):
-        patch["tools"] = {"agentToAgent": {"allow": want}}
-    return patch
+def install_policy() -> list[str]:
+    """Copy policy.jsonc into the state dir the gateway mounts; the failures."""
+    dest = state_dir() / POLICY_HOST
+    src = POLICY.read_bytes()
+    if dest.is_file() and dest.read_bytes() == src and mode_of(dest) == CONTRACT_MODE:
+        return []
+    try:
+        write_file(dest, src, CONTRACT_MODE)
+    except OSError as e:
+        return [f"{POLICY_HOST}: install: {e}"]
+    print(f"{POLICY_HOST} -> {dest}: updated")
+    return []
 
 
 def exec_grant_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
@@ -947,6 +946,7 @@ def cmd_apply(rows: list[dict], run_check: bool = True) -> int:
             failed += [f"{row['name']}: {e}" for e in install_files(row)]
         except OSError as e:
             failed.append(f"{row['name']}: install: {e}")
+    failed += install_policy()
     if live is not None:
         try:
             failed += gateway_steps(rows, gw, live)

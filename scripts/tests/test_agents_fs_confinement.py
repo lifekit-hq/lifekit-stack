@@ -51,9 +51,18 @@ def test_a_live_entry_without_the_confinement_is_drift_and_apply_sets_it(
 ):
     box = Box(tmp_path)
     box.edit(lambda c: c["agents"]["entries"][agent]["tools"].pop("fs"))
+    # the policy check reports it (policy.jsonc); reconcile --check itself no longer reads it
+    box.findings(
+        {
+            "checkId": "policy/tools-fs-workspace-only-required",
+            "message": f"agent '{agent}' does not require workspace-only filesystem tools.",
+            "ocPath": f"oc://openclaw.config/agents/entries/{agent}/tools/fs/workspaceOnly",
+        }
+    )
     r = box.run("--check")
     assert r.returncode == 1
-    assert "tools.fs.workspaceOnly=null, shipped true" in line(r.stdout, agent)
+    assert "policy/tools-fs-workspace-only-required" in line(r.stdout, agent)
+    box.findings()
     assert box.run("apply").returncode == 0
     assert fs_only(box) == {n: (True if n in CONFINED else None) for n in ROWS}
     assert sends(box) == SEND
@@ -73,7 +82,10 @@ def scratch_repo(tmp_path):
     root = tmp_path / "repo"
     for rel in (
         "scripts/agents/reconcile.py",
+        "scripts/agents/agent_to_agent.py",
+        "scripts/agents/entries.py",
         "scripts/agents/manifest.yaml",
+        "scripts/agents/policy.jsonc",
         "scripts/agent-canary/global-tools.json",
     ):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)

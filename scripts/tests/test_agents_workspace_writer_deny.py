@@ -57,10 +57,18 @@ def test_no_agent_but_kit_holds_a_workspace_writer(writer):
 def test_a_live_entry_without_the_deny_is_drift_and_apply_adds_it(tmp_path, agent):
     box = Box(tmp_path)
     box.edit(lambda c: c["agents"]["entries"][agent]["tools"].pop("deny"))
+    # the policy check reports it (policy.jsonc); reconcile --check itself no longer reads it
+    box.findings(
+        {
+            "checkId": "policy/tools-required-deny-missing",
+            "message": f"agent '{agent}' does not deny required tool.",
+            "ocPath": f"oc://openclaw.config/agents/entries/{agent}/tools/deny",
+        }
+    )
     r = box.run("--check")
     assert r.returncode == 1
-    want = json.dumps(deny(shipped(agent)))
-    assert f"tools.deny=null, shipped {want}" in line(r.stdout, agent)
+    assert "policy/tools-required-deny-missing" in line(r.stdout, agent)
+    box.findings()
     r = box.run("apply")
     assert r.returncode == 0, r.stdout + r.stderr
     assert {n: all(w in d for w in WRITERS) for n, d in live_deny(box).items()} == {
@@ -78,4 +86,6 @@ def test_a_deny_live_holds_beyond_the_shipped_ones_stays_and_is_drift(tmp_path):
     )
     assert box.run("apply").returncode == 1
     assert live_deny(box)["career"] == ["browser", *deny(shipped("career"))]
-    assert "tools.deny=" in line(box.run("--check").stdout, "career")
+    assert "tools.deny ['browser'], which the tools file does not ship" in line(
+        box.run("--check").stdout, "career"
+    )

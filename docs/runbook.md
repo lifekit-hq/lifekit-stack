@@ -5872,9 +5872,9 @@ creates no agent and deletes none.
   for agent-to-agent and one for `global-tools`: `ok`, or `drift` naming why. The reasons are: no live entry; a model or
   workspace other than the row's; a key that differs from what the agent's `agent.json` ships (all
   of it for an agent with an exec allowlist, today the reader, whose cap is the whole entry; only
-  `tools.agentToAgent.send` for the others, plus the rest of what their tools file ships: the `tools.profile`, `tools.alsoAllow`
-  and `tools.exec` of Kit, Ledger, career and learnclaw, the `tools.fs.workspaceOnly` of the same four, and the `tools.deny`
-  of Ledger, career and learnclaw, "Calendar writer deny", with their Gmail send deny); a channel binding on an `unbound` agent; an exec
+  `tools.agentToAgent.send` for the others, plus the rest of what their tools file ships, but not the tool posture
+  below, and a `tools.deny` entry the file does not ship (Ledger, career and learnclaw ship the Gmail send deny, "Calendar writer deny"));
+  a channel binding on an `unbound` agent; an exec
   allowlist that is not exactly the row's (with the `openclaw approvals allowlist remove` for an
   extra one), or for a row with `exec_grants` (Kit, Ledger, career, learnclaw), or with none for an agent whose
   tools file asks on exec, one that lacks a grant or holds a manual row no grant
@@ -5899,6 +5899,16 @@ creates no agent and deletes none.
   `tools.exec` to the tools file's, in that order and never the second after a failed first. It writes
   no other key, and a second run writes nothing. It runs the check after; it exits 4 when a step failed, and
   touches nothing when two gateways match.
+- The tool posture is OpenClaw's Policy plugin's, not `reconcile.py`'s: `scripts/agents/policy.jsonc` (one
+  scope per agent with a tools file) and `openclaw policy check --agent kit --json`, which `--check` runs
+  inside the gateway and reads only. `--check` puts each finding on its agent's row with its check id
+  (`policy/tools-profile-unapproved`, `policy/tools-also-allow-missing`, `policy/tools-required-deny-missing`,
+  `policy/tools-fs-workspace-only-required`, `policy/tools-exec-ask-unapproved`, ...); a finding that names no
+  agent goes on the `policy` row, which also goes red when the installed `policy.jsonc` differs from git
+  (`ensure-agents.sh` installs it). The check exits 3 when the policy does not answer, as when
+  `plugins.allow` lacks `policy` (`compose/openclaw-gateway/platform.patch.json`). The policy rules cannot say
+  a tools file's cap (`tools.allow`), a profile left set on a capped agent, or a deny entry the file does not
+  ship, so `--check` still reads those. The policy does not enforce a tool call: the agent canaries prove that.
 - `reconcile.py --list` prints the declared rows and needs no gateway.
 
 The deploy's OpenClaw post-up phase runs `scripts/ensure-agents.sh` (`apply --no-check`, before the
