@@ -79,7 +79,7 @@ services:
     # `up -d` leaves the container running.
     build:
       context: ../openclaw-gateway
-    image: lifekit-openclaw:local
+    image: ${OPENCLAW_GATEWAY_IMAGE:-lifekit-openclaw:local}
     # Platform contract (scripts/platform-contract.py, docs/platform-contract.md).
     # /readyz answers only loopback or an attributed proxy, so it is probed
     # through the edge once that lands (captain Q7) and SKIPs until then.

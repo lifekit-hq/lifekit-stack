@@ -193,9 +193,11 @@ case " $* " in
     done
     echo '{"plugins":['"$list"']}' ;;
   *" backup create "*)
-    [ -z "$BACKUP_FAILS" ] || { echo "verify failed" >&2; exit 1; }
     out="${*#*--output }"; out="${out%% *}"
-    touch "$BACKUP_HOST_DIR/${out##*/}" ;;
+    touch "$BACKUP_HOST_DIR/${out##*/}"
+    echo "$OPENCLAW_GATEWAY_IMAGE" > "$BACKUP_HOST_DIR.image"
+    n=$(cat "$BACKUP_HOST_DIR.calls" 2>/dev/null || echo 0); echo $((n + 1)) > "$BACKUP_HOST_DIR.calls"
+    [ "$n" -ge "${BACKUP_FAILS:-0}" ] || { echo "verify failed" >&2; exit 1; } ;;
   *" plugins install "*)
     [ -z "$STATE_INSTALL_FAILS" ] || { echo "install failed" >&2; exit 1; }
     for id in $STATE_PLUGIN_IDS; do

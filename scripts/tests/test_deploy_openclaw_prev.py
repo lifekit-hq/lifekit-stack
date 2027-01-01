@@ -193,13 +193,16 @@ def test_a_version_change_takes_a_full_verified_backup_before_the_gateway_stops(
     assert backup < stop < doctor
     assert "--only-config" not in calls[backup]
     assert "--verify" in calls[backup]
+    assert "--no-include-workspace" in calls[backup]
+    # The release being left writes the archive the :prev restore reads.
+    assert Path(f"{backups}.image").read_text().strip() == "lifekit-openclaw:prev"
     assert f"-v {backups}:/backups" in calls[backup]
     assert "--output /backups/openclaw-full-2026.9.4-to-2026.9.5-" in calls[backup]
     assert len(list(backups.glob("openclaw-full-2026.9.4-to-2026.9.5-*.tar.gz"))) == 1
 
 
 def test_a_failed_backup_stops_the_deploy_with_the_gateway_untouched(env):
-    r = build_phase(env, {"BACKUP_FAILS": "1"})
+    r = build_phase(env, {"BACKUP_FAILS": "2"})
     assert r.returncode != 0
     assert "Refusing to migrate without a rollback point" in r.stderr
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
@@ -226,3 +229,12 @@ def test_only_the_last_two_full_backups_are_kept(env):
     assert "openclaw-full-old-c.tar.gz" in names
     assert "restore-keep-me" in names
     assert len([n for n in names if n.startswith("openclaw-full-2026")]) == 1
+
+
+def test_a_backup_that_fails_once_is_retried_once(env):
+    # OpenClaw's backup docs: a file changing mid-backup can fail the command.
+    r = build_phase(env, {"BACKUP_FAILS": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
+    assert len([c for c in calls if " backup create " in c]) == 2
+    assert len(list(Path(env["OPENCLAW_BACKUP_DIR"]).glob("openclaw-full-2026*"))) == 1

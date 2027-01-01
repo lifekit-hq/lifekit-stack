@@ -69,7 +69,9 @@ case "$args" in
   *" database preflight "*)
     printf '%s\n' "$*" | grep -q ':/preflight:ro ' || exit 1
     [ -f "$(printf '%s' "$*" | grep -o '[^ ]*:/preflight:ro ' | cut -d: -f1)/openclaw.sqlite" ] || exit 1
-    echo "{\"schema\":\"openclaw.state-schema-preflight.v1\",\"status\":\"${STUB_PREFLIGHT:-migration-required}\"}"
+    st="${STUB_PREFLIGHT:-migration-required}"
+    if [ -n "${STUB_TORN:-}" ] && [ ! -f "$STUB_STATE/torn-done" ]; then st=indeterminate; fi
+    echo "{\"schema\":\"openclaw.state-schema-preflight.v1\",\"status\":\"$st\"}"
     exit 0 ;;
   *" gateway run "*)
     # The probe gateway takes ownership of the copy and is only ever
@@ -127,6 +129,9 @@ case "$args" in
     if [ "$n" -le "${STUB_LINT_BUSY_CALLS:-0}" ]; then cat "$STUB_STATE/lint-busy.json"; exit 0; fi
     cat "$STUB_LINT_JSON"; exit 0 ;;
   *" doctor --fix "*)
+    if [ -n "${STUB_TORN:-}" ] && [ ! -f "$STUB_STATE/torn-done" ]; then
+      touch "$STUB_STATE/torn-done"; echo "database disk image is malformed"; exit 1
+    fi
     # 2026.11.7+: an unverifiable owner is never reclaimed by doctor.
     if [ "${STUB_LOCK_PRESENT:-1}" != 0 ] && [ ! -f "$STUB_STATE/lock-cleared" ]; then exit 1; fi
     cfg=$(printf '%s' "$*" | grep -o '[^ ]*:/home/node/.openclaw ' | head -n1 | cut -d: -f1)
@@ -940,3 +945,20 @@ def test_a_copy_without_a_state_database_is_red(rig):
     r = run(rig, extra_env={"STUB_NO_STATE_DB": "1"})
     assert r.returncode == 1
     assert "state-preflight-no-database" in r.stdout
+
+
+def test_a_torn_copy_is_preflighted_again_after_the_recopy(rig):
+    r = run(rig, extra_env={"STUB_TORN": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (
+        len(
+            [
+                c
+                for c in rig["docker_log"].read_text().splitlines()
+                if " database preflight " in c
+            ]
+        )
+        == 2
+    )
+    assert "migration-required" in r.stdout
+    assert "red because" not in r.stdout

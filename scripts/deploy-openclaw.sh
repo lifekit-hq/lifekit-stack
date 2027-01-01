@@ -476,12 +476,26 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
   say "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: full verified backup of the state, gateway still serving"
   mkdir -p "${OPENCLAW_BACKUP_DIR}"
   UPGRADE_BACKUP_NAME="openclaw-full-${RUNNING_VER}-to-${BUILT_VER}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
-  if ! openclaw_compose \
+  # OpenClaw's backup docs: a file that changes during the backup can fail the
+  # command, and the answer is to retry it. One retry, after removing the
+  # partial archive, before refusing.
+  # It runs on lifekit-openclaw:prev, the release being left (just built from
+  # the running image): the release that writes the archive is the one that
+  # restores it. Workspaces stay out, as in the restore steps: a bump migrates
+  # config and databases, and the restore keeps the newest workspaces.
+  upgrade_backup_once() {
+    OPENCLAW_GATEWAY_IMAGE=lifekit-openclaw:prev openclaw_compose \
       run --rm --no-deps -T -v "${OPENCLAW_BACKUP_DIR}:/backups" --entrypoint openclaw openclaw-gateway \
-        backup create --verify --output "/backups/${UPGRADE_BACKUP_NAME}"; then
+        backup create --verify --no-include-workspace --output "/backups/${UPGRADE_BACKUP_NAME}"
+  }
+  if ! upgrade_backup_once; then
     rm -f "${OPENCLAW_BACKUP_DIR}/${UPGRADE_BACKUP_NAME}"
-    echo "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: the full state backup failed or did not verify (output above). Refusing to migrate without a rollback point; the gateway was not touched." >&2
-    exit 1
+    say "the full state backup failed; retrying once"
+    if ! upgrade_backup_once; then
+      rm -f "${OPENCLAW_BACKUP_DIR}/${UPGRADE_BACKUP_NAME}"
+      echo "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: the full state backup failed or did not verify twice (output above). Refusing to migrate without a rollback point; the gateway was not touched." >&2
+      exit 1
+    fi
   fi
   # Keep the last two full archives (this one and the one before it).
   # shellcheck disable=SC2012  # names are ours: letters, digits, dots, dashes

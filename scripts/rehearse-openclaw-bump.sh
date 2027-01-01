@@ -768,6 +768,11 @@ if ((FIX_RC != 0)) && grep -qiE 'malformed|database is locked|SQLITE_BUSY' "${DE
   release_deploy_lock_after_copy
   LOCK_RC=0
   recover_copied_lock
+  # The fresh copy's preflight replaces the torn one's.
+  KEPT_RED=()
+  for r in "${RED[@]}"; do [[ "${r}" == state-preflight-* ]] || KEPT_RED+=("${r}"); done
+  RED=("${KEPT_RED[@]}")
+  probe_state_preflight
   FIX_RC=0
   oc_copy doctor --fix --non-interactive >"${DEST}/doctor-fix.log" 2>&1 || FIX_RC=$?
 fi
