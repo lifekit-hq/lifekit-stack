@@ -10531,8 +10531,8 @@ while it runs.
 2. Generate the token as for learn-mcp: `bash scripts/memory-mcp/token.sh` from
    the admin account's clone with an operator age key, or the crew route
    (`bring` `openssl rand -hex 32` as `MEMORY_MCP_TOKEN`, then `--publish master
-   MEMORY_MCP_TOKEN` in an approved run, which also writes the owner-only token
-   file at mode 0600). After the secrets PR merges, render the env and
+   MEMORY_MCP_TOKEN` in an approved run; the value then lives in Infinitary
+   Secrets and the encrypted master env file, and no token file is written). After the secrets PR merges, render the env and
    redeploy; `docker compose -p memory-mcp ps` should show the service healthy.
    In the same PR move its `docs/secrets.md` row from "Outside the two files, or
    not set yet" to the master table: the inventory test fails until it does.
@@ -10547,13 +10547,26 @@ while it runs.
 
 **Add it to the apps (owner).**
 
-- claude.ai: Settings → Connectors → add a custom connector, URL
-  `https://<host>.<tailnet>.ts.net/memory-mcp`, request header
-  `Authorization: Bearer <the token file's value>`; permissions: `vault_search`
-  and `vault_read` always allowed, `send_to_infinitary` ask every time until the
-  owner trusts it.
-- Infinitary: add an MCP server with URL `http://127.0.0.1:18897/mcp` and the
-  same bearer.
+- claude.ai: **not added yet.** The owner chose on 31 Dec to leave it for now.
+  To add it later: Plugins → Add → Add custom connector, server URL
+  `https://<host>.<tailnet>.ts.net/memory-mcp`, sign-in method API key, sent as
+  `Authorization: Bearer`, with the value of `MEMORY_MCP_TOKEN` (master) from
+  Secrets. The owner's copy of the token is in Secrets; there is no token file on
+  lifekit-vps. Then permissions: `vault_search` and `vault_read` always allowed,
+  `send_to_infinitary` ask every time until the owner trusts it.
+- Infinitary: **added as `memory-vault`**, an MCP program entry in Infinitary's
+  integrations. It runs `uvx --from mcp-proxy==0.15.4 mcp-proxy --transport
+  streamablehttp http://127.0.0.1:18897/mcp` on demand, with the memory-mcp token
+  from Secrets sent as its bearer (`API_ACCESS_TOKEN`). Its actions are
+  `vault_search`, `vault_read`, `read_resource` and `send_to_infinitary`, each
+  set to ask until the owner allows it. On 31 Dec one `vault_read` of `CORE.md`
+  through the entry reached memory-mcp as a signed-in tools call, logged with
+  the tool name only. Address entries cannot take this bearer: they sign in only
+  through an OAuth challenge (a 401 with `WWW-Authenticate`), which memory-mcp
+  does not send.
+- Status on 31 Dec: one signed-in tools call (`vault_read`) from the Infinitary
+  entry. No chat app has connected yet. The memory-mcp container is healthy, and
+  one request without the bearer was refused with 401.
 - ChatGPT stays read-only for now (custom MCP servers need Business or
   Enterprise/Edu). Adding it later is the same address and bearer, plus its
   outbound range in `MEMORY_MCP_ALLOW_CIDRS`.
@@ -10566,9 +10579,12 @@ note text. learn-mcp's client-address gap applies here as well: read
 `client_address` in the first lines.
 
 **Rotate, pause, retire** are learn-mcp's with the names changed: re-run the
-token step; take `/memory-mcp` out of `compose/edge/funnel.json` and apply it,
-and `docker compose -p memory-mcp down`; to retire, also empty `MEMORY_MCP_TOKEN`
-and remove the relay key and its authorized_keys line.
+token step, then give the new value to the `memory-vault` Infinitary entry again
+(its copy is separate, so the old bearer gets 401s until it is given); take
+`/memory-mcp` out of `compose/edge/funnel.json` and apply it, and
+`docker compose -p memory-mcp down`; to retire, also empty `MEMORY_MCP_TOKEN`,
+remove the `memory-vault` entry from Infinitary's integrations, and remove the
+relay key and its authorized_keys line.
 
 ### Public Funnel
 
