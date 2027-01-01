@@ -967,6 +967,8 @@ def test_a_torn_copy_is_preflighted_again_after_the_recopy(rig):
     )
     assert "migration-required" in r.stdout
     assert "red because" not in r.stdout
+
+
 def test_the_undocumented_reads_run_on_the_copy_with_no_network_and_no_model(rig):
     r = run(rig)
     assert r.returncode == 0, r.stdout + r.stderr

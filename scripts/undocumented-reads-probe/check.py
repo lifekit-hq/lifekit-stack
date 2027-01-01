@@ -41,14 +41,18 @@ TIMEOUT = 300
 def standing_intents() -> tuple[bool, str]:
     watch = subprocess.run(
         [sys.executable, "-B", str(STANDING / "watch.py")],
-        capture_output=True, text=True, timeout=TIMEOUT,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT,
     )
     first = watch.stdout.split("\n", 1)[0].strip()
     if watch.returncode != 0 or first not in ("WATCH none", "WATCH list"):
         return False, "watch.py did not answer with a protocol word"
     ending = subprocess.run(
         [sys.executable, "-B", str(STANDING / "ending.py")],
-        capture_output=True, text=True, timeout=TIMEOUT,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT,
     )
     if ending.returncode != 0:
         return False, "ending.py could not read the intents store"
@@ -63,7 +67,11 @@ def unrouted_sessions() -> tuple[bool, str]:
     with CHATS.open("rb") as src:
         r = subprocess.run(
             ["node", "--input-type=module", "-"],
-            stdin=src, capture_output=True, text=True, env=env, timeout=TIMEOUT,
+            stdin=src,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=TIMEOUT,
         )
     if r.returncode != 0:
         return False, f"chats.mjs exited {r.returncode}"
@@ -106,10 +114,18 @@ def stop_hook() -> tuple[bool, str]:
     short = json.dumps({**hook, "last_assistant_message": "Done."})
     for cmd in commands:
         blocked = subprocess.run(
-            ["sh", "-c", cmd], input=over, capture_output=True, text=True, timeout=TIMEOUT
+            ["sh", "-c", cmd],
+            input=over,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
         ).stdout
         passed = subprocess.run(
-            ["sh", "-c", cmd], input=short, capture_output=True, text=True, timeout=TIMEOUT
+            ["sh", "-c", cmd],
+            input=short,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
         ).stdout
         try:
             decision = json.loads(blocked).get("decision")
