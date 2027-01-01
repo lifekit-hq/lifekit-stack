@@ -34,7 +34,8 @@
 # A switch is one `openclaw config patch` inside the gateway; the gateway is
 # restarted only when the apply hint says the changed keys need it. It is then
 # verified with a real throwaway turn per agent in AUTH_CHECK_AGENTS (default
-# "kit"; fresh proof session agent:<id>:proof-auth-check-<time>) that must be answered by the new
+# "kit"; fresh proof session agent:<id>:proof-auth-check-<time>, deleted after the
+# turn) that must be answered by the new
 # mode's provider, and rolled back automatically when it is not. Idempotent. No
 # key value is ever read or printed; the probe and the SecretRef resolve inside
 # the gateway. Runbook: docs/runbook.md "OpenClaw auth mode".
@@ -60,6 +61,8 @@ DOCKER="${DOCKER:-docker}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/openclaw-gateway.sh
 source "$HERE/../lib/openclaw-gateway.sh"
+# shellcheck source=scripts/lib/openclaw-session-delete.sh
+source "$HERE/../lib/openclaw-session-delete.sh"
 SPEND_GUARD="${SPEND_GUARD:-$HERE/spend_guard.py}"
 SPEND_STATE_DIR="${OPENCLAW_SPEND_STATE_DIR:-/var/lib/lifekit-openclaw-spend}"
 CHECK_AGENTS="${AUTH_CHECK_AGENTS:-kit}"
@@ -387,7 +390,7 @@ apply_patch() {
 
 # verify_turns EXPECTED_PROVIDER -> every check agent answers a real turn on it
 verify_turns() {
-  local a out status provider stamp
+  local a out status provider stamp key why
   # A fresh session per run keeps the check out of the agents' real sessions
   # (as in the deploy smoke). It does not avoid "cli session history refused
   # across auth boundary: reason=auth-unknown": that fires on every claude-cli
@@ -396,8 +399,12 @@ verify_turns() {
   # and low is accepted by every model in both modes.
   stamp="$(date -u +%Y%m%dT%H%M%S)"
   for a in ${CHECK_AGENTS//,/ }; do
-    out="$(oc agent --agent "$a" --session-key "agent:$a:proof-auth-check-$stamp" --message "Reply OK" \
+    key="agent:$a:proof-auth-check-$stamp"
+    out="$(oc agent --agent "$a" --session-key "$key" --message "Reply OK" \
       --thinking low --json --timeout 180 2> /dev/null || true)"
+    # The check session is a chat in the agent's list; it goes whatever the turn
+    # answered. A failed delete is only said: the switch stands on the turn.
+    why="$(openclaw_session_delete "$a" "$key" oc)" || say "$why"
     status="$(jq -r '.status // "none"' <<< "$out" 2> /dev/null || echo none)"
     provider="$(jq -r '.result.meta.executionTrace.winnerProvider // "none"' <<< "$out" 2> /dev/null || echo none)"
     if [[ "$status" != ok || "$provider" != "$1" ]]; then

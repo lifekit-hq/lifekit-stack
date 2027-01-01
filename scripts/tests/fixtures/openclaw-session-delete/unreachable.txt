@@ -1,0 +1,9 @@
+{
+  "ok": false,
+  "error": {
+    "type": "cli_error",
+    "message": "Gateway not reachable at ws://127.0.0.1:9 (ECONNREFUSED).\nStart it with `openclaw gateway run` or check `openclaw gateway status`.\nGateway target: ws://127.0.0.1:9\nSource: cli --url\nConfig: /home/node/.openclaw/openclaw.json"
+  }
+}
+{"time":"2027-01-01T16:32:04.172+00:00","level":"error","message":"Couldn't connect to OpenClaw."}
+{"time":"2027-01-01T16:32:04.194+00:00","level":"error","message":"Check the Control UI or run `openclaw gateway status` in your terminal."}

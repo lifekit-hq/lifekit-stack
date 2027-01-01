@@ -8,6 +8,7 @@ usage) and the flag files the tests drop there; every call is appended to _calls
 
 import json
 import os
+import pathlib
 import sys
 
 state = os.environ["STATE_DIR"]
@@ -230,6 +231,16 @@ elif args[0] == "exec":
         elif cmd[:2] == ["secrets", "reload"]:
             if flag("_reload_fails"):
                 sys.exit(1)
+        elif cmd[:2] == ["sessions", "delete"]:
+            # The live gateway's answer (OpenClaw 2026.12.14): a session it deleted,
+            # or with _delete_unreachable one it could not reach.
+            answers = pathlib.Path(__file__).parent / "fixtures/openclaw-session-delete"
+            if flag("_delete_unreachable"):
+                print((answers / "unreachable.txt").read_text())
+                sys.exit(1)
+            answer = json.loads((answers / "deleted.json").read_text())
+            answer["results"][0]["key"] = cmd[2]
+            print(json.dumps(answer, indent=2))
         elif cmd[0] == "agent":
             agent = cmd[cmd.index("--agent") + 1]
             if cmd[cmd.index("--thinking") + 1] == "off":

@@ -22,9 +22,10 @@
 #       turn left running whose exit wakes the session (an exec handed back as a
 #       handle) gets its later turn waited for, and that turn's reply is printed
 #       too. A stand-in button tap is a turn whose message is the tap's text, such
-#       as "callback_data: brief:...". The exit code is the CLI's, or 1 when the
-#       session could not be read or a woken turn had not ended by the wait's
-#       limit.
+#       as "callback_data: brief:...". Then deletes the proof session, whatever the
+#       turn did, so it leaves no chat in the agent's list. The exit code is the
+#       CLI's, or 1 when the session could not be read, a woken turn had not ended
+#       by the wait's limit or the session could not be deleted.
 #
 # Exit 2 is a usage error; any other failure exits 1 with a plain reason.
 #
@@ -44,6 +45,8 @@ set -euo pipefail
 # The production gateway container, never a second labelled one (issue 716).
 # shellcheck source=scripts/lib/openclaw-gateway.sh
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/openclaw-gateway.sh"
+# shellcheck source=scripts/lib/openclaw-session-delete.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/openclaw-session-delete.sh"
 
 DOCKER="${DOCKER:-docker}"
 WAIT="${OPENCLAW_PROOF_WAIT:-15m}"
@@ -184,7 +187,7 @@ for m in held:
     print(text if text is not None else "(no text)")' <<<"$lines"
 }
 
-# follow_woken KEY SESSION TIMEOUT: wait for the turns that the exit of a command
+# follow_woken KEY TIMEOUT: wait for the turns that the exit of a command
 # the proof's turn left running wakes in its session, and print their replies.
 # An exec still going when its wait ends returns a handle, and the agent answers
 # in the turn its exit starts (docs/runbook.md, "Watching a video"), after the
@@ -192,10 +195,10 @@ for m in held:
 # CLI transcript; the exit notices only in sessions.get, the gateway's own
 # transcript, which chat.history hides them from.
 follow_woken() {
-  python3 - "$DOCKER" "$GATEWAY" "$1" "$2" "$3" "$FOLLOW" "$POLL" <<'PY'
+  python3 - "$DOCKER" "$GATEWAY" "$1" "$2" "$FOLLOW" "$POLL" <<'PY'
 import json, re, subprocess, sys, time
 
-docker, gateway, key, session, turn_timeout, follow, poll = sys.argv[1:8]
+docker, gateway, key, turn_timeout, follow, poll = sys.argv[1:7]
 # OpenClaw 2026.12.14's exec result for a handle whose exit wakes the
 # conversation, and its exit notice, labelled with the handle's first 8
 # characters (dist bash-tools.exec-support and bash-tools.exec-notify).
@@ -322,9 +325,21 @@ while True:
     if time.monotonic() - start >= limit:
         why = f" ({error})" if error else ""
         sys.exit(f"openclaw-proof: no turn woken by the exit of {', '.join(pending or limits)} "
-                 f"had ended in {limit} s; its reply will be in session {session}{why}")
+                 f"had ended in {limit} s{why}; OPENCLAW_PROOF_FOLLOW=<seconds> waits longer")
     time.sleep(float(poll))
 PY
+}
+
+SESSION_AGENT="" SESSION_KEY=""
+remove_session() {
+  local why
+  [ -n "$SESSION_KEY" ] || return 0
+  if why="$(openclaw_session_delete "$SESSION_AGENT" "$SESSION_KEY" oc)"; then
+    echo "deleted: proof session $SESSION_KEY"
+  else
+    echo "openclaw-proof: $why" >&2
+    exit 1
+  fi
 }
 
 COPY_ID=""
@@ -401,6 +416,9 @@ cmd_turn() {
   session="proof-${agent}-${STAMP}"
   echo "proof turn: agent $agent, session $session (the gateway delivers nothing from it)"
   [[ "$timeout" =~ ^[0-9]+$ ]] || die "not a number of seconds: $timeout"
+  # The gateway keys an explicit session id lowercased.
+  SESSION_AGENT="$agent" SESSION_KEY="agent:${agent}:explicit:${session,,}"
+  trap remove_session EXIT
   local -a args=(agent --agent "$agent" --session-id "$session" --timeout "$timeout" --json)
   # The gateway holds back a proof session's exec approval prompt, so a command
   # that needs one waits for an answer nobody is asked for, past the CLI's own
@@ -427,8 +445,7 @@ if total is not None:
     parts = [f"{name} {usage.get(key, 0)}" for name, key in
              (("input", "input"), ("output", "output"), ("cache read", "cacheRead"), ("cache write", "cacheWrite"))]
     print("tokens: " + ", ".join(parts) + f"; total {total}")' || tail -n 20 <<<"$out"
-  # The gateway keys an explicit session id lowercased.
-  follow_woken "agent:${agent}:explicit:${session,,}" "$session" "$timeout" || rc=$?
+  follow_woken "$SESSION_KEY" "$timeout" || rc=$?
   show_held "session-$session"
   return "$rc"
 }

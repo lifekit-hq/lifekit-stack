@@ -54,7 +54,12 @@ The deploy then does:
    recreates the gateway and runs `openclaw doctor`, `health`,
    `channels status`. Read that log.
 2. deploy-openclaw.sh then runs one real agent turn for `kit` (`SMOKE_AGENTS`
-   overrides) in a throwaway `deploy-smoke-<agent>` session - one turn per
+   overrides) in a throwaway `deploy-smoke-<agent>-<time>` session, which it deletes
+   (`openclaw sessions delete`, the Control UI's delete) as soon as the turn ends, pass
+   or fail, so no smoke chat stays in the agent's chat list; a session it cannot delete
+   fails the run, naming the command that deletes it. No check without a session sees
+   the runtime (`openclaw infer model run --gateway` goes to the provider around the
+   claude-cli runtime, and `openclaw models status --check` makes no call). One turn per
    runtime, and every agent is Claude-primary since the 2026-09-16 all-agents
    switch (see the smoke-turn comment in `scripts/deploy-openclaw.sh`; the live
    `agents` config sets `agentRuntime.id` `claude-cli` on each Claude model entry; only
@@ -4304,8 +4309,10 @@ turn. A proof now delivers to no chat, and nobody needs to watch one.
     run's status, its final text and every message the gateway held back (a message-tool card included), and
     removes the copy. A row that runs in the agent's `main` or `current` session is the owner's chat; the
     tool refuses it and names the turn proof.
-  - `openclaw-proof.sh turn [--agent <id>] <message>` runs one turn in a new proof session and prints the
-    reply and what the gateway held back. A stand-in button tap is a turn whose message is the tap's text
+  - `openclaw-proof.sh turn [--agent <id>] <message>` runs one turn in a new proof session, prints the
+    reply and what the gateway held back, and then deletes the session, whatever the turn did, so it
+    leaves no chat in the agent's list (a session it cannot delete exits 1, naming the command that
+    deletes it). A stand-in button tap is a turn whose message is the tap's text
     (`callback_data: brief:...`). An exec that needs the owner's approval waits in a proof turn, because its
     prompt reaches no chat; the tool ends the turn after `--timeout` plus 30 s and says so. Prove such a
     command with `row`: an automation run denies it at once ("Kit's exec asks the owner on Telegram").
@@ -4314,7 +4321,8 @@ turn. A proof now delivers to no chat, and nobody needs to watch one.
     later turn. `turn` then names the command, waits for that turn to end and prints its reply under
     `woken by: Exec completed (...)`, so read the answer there, not in the first reply. It waits at
     most the command's own time limit plus `--timeout` (`OPENCLAW_PROOF_FOLLOW` sets another, in
-    seconds), and past it exits 1 naming the session that will hold the reply. It reads the session
+    seconds), and past it exits 1; the session is deleted all the same, so give a slow command a longer
+    `OPENCLAW_PROOF_FOLLOW` to read its reply. It reads the session
     with `openclaw gateway call chat.history` (the command's handle) and `sessions.get` (its exit
     notice, which chat.history hides).
   - `kit-notify.sh send --proof` runs the one-shot notice as a proof job ("Kit one-shot notice").
@@ -11096,7 +11104,8 @@ agent's own `models` map) and `auth.order.anthropic`; the gateway is restarted
 only when the apply hint says the changed keys need it, otherwise it
 hot-reloads. It then runs a real throwaway turn per agent in `AUTH_CHECK_AGENTS`
 (default `kit`; set `AUTH_CHECK_AGENTS=kit,finance,career` for the lot; fresh session
-`agent:<id>:proof-auth-check-<time>` each run, a proof session: nothing delivered) and requires it to be answered by
+`agent:<id>:proof-auth-check-<time>` each run, a proof session: nothing delivered, deleted after the turn so it
+leaves no chat in the agent's list; a failed delete is only said, and the switch stands on the turn) and requires it to be answered by
 the new mode's provider (`anthropic` for `api`, `claude-cli` for
 `subscription`). The check turns run with `--thinking low`: `off` is rejected by
 some models on the direct runtime (`claude-opus-5-5`), and `low` is accepted by

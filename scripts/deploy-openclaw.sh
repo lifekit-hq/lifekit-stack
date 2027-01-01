@@ -21,7 +21,7 @@
 # Re-runnable. Idempotent. Takes the host lock (scripts/lib/deploy-lock.sh).
 
 _oc_lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")/lib"
-for _oc_file in deploy-common openclaw-paths deploy-state openclaw-deploy; do
+for _oc_file in deploy-common openclaw-paths deploy-state openclaw-deploy openclaw-session-delete; do
   # shellcheck source=/dev/null
   source "${_oc_lib}/${_oc_file}.sh"
 done
@@ -1055,26 +1055,24 @@ openclaw_phase_smoke() {
 
 # ─── Smoke turns: one real agent turn per runtime ───────────────────────────
 #
-# doctor/health/channels all passed on 2026-09-13 while two of three runtimes
-# were dead (claude-cli binary without its native part, codex auth expired).
-# The only check that sees that is a real turn. Keep this list in step with
-# agents.entries.*.model when routing changes. Every agent is Claude-primary
-# (agentRuntime.id "claude-cli") since the 2026-09-16 all-agents switch off OpenAI-primary (guard-45
-# report), so one kit turn covers the one live runtime. fable was the
-# second smoke agent (the Claude-only, no-fallback shape) until the
-# 2026-09 fleet reshape retired it, and kit's fallbacks were emptied in the
-# 2026-09-17 host patch, so kit now carries that same shape. Add an agent
-# here again only when it runs a different runtime (OpenAI-primary routing
-# returning for any agent, say), not per agent.
-# A per-agent, per-run session id keeps the turn out of the agents' main
-# sessions (one shared id fails: a session is placed with its first agent
-# and the gateway refuses another agent in it) and out of any earlier smoke
-# session. It does not avoid "cli session history refused across auth
-# boundary: reason=auth-unknown": that line fires on every claude-cli turn in
-# subscription mode and is expected (docs/runbook.md "auth-unknown ...").
-# No --deliver, so nothing reaches Telegram. scripts/openclaw-smoke-verdict.py
-# judges the output: status "ok" with a non-empty reply passes, auth and quota
-# errors only warn, anything else fails the run.
+# doctor/health/channels all passed on 2026-09-13 while two of three runtimes were dead (claude-cli
+# binary without its native part, codex auth expired). The only check that sees that is a real turn:
+# `openclaw infer model run --gateway` goes to the provider around the claude-cli runtime, and
+# `openclaw models status --check` makes no call (2026.12.14). Keep this list in step with
+# agents.entries.*.model when routing changes. Every agent is Claude-primary (agentRuntime.id
+# "claude-cli") since the 2026-09-16 all-agents switch, so one kit turn covers the one live runtime.
+# Add an agent here only when it runs a different runtime (OpenAI-primary routing returning for any
+# agent, say), not per agent.
+# A per-agent, per-run session id keeps the turn out of the agents' main sessions (one shared id
+# fails: a session is placed with its first agent and the gateway refuses another agent in it) and
+# out of any earlier smoke session. It does not avoid "cli session history refused across auth
+# boundary: reason=auth-unknown": that line fires on every claude-cli turn in subscription mode and
+# is expected (docs/runbook.md "auth-unknown ..."). The Control UI lists that session as one of the
+# agent's chats, so it is deleted as soon as the turn ends, whatever the verdict; one that cannot be
+# deleted fails the run, so smoke chats never pile up unseen again.
+# No --deliver, so nothing reaches Telegram. scripts/openclaw-smoke-verdict.py judges the output:
+# status "ok" with a non-empty reply passes, auth and quota errors only warn, anything else fails
+# the run.
 SMOKE_AGENTS="${SMOKE_AGENTS:-kit}"
 SMOKE_RUN="$(date -u +%Y%m%dT%H%M%SZ)"
 # The turn only has to prove the runtime answers, so it runs on the repo's cron
@@ -1093,6 +1091,8 @@ for agent in ${SMOKE_AGENTS}; do
     WARN*)  warn "${agent}: ${VERDICT#WARN }" ;;
     *)      fail_later "${agent}: ${VERDICT#FAIL }" ;;
   esac
+  if WHY="$(openclaw_session_delete "${agent}" "agent:${agent}:explicit:deploy-smoke-${agent}-${SMOKE_RUN}" \
+    openclaw_compose exec -T openclaw-gateway openclaw)"; then echo "  ${agent}: smoke session deleted"; else fail_later "${agent}: ${WHY}"; fi
 done
 
 # ─── Post-upgrade smoke checks: scripts/upgrade-smoke/ ──────────────────────

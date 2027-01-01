@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "operation": "delete",
+  "dryRun": false,
+  "results": [
+    {
+      "key": "agent:kit:explicit:deploy-smoke-kit-20260929t152756z",
+      "ok": true,
+      "status": "deleted",
+      "archived": [
+        "/home/node/.openclaw/agents/kit/sessions/deploy-smoke-kit-20260929T152756Z.jsonl.deleted.2027-01-01T16-28-14.006Z.92ced6af4dc04f0b95e088991b657085.zst"
+      ]
+    }
+  ]
+}

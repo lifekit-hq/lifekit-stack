@@ -1,0 +1,17 @@
+{
+  "ok": false,
+  "error": {
+    "type": "cli_error",
+    "message": "Session delete did not complete for every requested key."
+  },
+  "operation": "delete",
+  "dryRun": false,
+  "results": [
+    {
+      "key": "agent:kit:explicit:deploy-smoke-kit-20990101T000000Z",
+      "ok": false,
+      "status": "not_found",
+      "error": "Session not found. Run openclaw sessions list --agent kit --json to choose a valid key."
+    }
+  ]
+}
