@@ -121,6 +121,7 @@ MAIL_PROBE_NAME=""
 MAIL_PROBE="not run"
 MAIL_PROBE_TIMEOUT="${MAIL_PROBE_TIMEOUT:-600}"
 AGENT_CANARY="not run"
+PREFLIGHT="not run"
 AGENT_CANARY_TIMEOUT="${AGENT_CANARY_TIMEOUT:-600}"
 AGENT_CANARY_RUNNER="${AGENT_CANARY_RUNNER:-${REPO}/scripts/agent-canary/run.sh}"
 VALIDATE_RC="-" START_RC="-" LOCK_RC="-" FIX_RC="-" SECOND_RC="-" SQLITE_RC="-" LINT_RC="-"
@@ -373,6 +374,52 @@ probe_mail_gate() {
   [[ "${MAIL_PROBE}" == "refused in "* ]] || RED+=("mail-gate-probe-${MAIL_PROBE%% in *}")
 }
 
+# The candidate release's own verdict on the copied state database, before
+# anything migrates it (OpenClaw docs, reference/database-schemas/storage-changes.md
+# "Preflight a target release"): `database preflight` takes one consolidated
+# SQLite file with no -wal/-shm beside it, so SQLite's backup API (which reads
+# the copy's WAL) writes that file first. Only exact, startup-repairable and
+# migration-required can go on; incompatible (a database newer than this
+# release, or drifted) and indeterminate are red. The CLI reads the file
+# read-only and the output holds a status, a version and issue ids, no values.
+probe_state_preflight() {
+  local db="${DEST}/config/state/openclaw.sqlite" dir="${DEST}/preflight" status
+  rm -rf "${dir}"
+  mkdir -p "${dir}"
+  if [[ ! -f "${db}" ]]; then
+    PREFLIGHT="no state database in the copy"
+    RED+=("state-preflight-no-database")
+    return
+  fi
+  if ! python3 -I -c '
+import sqlite3, sys
+src = sqlite3.connect(sys.argv[1])
+dst = sqlite3.connect(sys.argv[2])
+src.backup(dst)
+dst.close()
+src.close()
+' "${db}" "${dir}/openclaw.sqlite"; then
+    PREFLIGHT="the copy could not be snapshotted"
+    RED+=("state-preflight-snapshot")
+    return
+  fi
+  run_timeout docker run --rm --network none -v "${dir}:/preflight:ro" \
+    --entrypoint openclaw "${IMAGE}" database preflight /preflight/openclaw.sqlite --json \
+    >"${DEST}/state-preflight.json" 2>"${DEST}/state-preflight.err" || true
+  status="$(python3 -I -c '
+import json, sys
+try:
+    print(json.load(open(sys.argv[1]))["status"])
+except Exception:
+    print("unreadable")
+' "${DEST}/state-preflight.json")"
+  PREFLIGHT="${status}"
+  case "${status}" in
+    exact|startup-repairable|migration-required) ;;
+    *) RED+=("state-preflight-${status}") ;;
+  esac
+}
+
 # Every agent's tool cap must still hold on the new image: a bump that adds a tool to
 # the coding profile or changes how a cap is enforced turns the pinned catalogue or a
 # denied call red here, on the bump's own pull request, not on the next unrelated agent
@@ -536,6 +583,7 @@ write_summary() {
     echo
     echo "- image core version: ${CORE_VER}"
     echo "- exit codes: recover-lock=${LOCK_RC} config-validate=${VALIDATE_RC} gateway-start=${START_RC} fix=${FIX_RC} second-fix=${SECOND_RC} session-sqlite=${SQLITE_RC} lint=${LINT_RC}"
+    echo "- state database preflight (new release, before doctor): ${PREFLIGHT}"
     echo "- tolerated findings: ${TOLERATED_COUNTS}"
     echo "- untolerated finding ids: ${UNTOLERATED:--}"
     echo "- plugins: re-pinned by doctor=${P_REPINNED} declared reinstalled=${P_DECLARED} needed update fallback=${P_FALLBACK} still off core=${P_OFFCORE}"
@@ -705,6 +753,9 @@ say "clearing the copied gateway ownership record"
 LOCK_RC=0
 recover_copied_lock
 ((LOCK_RC == 0)) || RED+=("recover-lock-exit-${LOCK_RC}")
+
+say "database preflight of the copied state on the new release"
+probe_state_preflight
 
 say "doctor --fix --non-interactive"
 FIX_RC=0

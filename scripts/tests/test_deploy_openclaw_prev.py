@@ -173,3 +173,56 @@ def test_build_with_no_gateway_container_stops_on_a_version_change(env):
     r = build_phase(env, {"NO_GATEWAY": "1"})
     assert r.returncode == 1, r.stdout + r.stderr
     assert "cannot be pinned" in r.stderr
+
+
+def test_a_version_change_takes_a_full_verified_backup_before_the_gateway_stops(env):
+    # Not --only-config: that archive holds openclaw.json alone and is no
+    # rollback point. The archive goes outside the state dir, and backup create
+    # runs while the old gateway still serves.
+    backups = Path(env["OPENCLAW_BACKUP_DIR"])
+    r = build_phase(env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
+    backup = next(i for i, c in enumerate(calls) if " backup create " in c)
+    stop = next(
+        i for i, c in enumerate(calls) if "stop openclaw-cli openclaw-gateway" in c
+    )
+    doctor = next(
+        i for i, c in enumerate(calls) if "doctor --fix --non-interactive" in c
+    )
+    assert backup < stop < doctor
+    assert "--only-config" not in calls[backup]
+    assert "--verify" in calls[backup]
+    assert f"-v {backups}:/backups" in calls[backup]
+    assert "--output /backups/openclaw-full-2026.9.4-to-2026.9.5-" in calls[backup]
+    assert len(list(backups.glob("openclaw-full-2026.9.4-to-2026.9.5-*.tar.gz"))) == 1
+
+
+def test_a_failed_backup_stops_the_deploy_with_the_gateway_untouched(env):
+    r = build_phase(env, {"BACKUP_FAILS": "1"})
+    assert r.returncode != 0
+    assert "Refusing to migrate without a rollback point" in r.stderr
+    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
+    assert " stop " not in calls
+    assert "doctor --fix" not in calls
+    assert not list(Path(env["OPENCLAW_BACKUP_DIR"]).glob("openclaw-full-*"))
+
+
+def test_only_the_last_two_full_backups_are_kept(env):
+    import os
+
+    backups = Path(env["OPENCLAW_BACKUP_DIR"])
+    backups.mkdir()
+    for n, name in enumerate(("a", "b", "c")):
+        f = backups / f"openclaw-full-old-{name}.tar.gz"
+        f.write_text("")
+        os.utime(f, (1_000_000 + n, 1_000_000 + n))
+    other = backups / "restore-keep-me"
+    other.mkdir()
+    assert build_phase(env).returncode == 0
+    names = sorted(p.name for p in backups.iterdir())
+    assert "openclaw-full-old-a.tar.gz" not in names
+    assert "openclaw-full-old-b.tar.gz" not in names
+    assert "openclaw-full-old-c.tar.gz" in names
+    assert "restore-keep-me" in names
+    assert len([n for n in names if n.startswith("openclaw-full-2026")]) == 1

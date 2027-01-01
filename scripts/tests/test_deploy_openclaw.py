@@ -192,6 +192,10 @@ case " $* " in
       list="$list"',{"id":"'"$id"'","enabled":true,"origin":"global","version":"'"$pv"'"}'
     done
     echo '{"plugins":['"$list"']}' ;;
+  *" backup create "*)
+    [ -z "$BACKUP_FAILS" ] || { echo "verify failed" >&2; exit 1; }
+    out="${*#*--output }"; out="${out%% *}"
+    touch "$BACKUP_HOST_DIR/${out##*/}" ;;
   *" plugins install "*)
     [ -z "$STATE_INSTALL_FAILS" ] || { echo "install failed" >&2; exit 1; }
     for id in $STATE_PLUGIN_IDS; do
@@ -303,6 +307,8 @@ def env(tmp_path):
         # Absent: the uid-1000 ownership check then finds nothing to refuse.
         "OPENCLAW_CONFIG_DIR": str(tmp_path / "no-config"),
         "OPENCLAW_WORKSPACE_DIR": str(tmp_path / "workspace"),
+        "OPENCLAW_BACKUP_DIR": str(tmp_path / "backups"),
+        "BACKUP_HOST_DIR": str(tmp_path / "backups"),
         "LIFEKIT_LIFE_DIR": str(tmp_path / "memory"),
         "LIFEKIT_STATE_DIR_HOST": str(tmp_path / "state"),
         "LEGACY_CONTAINERS": "",

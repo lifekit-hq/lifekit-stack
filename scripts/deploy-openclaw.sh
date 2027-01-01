@@ -359,8 +359,8 @@ openclaw_phase_build() {
 # (config rewrite, SQLite migrations, official-plugin re-pin to the new core)
 # and a second pass is a no-op. It must run with the old Gateway stopped.
 # Gated on an actual version change so ordinary deploys keep zero downtime.
-# The config-only backup is seconds and no rollback point; the full state
-# backup is a manual step (docs/runbook.md "Updating OpenClaw").
+# The full verified state backup is taken first, while the old gateway still
+# serves (docs/runbook.md "Rolling back OpenClaw").
 
 # Pin the image the gateway runs BEFORE the build. Under the containerd image
 # store (`docker info`: io.containerd.snapshotter.v1) an image id stays
@@ -465,17 +465,35 @@ if [[ -n "${RUNNING_VER}" && -n "${BUILT_VER}" && "${RUNNING_VER}" != "${BUILT_V
     exit 1
   fi
 
+  # The one full, verified copy of the state that matches the old release: the
+  # rollback after a migrating bump restores it with the :prev image
+  # (docs/runbook.md "Rolling back OpenClaw"). `backup create` is built to run
+  # while the gateway serves, so it runs before the stop and adds no downtime.
+  # The archive goes to a host folder outside the state dir (mounted only for
+  # this run, so it never lands in a later backup or rehearsal copy); a failed
+  # backup or verify stops the deploy with the gateway untouched. One archive
+  # FILE path per run: backup create refuses to overwrite an existing one.
+  say "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: full verified backup of the state, gateway still serving"
+  mkdir -p "${OPENCLAW_BACKUP_DIR}"
+  UPGRADE_BACKUP_NAME="openclaw-full-${RUNNING_VER}-to-${BUILT_VER}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+  if ! openclaw_compose \
+      run --rm --no-deps -T -v "${OPENCLAW_BACKUP_DIR}:/backups" --entrypoint openclaw openclaw-gateway \
+        backup create --verify --output "/backups/${UPGRADE_BACKUP_NAME}"; then
+    rm -f "${OPENCLAW_BACKUP_DIR}/${UPGRADE_BACKUP_NAME}"
+    echo "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: the full state backup failed or did not verify (output above). Refusing to migrate without a rollback point; the gateway was not touched." >&2
+    exit 1
+  fi
+  # Keep the last two full archives (this one and the one before it).
+  # shellcheck disable=SC2012  # names are ours: letters, digits, dots, dashes
+  ls -1t "${OPENCLAW_BACKUP_DIR}"/openclaw-full-*.tar.gz 2>/dev/null | tail -n +3 | while read -r old; do
+    say "removing older full backup ${old##*/}"
+    rm -f -- "${old}"
+  done
+
   say "OpenClaw ${RUNNING_VER} -> ${BUILT_VER}: stopping gateway, migrating state"
   openclaw_cutover
   openclaw_compose --profile cli \
     stop openclaw-cli openclaw-gateway
-  # openclaw backup create --output takes an archive FILE path, not a directory;
-  # a fixed path here would collide with an earlier deploy's archive and refuse
-  # to overwrite it. One unique path per run instead.
-  UPGRADE_BACKUP="/home/node/.openclaw/openclaw-config-${RUNNING_VER}-to-${BUILT_VER}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
-  openclaw_compose \
-    run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
-      backup create --only-config --verify --output "${UPGRADE_BACKUP}"
   openclaw_compose \
     run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
       doctor --fix --non-interactive

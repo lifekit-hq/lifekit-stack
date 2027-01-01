@@ -31,6 +31,8 @@ MEMORY_MCP_ENV_FILE="$(env_file_of memory-mcp)"
 BUGSINK_ENV_FILE="$(env_file_of bugsink)"
 REMINDER_BOT_ENV_FILE="$(env_file_of reminder-bot)"
 OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}"
+# Outside the state dir: the full pre-bump archives (deploy-openclaw.sh build phase).
+OPENCLAW_BACKUP_DIR="${OPENCLAW_BACKUP_DIR:-/srv/openclaw/backups}"
 # shellcheck disable=SC2034  # used by the scripts that source this file
 COMPOSE_FILE="${REPO_DIR}/compose/docker-compose.yml"
 # OpenClaw (gateway, cli, google-workspace-mcp) is its own compose project,
