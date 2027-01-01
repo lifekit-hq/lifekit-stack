@@ -3604,8 +3604,11 @@ address: the owner's own address and the support desks of merchants they have or
 list, below). The gateway refuses every `send_gmail_message` call, from any agent, unless every address in
 the call's `to`, `cc` and `bcc` is trusted, or the owner answered Send to an `ask_user` question, in the
 same agent session within the last hour, whose text names each address that is not trusted and each
-attachment. One Send answer covers every mail to those addresses for that hour, so a retry or a follow-up
-needs no new ask. A mail with an attachment always asks, even to a trusted address. A refused call
+attachment by every name the send gives it: the file name of its path or url, and its `filename` (in any
+letter case). A chat photo Kit holds as the Claude CLI's copy goes by its sha256 file name, so a question
+naming only a readable `filename` is refused; the refusal lists each name the question needs, so Kit's
+first ask can be right and one Send tap is enough. One Send answer covers every mail to those addresses
+for that hour, so a retry or a follow-up needs no new ask. A mail with an attachment always asks, even to a trusted address. A refused call
 reaches no connector, and the agent reads why (`mail-gate refused this send: ...`). Ledger's, career's and
 learnclaw's entries also deny the tool, so none of them is offered it ("Ledger sends no mail", "Learnclaw and
 career stay in their workspaces").
@@ -3662,9 +3665,9 @@ holds `manage_event` at all ("Calendar writer deny").
   whole; a call with no session; any send to an address that is not trusted in a run that has no
   `ask_user` (a scheduled run, a subagent). A refused send is no outage: Kit asks, then sends.
 - **What it does not check:** the mail's text, the content of an attachment (only its name, which the
-  ask must show; Kit's connector can attach any file the owner sent Kit on Telegram,
-  `docs/google-mcp-setup.md` "Attachments Kit can send"), and which calendar an event goes to. It holds
-  who a mail goes to and what it carries by name, not what it says.
+  ask must show; Kit's connector can attach any file the owner sent Kit and any file in Kit's
+  scratch folder, `docs/google-mcp-setup.md` "Attachments Kit can send"), and which calendar an
+  event goes to. It holds who a mail goes to and what it carries by name, not what it says.
   Answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
   them and Kit asks again.
 - **A Telegram Send tap:** the gate is keyed by agent and session, and Kit's Telegram chat is a primary

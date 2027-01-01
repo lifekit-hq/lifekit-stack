@@ -413,10 +413,24 @@ def test_google_workspace_mcp_exposes_send_and_manage_event_as_its_only_write_to
 
 
 DEFAULT_REF = re.compile(r"\$\{\w+:-([^}]*)\}")
-# OpenClaw stages each inbound file under this folder of the agent's workspace
-# and hands the agent that absolute path ("Inbound attachments are staged into
-# media/inbound/*", docs/gateway/config-agents/sandbox.md in the gateway image).
-STAGING_DIR = "media/inbound"
+# The paths of Kit's failed sends, under its workspace: a Telegram photo by OpenClaw's
+# staged copy ("Inbound attachments are staged into media/inbound/*",
+# docs/gateway/config-agents/sandbox.md in the gateway image), a chat photo by the copy
+# the claude-cli runtime handed Kit (imagePathScope "workspace",
+# docs/gateway/cli-backends.md), and Kit's renamed copy of it in the scratch folder
+# OpenClaw tells agents to keep output files in (docs/gateway/sandboxing/
+# workspace-access.md; the name here is not the real one).
+KIT_SENT_PATHS = [
+    (
+        "media/inbound/openclaw-staged-2a3bcc11-c01d-45ea-8fd0-584836d996b6/"
+        "input-3d9a8424-c2f1-403d-ad75-0f0bd1ebdb21.jpg"
+    ),
+    (
+        ".openclaw-cli-images/"
+        "0ca63e87bed114b4b57042116d4568dbfe39a479588aba294a45fc67d4ca236f.jpg"
+    ),
+    ".openclaw/tmp/mail/tag.jpg",
+]
 
 
 def host_path(service: str, container_path: str) -> tuple[str, list[str]]:
@@ -434,20 +448,16 @@ def host_path(service: str, container_path: str) -> tuple[str, list[str]]:
     return source + container_path[len(target) :], options
 
 
-def test_kit_connector_reads_an_inbound_photo_at_the_path_kit_is_handed():
-    # Kit's send of a Telegram photo failed with "Path does not exist ... Paths
-    # resolve on the MCP server's filesystem": the gateway named the staged
-    # copy by its own path, which Kit's connector could not see. Upstream reads
-    # a `path` attachment only under its attachment store or ALLOWED_FILE_DIRS.
+@pytest.mark.parametrize("sent", KIT_SENT_PATHS)
+def test_kit_connector_reads_a_file_at_the_path_kit_attaches_it_by(sent):
+    # Kit's sends of a chat photo failed with "Path does not exist ... Paths
+    # resolve on the MCP server's filesystem": Kit named the file by the gateway's
+    # path, which Kit's connector could not see. Upstream reads a `path`
+    # attachment only under its attachment store or ALLOWED_FILE_DIRS.
     yaml = pytest.importorskip("yaml")
     manifest = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())
     (kit,) = [a for a in manifest["agents"] if a["name"] == "kit"]
-    # The path Kit was handed for that photo, as the gateway wrote it.
-    photo = (
-        f"{kit['workspace']}/{STAGING_DIR}/"
-        "openclaw-staged-2a3bcc11-c01d-45ea-8fd0-584836d996b6/"
-        "input-3d9a8424-c2f1-403d-ad75-0f0bd1ebdb21.jpg"
-    )
+    photo = f"{kit['workspace']}/{sent}"
     env = compose_services()["google-workspace-mcp"]["environment"]
     allowed = env["ALLOWED_FILE_DIRS"].split(":")
     assert [d for d in allowed if photo.startswith(d.rstrip("/") + "/")], allowed

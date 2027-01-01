@@ -106,22 +106,36 @@ unmerged at 2.1.0), set it so a send can only reach a listed address.
 `send_gmail_message` takes each attachment as a `path`, a `url` or base64 `content`.
 A `path` resolves on the connector's own disk, and upstream reads only its own
 attachment store and the folders listed in `ALLOWED_FILE_DIRS` (upstream README,
-"Security Best Practices"). OpenClaw copies each file the owner sends Kit on
-Telegram into `media/inbound/` of Kit's workspace and hands Kit that copy's path
-in the gateway, `/home/node/.openclaw/agents/kit/workspace/media/inbound/openclaw-staged-<id>/input-<id>.<ext>`.
-Kit's connector mounts that one folder read-only at the same path and lists it in
-`ALLOWED_FILE_DIRS`, so Kit attaches an inbound photo or document by the path it
-was given. The deploy creates the folder before the connector starts, so Docker
-never makes it root-owned inside Kit's workspace.
+"Security Best Practices"). Kit names a file by its path in the gateway, so Kit's
+connector mounts three folders of Kit's workspace read-only at the same paths and
+lists them in `ALLOWED_FILE_DIRS`:
 
-Limits: only inbound files. The rest of Kit's workspace and the gateway's own
-media store are not mounted, so a file Kit makes itself (a crop, a generated PDF)
-still has to go as `content`. Inside the allowed folder upstream still refuses
-`.env*` files and credential folders. The fleet connector mounts nothing of Kit's.
+| Folder of Kit's workspace | What is in it |
+| --- | --- |
+| `media/inbound/` | OpenClaw's full-size copy of each file the owner sends Kit, `openclaw-staged-<id>/input-<id>.<ext>` |
+| `.openclaw-cli-images/` | The copy of a chat image the Claude CLI runtime hands Kit, `<sha256>.<ext>`, resized to OpenClaw's image limits and kept 7 days |
+| `.openclaw/tmp/` | OpenClaw's scratch folder for files Kit's tools make or rename, kept 24 hours |
 
-Verify: with the path of any staged file,
+So Kit attaches a photo by either path it was given, or a file it saved in
+`.openclaw/tmp/`, under `/home/node/.openclaw/agents/kit/workspace/`. The deploy
+creates each folder before the connector starts, so Docker never makes one
+root-owned inside Kit's workspace. OpenClaw keeps each folder and prunes only
+what is in it, so the binds stay live.
+
+Limits: only these folders. The rest of Kit's workspace and the gateway's own
+media store are not mounted, so a file elsewhere has to be copied into
+`.openclaw/tmp/` first or go as `content`. Inside the allowed folders upstream
+still refuses `.env*` files and credential folders. `.openclaw/tmp/` also holds
+the Claude CLI's own temp files, which the connector can read too; the
+connector already holds the owner's whole mailbox, so that adds little. The mail gate's Send question names each attachment
+by the file name of its path as well as the `filename` it goes out as, so a
+chat image shows there by its `<sha256>` name; the gate's refusal lists each
+name (docs/runbook.md, "Mail gate"). The fleet connector mounts nothing of Kit's.
+
+Verify: with the path of any file in those folders,
 `docker exec openclaw-google-workspace-mcp-1 /app/.venv/bin/python -c 'import sys; from core.utils import validate_file_path as v; print(v(sys.argv[1]))' <path>`
-prints the path; a path outside the folder raises an error naming the allowed folders.
+prints the path; any other path raises an error (`Path does not exist` for the
+rest of Kit's workspace, which is not mounted).
 
 ### Widening the consent
 

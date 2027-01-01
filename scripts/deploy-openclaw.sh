@@ -250,12 +250,12 @@ done
 # the files, the gateway (lifekit) reads them.
 mkdir -p "${STATE_DST}/scout-candidates"
 chmod 2775 "${STATE_DST}/scout-candidates"
-# Kit's mountpoints, made before the `up` for the same reason: the scout's, the
-# vault-page copies (scripts/vault-pages) and the staged inbound media Kit's Workspace
-# connector reads, which OpenClaw makes only on Kit's first inbound file.
+# Kit's mountpoints, made before the `up` for the same reason: the scout's, the vault-page
+# copies (scripts/vault-pages) and the folders its Workspace connector attaches files from.
 KIT_WS="${OPENCLAW_CONFIG_DIR}/agents/kit/workspace"
 if [ -d "${KIT_WS}" ]; then
-  mkdir -p "${KIT_WS}/scout-candidates" "${KIT_WS}/vault-pages" "${KIT_WS}/media/inbound"
+  mkdir -p "${KIT_WS}/scout-candidates" "${KIT_WS}/vault-pages" "${KIT_WS}/media/inbound" \
+    "${KIT_WS}/.openclaw-cli-images" "${KIT_WS}/.openclaw/tmp"
 fi
 
 # ─── memory-audit: sync cron assets to the gateway workspace ─────────────────

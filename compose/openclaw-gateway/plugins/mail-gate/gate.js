@@ -368,10 +368,13 @@ export function attachmentsOf(params) {
   return [...new Set(out)];
 }
 
+// The file name of an attachment's name: the last part of a path or url.
+const fileOf = (name) => name.split(/[\\/]/).pop();
+
 // Whether an answer's question text names an attachment: its whole name, or its
 // file name when the name is a path.
 function namedIn(text, name) {
-  const file = name.split(/[\\/]/).pop();
+  const file = fileOf(name);
   return text.includes(name) || (file.length > 0 && text.includes(file));
 }
 
@@ -558,11 +561,16 @@ export class Gate {
     const covers = (answer) =>
       asked.every((a) => answer.addresses.has(a)) && attachments.every((name) => namedIn(answer.text, name));
     if (list.some(covers)) return { allow: true, count: to.addresses.length };
+    // The refusal spells out each name the question needs: a file sent by path and
+    // filename goes by both, and a chat image's path ends in a sha256 name Kit would
+    // not guess, so a vaguer hint costs the owner a second Send tap.
+    const names = [...new Set(attachments.filter((n) => n !== UNNAMED_ATTACHMENT).map(fileOf))];
     return {
       allow: false,
       reason: refusal(
         "no Send answer from the owner in this session in the last hour names all of its addresses that are not on the trusted list" +
-          (attachments.length ? " and each attachment" : ""),
+          (attachments.length ? " and each attachment" : "") +
+          (names.length ? `, which goes by each of these names: ${names.join(", ")}` : ""),
       ),
     };
   }
@@ -572,7 +580,8 @@ export function refusal(why) {
   return (
     `mail-gate refused this send: ${why}. A mail to an address off the trusted list goes only after the owner answers Send to an ask_user ` +
     "question in this same session, asked within the hour, whose question text names every address in " +
-    "to, cc and bcc that is not on the trusted list, and each attachment by its file name, as the owner " +
+    "to, cc and bcc that is not on the trusted list, and each attachment by every name the send gives it " +
+    "(the file name of its path or url, and its filename), as the owner " +
     "reads it rendered (plain or in bold, italic or code, not only as a link's target; an address of letters, " +
     "digits, . + - and _ only) in a question of at most 4000 characters with no HTML, code block or hidden " +
     "character (options Send and Skip); a question whose Markdown the gate cannot read exactly names no " +
