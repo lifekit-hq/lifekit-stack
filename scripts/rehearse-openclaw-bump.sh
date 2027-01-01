@@ -310,7 +310,7 @@ print(d["confirmation"] if d.get("present") else "")
 }
 
 # The migrated copy must be a config the new gateway accepts and boots on:
-# `config validate` (schema only), then a real `gateway run` on the copy with
+# `config validate` (schema only), then a real gateway start on the copy with
 # no published port, polled from inside the container until it has finished
 # starting (OPENCLAW_STARTUPZ_PROBE): /healthz answers once the listener binds,
 # so a gateway whose startup fails after that would pass it. The copy
@@ -319,6 +319,7 @@ print(d["confirmation"] if d.get("present") else "")
 # literal token, a webhook, a relay), so the probe gateway has no network and
 # starts no scheduled job (docs/runbook.md, "Proof runs"). The container is
 # removed on every path. Logs stay in ${DEST}.
+# The image's own entrypoint starts it, as compose does, so the rehearsal proves that path.
 probe_gateway_start() {
   local waited=0
   PROBE_NAME="rehearsal-gateway-$$"
@@ -328,7 +329,7 @@ probe_gateway_start() {
     -v "${DEST}/workspace:/home/node/.openclaw/workspace" \
     -v "${DEST}/secret-key:/home/node/.config/openclaw" \
     -v "${DEST}/vault:/home/node/memory:ro" \
-    --entrypoint openclaw "${IMAGE}" gateway run --bind loopback >"${DEST}/gateway-start.log" 2>&1 || return 1
+    "${IMAGE}" node dist/index.js gateway --bind loopback --port 18789 >"${DEST}/gateway-start.log" 2>&1 || return 1
   while ((waited < PROBE_WAIT)); do
     if docker exec "${PROBE_NAME}" node -e "${OPENCLAW_STARTUPZ_PROBE}" >/dev/null 2>&1; then
       docker rm -f "${PROBE_NAME}" >/dev/null 2>&1 || true

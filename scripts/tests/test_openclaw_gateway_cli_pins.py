@@ -1,6 +1,6 @@
 """Invariants of compose/openclaw-gateway/package.json and its Dockerfile install.
 
-lifekit-stack#146: the agent CLIs (claude-code, clawhub, summarize) are baked into the gateway image at build time, pinned by package.json, instead of
+lifekit-stack#146: the agent and skill CLIs (claude-code, clawhub, summarize, life-state) are baked into the gateway image at build time, pinned by package.json, instead of
 installed unpinned at every container start. A `^`/`~` range there would let
 the image float again, defeating the point.
 """

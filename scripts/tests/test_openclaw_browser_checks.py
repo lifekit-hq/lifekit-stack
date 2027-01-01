@@ -14,6 +14,7 @@ Chromium's crash handler unable to start and /json/version answers 500.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -227,3 +228,15 @@ def test_no_rendered_password_is_a_note_and_not_a_failure(tmp_path):
 
     assert r.returncode == 0, r.stdout + r.stderr
     assert "no screen-sharing password rendered" in r.stdout
+
+
+def test_the_screen_check_reads_the_password_file_the_desktop_panel_reads():
+    """Intent: the screen check must see the password the gateway gets, the secret file named by
+    platform.patch.json, not an environment variable the gateway no longer receives."""
+    patch = json.loads(
+        (REPO / "compose/openclaw-gateway/platform.patch.json").read_text()
+    )
+    path = patch["desktop"]["host"]["passwordFile"]
+    text = CHECKS.read_text()
+    assert f"-s {path} " in text
+    assert "KIT_BROWSER_VNC_PASSWORD" not in text

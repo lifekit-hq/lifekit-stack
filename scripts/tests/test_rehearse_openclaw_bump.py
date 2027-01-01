@@ -78,7 +78,7 @@ case "$args" in
     if [ -n "${STUB_READS_OUT:-}" ]; then printf '%b' "$STUB_READS_OUT"; else
       printf 'standing-intents ok\nunrouted-sessions ok\nstop-hook ok\n'; fi
     exit "${STUB_READS_RC:-0}" ;;
-  *" gateway run "*)
+  *" dist/index.js gateway "*)
     # The probe gateway takes ownership of the copy and is only ever
     # force-removed, so its record stays until recover-lock clears it.
     rm -f "$STUB_STATE/lock-cleared"; touch "$STUB_STATE/probe-owned"; exit 0 ;;
@@ -766,7 +766,7 @@ def test_the_probe_gateways_ownership_record_is_cleared_before_versions_are_read
     r = run(rig)
     assert r.returncode == 0, r.stderr
     log = calls(rig)
-    probe = next(i for i, c in enumerate(log) if " gateway run " in c)
+    probe = next(i for i, c in enumerate(log) if " dist/index.js gateway " in c)
     after = log[probe + 1 :]
     cleared = next(i for i, c in enumerate(after) if "recover-lock --confirm" in c)
     read = next(i for i, c in enumerate(after) if " plugins list " in c)
@@ -786,7 +786,7 @@ def test_no_lock_present_skips_the_confirm(rig):
     assert r.returncode == 0, r.stderr
     # Only the copy step: the probe gateway always leaves a record of its own.
     log = calls(rig)
-    probe = next(i for i, c in enumerate(log) if " gateway run " in c)
+    probe = next(i for i, c in enumerate(log) if " dist/index.js gateway " in c)
     assert not any("--confirm" in c for c in log[:probe])
 
 
@@ -810,7 +810,11 @@ def test_migrated_copy_is_validated_and_gateway_started_on_the_copy(rig):
     assert any("config validate --json" in c for c in log)
     start = next(c for c in log if c.startswith("run -d "))
     assert f"{rig['dest']}/config:/home/node/.openclaw " in start
-    assert "gateway run" in start and " -p " not in start and "--publish" not in start
+    assert (
+        "dist/index.js gateway" in start
+        and " -p " not in start
+        and "--publish" not in start
+    )
     assert any(c.startswith("rm -f rehearsal-gateway-") for c in log)
     assert "config-validate=0 gateway-start=0" in r.stdout
 

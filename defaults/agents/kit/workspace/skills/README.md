@@ -4,7 +4,7 @@ Skills are NOT vendored in this repo. They are installed at deploy time via the 
 
 ## CLI tools
 
-`life-state` is not a skill: its skill entry is disabled and Kit runs it as a CLI (routing in `AGENTS.md`). It must be on the gateway's PATH. Install it globally (host or container):
+`life-state` is not a skill: its skill entry is disabled and Kit runs it as a CLI (routing in `AGENTS.md`). It must be on the gateway's PATH: the gateway image bakes it in at the version pinned in `compose/openclaw-gateway/package.json`. On a host outside the image, install it globally:
 
 ```bash
 npm install -g life-state

@@ -348,16 +348,19 @@ services:
       - ${LIFEKIT_STATE_DIR_HOST:-/var/lib/lifekit}/state/life-state:/home/node/.life/state
     # No read_only: agent tools (claude, npm) write caches
     # all over $HOME. Every capability is still dropped (x-policy): the
-    # gateway runs as `node` and needs none.
+    # gateway runs as `node` and needs none. Compose also copies the kit-browser
+    # secret into the container at each start, which a read-only root refuses.
     # Loopback-only bind, per upstream Hetzner guidance.
     # Admin access goes through Tailscale + SSH tunnel.
     # Token mode only: in trusted-proxy mode compose/openclaw/trusted-proxy.yml
     # drops it, and only the edge (openclaw-ingress) reaches the gateway.
     ports:
       - "127.0.0.1:${OPENCLAW_GATEWAY_PORT:-18789}:18789"
-    # The kit-browser screen-sharing password, mounted read-only from the top-level
-    # secret below at /run/secrets/kit-browser-vnc-password: the file
-    # desktop.host.passwordFile (platform.patch.json) names. No shell writes it.
+    # The kit-browser screen-sharing password: the top-level secret below, copied in
+    # at each start as /run/secrets/kit-browser-vnc-password (mode 0400, owned by node),
+    # the file desktop.host.passwordFile (platform.patch.json) names. No shell writes it.
+    # A rotated value needs `up -d --force-recreate openclaw-gateway`: the service hash
+    # ignores the secret's value, so a plain `up` keeps the file with the old value.
     secrets:
       - source: kit-browser-vnc-password
         target: kit-browser-vnc-password

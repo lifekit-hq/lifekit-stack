@@ -9633,9 +9633,9 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   `127.0.0.1` of the gateway, so the service `kit-browser-screen` (one `socat`, the same image) joins the gateway's network
   namespace and forwards that loopback port 5900 to `kit-browser:5900`. `platform.patch.json` sets
   `desktop.host` to `enabled`, `port` 5900 (a port selects attach mode) and `passwordFile` `/run/secrets/kit-browser-vnc-password`,
-  which compose mounts read-only from `KIT_BROWSER_VNC_PASSWORD` in the project's env file as a secret (mode 0400, owned by `node`); no shell writes it. `openclaw`'s
+  which compose copies in at each start from `KIT_BROWSER_VNC_PASSWORD` in the project's env file, as a secret (mode 0400, owned by `node`); no shell writes it. A rotated value needs `up -d --force-recreate openclaw-gateway`. `openclaw`'s
   `desktop.observe` hands that password to the signed-in admin's page for the connection; a server with no password is refused.
-  The clock is `TZ: Europe/Dublin` on `kit-browser`; WebGL stays off. Proved 2026-12-31 with throwaway containers of the real
+  The clock is `TZ: Europe/Dublin` on `kit-browser`; WebGL stays off. Proved 2026-12-31 on the former `/tmp` password file, before the secret change (the `/run/secrets` path is not proved yet), with throwaway containers of the real
   images: with this config the gateway's `desktop.observe` (source `host`) answered `auth: vnc-password`, and x11vnc logged the
   gateway's RFB 3.8 handshake and security type 2 through the forwarder. The panel's own page was not driven.
 - **Chromium policy** (`compose/openclaw/kit-browser/policy.json`, in `/etc/chromium/policies/managed/`):

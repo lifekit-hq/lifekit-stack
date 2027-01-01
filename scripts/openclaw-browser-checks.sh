@@ -96,7 +96,7 @@ fi
 # note, not a failure.
 if [[ -n "${gateway}" ]]; then
   screen="$(docker exec "${gateway}" bash -c \
-    '[[ -n "${KIT_BROWSER_VNC_PASSWORD:-}" ]] || { echo off; exit 0; }; exec 3<>/dev/tcp/127.0.0.1/5900 && timeout 5 head -c 3 <&3' 2>/dev/null || true)"
+    '[[ -s /run/secrets/kit-browser-vnc-password ]] || { echo off; exit 0; }; exec 3<>/dev/tcp/127.0.0.1/5900 && timeout 5 head -c 3 <&3' 2>/dev/null || true)"
   case "${screen}" in
     off) echo "signed-in browser: no screen-sharing password rendered, so the Desktop panel has nothing to attach to (docs/runbook.md, \"The signed-in browser\")" ;;
     RFB) ;;
