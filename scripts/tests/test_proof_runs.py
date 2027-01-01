@@ -9,7 +9,10 @@ own session, an exec approval prompt). Three parts hold it:
   session or of a run of a proof- job;
 - the gateway image's `openclaw` (openclaw-door.sh) refuses, on the live
   gateway, the commands that put a test into the owner's chat;
-- scripts/openclaw-proof.sh runs an automation or a turn as a proof.
+- scripts/openclaw-proof.sh runs an automation or a turn as a proof, and
+  deletes a proof turn's session once the turn ends, so no proof chat stays in
+  the agent's session list (the owner's ask of 2027-01-01, after proof-kit-...
+  chats piled up in Kit's list beside the deploy smoke's).
 
 The session keys, events and CLI outputs below are real readings of an OpenClaw
 2026.12.14 gateway run locally with a stand-in model and a stand-in Telegram Bot
@@ -32,6 +35,8 @@ PLUGIN = REPO / "compose/openclaw-gateway/plugins/intake-door"
 DOOR = REPO / "compose/openclaw-gateway/openclaw-door.sh"
 PROOF = REPO / "scripts/openclaw-proof.sh"
 FIXTURES = REPO / "scripts/tests/fixtures/proof-runs"
+# The live gateway's answers to `openclaw sessions delete` (OpenClaw 2026.12.14).
+DELETE_ANSWERS = REPO / "scripts/tests/fixtures/openclaw-session-delete"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
@@ -583,6 +588,17 @@ elif args[0] == "agent":
     hold("agent:kit:explicit:" + args[args.index("--session-id") + 1].lower())
     turn = "agent-reel-turn.json" if os.environ.get("SESSION") == "reel" else "agent-proof-turn.json"
     print(json.dumps(json.loads((fx / turn).read_text()), indent=2))
+elif args[:2] == ["sessions", "delete"]:
+    # The live gateway's answer (DELETE_ANSWER, default a deleted session), naming
+    # the key it was asked for.
+    path = pathlib.Path(os.environ["DELETE_ANSWERS"]) / os.environ.get("DELETE_ANSWER", "deleted.json")
+    text = path.read_text()
+    if path.suffix == ".json":
+        answer = json.loads(text)
+        answer["results"][0]["key"] = args[2]
+        text = json.dumps(answer, indent=2)
+    print(text)
+    sys.exit(0 if '"status": "deleted"' in text else 1)
 elif args[:2] == ["gateway", "call"] and args[2] in ("chat.history", "sessions.get"):
     # The proof session as the gateway reads it. SESSION=reel is the reel turn:
     # as it stood when the turn ended for the first WAKE_AFTER reads (unset:
@@ -632,6 +648,7 @@ def box(tmp_path):
         "OPENCLAW_DOOR_REAL": str(bindir / "openclaw.mjs"),
         "FAKE_ROOT": str(tmp_path),
         "FIXTURES": str(FIXTURES),
+        "DELETE_ANSWERS": str(DELETE_ANSWERS),
         "TIMEOUT_LOG": str(tmp_path / "timeouts.txt"),
         "OPENCLAW_PROOF_HELD": str(tmp_path / "held"),
         "OPENCLAW_PROOF_POLL": "0",
@@ -822,15 +839,53 @@ def test_a_proof_turn_whose_commands_ended_inside_it_does_not_wait(box):
     assert box.reads("chat.history") == 1 and box.reads("sessions.get") == 0
 
 
-def test_a_proof_turn_stops_waiting_at_its_limit_and_fails_naming_the_session(box):
+def proof_session_key(box):
+    (turn,) = [c for c in box.cli() if c[0] == "agent"]
+    # The gateway keys an explicit session id lowercased.
+    return "agent:kit:explicit:" + turn[turn.index("--session-id") + 1].lower()
+
+
+def test_a_proof_turn_deletes_its_session_once_it_ends(box):
+    r = box("turn", "callback_data: brief:done")
+    assert r.returncode == 0, r.stdout + r.stderr
+    key = proof_session_key(box)
+    # The last call, after the turn and the read of its session.
+    assert box.cli()[-1] == [
+        "sessions",
+        "delete",
+        key,
+        "--agent",
+        "kit",
+        "--yes",
+        "--json",
+    ]
+    assert r.stdout.rstrip().endswith(f"deleted: proof session {key}")
+
+
+def test_a_proof_turn_stops_waiting_at_its_limit_fails_and_still_deletes_its_session(
+    box,
+):
     r = box("turn", "watch the reel", SESSION="reel", OPENCLAW_PROOF_FOLLOW="1")
     assert r.returncode == 1
     assert REEL_NOTE in r.stdout and "held back from a chat: nothing" in r.stdout
-    (turn,) = [c for c in box.cli() if c[0] == "agent"]
-    session = turn[turn.index("--session-id") + 1]
     assert (
         f"openclaw-proof: no turn woken by the exit of {REEL_HANDLE} had ended in 1 s; "
-        f"its reply will be in session {session}"
+        "OPENCLAW_PROOF_FOLLOW=<seconds> waits longer"
+    ) in r.stderr
+    key = proof_session_key(box)
+    assert box.cli()[-1][:3] == ["sessions", "delete", key]
+    assert f"deleted: proof session {key}" in r.stdout
+
+
+def test_a_proof_turn_whose_session_cannot_be_deleted_fails_naming_the_command(box):
+    r = box("turn", "callback_data: brief:done", DELETE_ANSWER="unreachable.txt")
+    assert r.returncode == 1
+    assert "reply:\nproof done" in r.stdout
+    key = proof_session_key(box)
+    assert (
+        f"openclaw-proof: could not delete the session {key} (Gateway not reachable at "
+        f"ws://127.0.0.1:9 (ECONNREFUSED).); it stays in kit's chat list until: "
+        f"openclaw sessions delete {key} --agent kit --yes"
     ) in r.stderr
 
 

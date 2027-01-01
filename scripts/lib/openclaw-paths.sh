@@ -30,7 +30,7 @@ openclaw_path_matches() {
     scripts/ensure-mail-gate.sh | scripts/ensure-exec-single.sh | scripts/ensure-lobster-gate.sh | scripts/ensure-cron-model-pin.sh | scripts/ensure-doc-door.sh) return 0 ;;
     scripts/lib/cron-model.sh | scripts/lib/gateway-plugin.sh | scripts/doc-door-gate/*) return 0 ;;
     scripts/ensure-dev-problem-block.sh) return 0 ;;
-    scripts/openclaw-smoke-verdict.py | scripts/ensure-intake-door.sh) return 0 ;;
+    scripts/openclaw-smoke-verdict.py | scripts/lib/openclaw-session-delete.sh | scripts/ensure-intake-door.sh) return 0 ;;
     scripts/openclaw-secrets-audit.py | scripts/check-state-copies.sh) return 0 ;;
     secrets/lifekit-gateway.env.sops) return 0 ;;
   esac

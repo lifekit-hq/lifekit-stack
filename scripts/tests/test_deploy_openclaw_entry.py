@@ -138,6 +138,7 @@ def run_openclaw(
         "openclaw-paths.sh",
         "deploy-state.sh",
         "openclaw-deploy.sh",
+        "openclaw-session-delete.sh",
     ):
         shutil.copy(REPO / "scripts/lib" / name, fake / "scripts/lib" / name)
     shutil.copy(
