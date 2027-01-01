@@ -155,7 +155,7 @@ or `:prev`), copies the state and workspace under `~/rehearsal/`, runs
 copy, checks plugin versions against core, and prints a summary of key paths and
 counts with no config values. Before doctor it clears the copied gateway
 ownership record with `gateway recover-lock` (inspect, then `--confirm` the
-fingerprint; the copy holds the live gateway's owner lease, which 2026.11.7+
+confirmation it returns; the copy holds the live gateway's owner lease, which 2026.11.7+
 doctor will not reclaim from another pid namespace and waits ~94 s on); it
 never deletes lock files by hand. After doctor it runs `config validate` and
 starts a real gateway on the copy (no published port, polled until `/startupz` says
@@ -320,7 +320,8 @@ Some official plugins the platform patch enables are not in the gateway image:
 keeps them there (`scripts/openclaw-state-plugins.py` decides what is missing):
 
 - **Every OpenClaw deploy, configure phase.** Each listed plugin the running
-  gateway lacks, or holds at another version than its core, is installed at
+  gateway lacks, holds at another version than its core, or holds with its
+  dependencies missing (a restored copy has no `node_modules`), is installed at
   the core's own version (`openclaw plugins install <package>@<core> --force
   --no-enable`, ClawHub, never `@latest`), before the platform patch enables
   it. A gateway hot-loads a new install but does not offer its tools until it
@@ -11667,9 +11668,9 @@ Sunday's run goes to `lifekit/weekly/`:
 | `MANIFEST.json` | | written last: names, sizes and sha256 of the ciphertexts, the recipients, skipped stores. A set without it is incomplete and is deleted by the next run |
 
 The state archive leaves out what is regenerated or reinstalled:
-browser caches and model downloads, `tools/` (agent toolchains), `npm/` (the
-OpenClaw npm plugins: after a restore, reinstall each with `openclaw plugins
-install @openclaw/<id>@<core version>`, the trusted install the gateway needs),
+browser caches and model downloads, `tools/` (agent toolchains), `npm/` (codex's npm project; the
+state-dir plugins in `extensions/` come back without their `node_modules`, and
+the deploy reinstalls them, "Official plugins in the state dir"),
 `cache/`, `tmp/`, `logs/`, `node_modules`, .NET build output, the archives of
 sessions already migrated into SQLite, codex `logs_*` databases, and
 `*.pre-startup-migration-*.bak` copies (the only `.bak` files it leaves out). The full list is `STATE_EXCLUDES` in the script.
@@ -11824,22 +11825,23 @@ K=~/.config/sops/age/keys.txt
   age -d -i $K set/openclaw-sqlite.tar.zst.age | zstd -dc | sudo -u lifekit tar -x -C /srv/openclaw/config
   ```
 
-  The tars leave out `node_modules`, so a plugin installed in the state dir comes
-  back with an error status ("required dependencies are missing"); the deploy
-  below reinstalls each declared one.
+  The tars leave out `node_modules`, so a `state-plugins.txt` plugin with
+  runtime dependencies (Lobster today) comes back with an error status
+  ("required dependencies are missing"); the deploy below reinstalls each one.
 
-  The restored state carries the lock of the gateway that was running when the
-  set was taken. Before the gateway starts on it, inspect the lock, then confirm
-  the fingerprint it reports, as "Restore after a migrating bump" does (`oc` is
-  defined there):
+  The restored state can carry the SQLite Gateway owner lease of the gateway
+  that was running when the set was taken. Before the gateway starts on it,
+  inspect it, then run `--confirm` with the returned `confirmation` only if it
+  reports `present: true`, as "Restore after a migrating bump" does (`oc` is
+  defined in that section's first code block):
 
   ```bash
   oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway gateway recover-lock --json
   oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway \
-    gateway recover-lock --confirm "<fingerprint>"
+    gateway recover-lock --confirm "<confirmation>"
   ```
 
-  Then reinstall the npm plugins (above) and start the gateway with `bash scripts/deploy-openclaw.sh`.
+  Then start the gateway with `bash scripts/deploy-openclaw.sh`.
 
 **Retiring dead host data** (the owner's call, 2026-12-02: dead data is deleted
 only after a tar to an off-box backup whose listing is verified). `archive`

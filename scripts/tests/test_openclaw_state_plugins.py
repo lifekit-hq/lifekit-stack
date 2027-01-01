@@ -65,17 +65,20 @@ LOBSTER = {
 
 # Lobster on a restored copy: the version is at the core, but the off-box tar
 # leaves out node_modules, so the record loads with an error status.
-LOBSTER_RESTORED = {
-    **LOBSTER,
-    "status": "error",
-    "error": "required dependencies are missing: @clawdbot/lobster, typebox",
-    "dependencyStatus": {
-        "hasDependencies": True,
-        "installed": False,
-        "requiredInstalled": False,
-        "missing": ["@clawdbot/lobster", "typebox"],
-    },
-}
+def _missing_deps() -> dict:
+    return {
+        "status": "error",
+        "error": "required dependencies are missing: @clawdbot/lobster, typebox",
+        "dependencyStatus": {
+            "hasDependencies": True,
+            "installed": False,
+            "requiredInstalled": False,
+            "missing": ["@clawdbot/lobster", "typebox"],
+        },
+    }
+
+
+LOBSTER_RESTORED = {**LOBSTER, **_missing_deps()}
 
 
 def listing(*records: dict) -> str:
@@ -133,8 +136,16 @@ def test_a_declared_plugin_at_the_core_with_an_error_status_is_reinstalled():
 
 
 def test_an_error_status_on_an_undeclared_plugin_asks_for_nothing():
-    broken = {**CODEX, "status": "error"}
+    broken = {**CODEX, **_missing_deps()}
     r = run(listing(broken, OTEL, PROMETHEUS, SEARXNG, LOBSTER))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == ""
+
+
+def test_an_error_status_with_its_dependencies_installed_asks_for_nothing():
+    # A load failure or pending migration also reads "error"; a reinstall fixes neither.
+    failed = {**LOBSTER, "status": "error", "error": "migration pending"}
+    r = run(listing(CODEX, OTEL, PROMETHEUS, SEARXNG, failed))
     assert r.returncode == 0, r.stderr
     assert r.stdout == ""
 
