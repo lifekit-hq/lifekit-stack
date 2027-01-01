@@ -2305,6 +2305,9 @@ FYI, check, watch and mail lines of the run's facts, and one button `Decide (N)`
 one digest a day and on three days at most ("Asking a decision once, then daily, then on the Monday card" below). Before noon, when today's brief went out, the run sends nothing (`"send": false`) unless a decision opened after the brief counted its button and no push sent it today (`card.py brief` writes the ids its Decide button counted to `state/brief-ny.json`, before the send, so a brief whose send failed still counts); then it is a second morning message with that list. The 17:00 run always sends, "Nothing needs you today." on an empty day. The morning brief carries its own
 `Decide (N)` button, the same `ny:decide`, while the ledger has an open entry that has not moved. `state/ny-card.json` holds the
 mail lines the newest digest showed and the decisions it listed and moved, written by `card.py sent --card digest`.
+The digest's send says `final: false`, so the run goes on to `card.py sent`: OpenClaw (2026.12.14) ends a run at a
+final message send to the run's own chat, and a send that omits `final` is final. From Dec 27 to Jan 1 every digest
+the 17:00 run sent ended there, so no asked day and no message id were written.
 
 **Asking a decision once, then daily, then on the Monday card.** Until this rule, every digest listed every open
 decision: from Dec 21 to 26 one finance question was carried in 12 digests until the owner answered it on Dec 27,
