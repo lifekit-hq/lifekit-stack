@@ -5,6 +5,7 @@ enables the plugin (scripts/agents/reconcile.py reads its findings on every depl
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import sys
@@ -20,7 +21,14 @@ PATCH = json.loads((REPO / "compose/openclaw-gateway/platform.patch.json").read_
 MANIFEST = yaml.safe_load((REPO / "scripts/agents/manifest.yaml").read_text())
 
 sys.path.insert(0, str(REPO / "scripts/agents"))
-import reconcile  # noqa: E402
+# loaded under its own name: scripts/cron has a reconcile module too
+reconcile = importlib.util.module_from_spec(
+    importlib.util.spec_from_file_location(
+        "agents_reconcile", REPO / "scripts/agents/reconcile.py"
+    )
+)
+sys.modules[reconcile.__spec__.name] = reconcile
+reconcile.__spec__.loader.exec_module(reconcile)
 from test_agents_reconcile import Box, line  # noqa: E402
 
 # The exec mode a tools file ships, as the policy reads it: tools.exec.mode ask is
