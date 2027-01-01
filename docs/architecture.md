@@ -104,7 +104,7 @@ Once deployed, your VPS's `/srv/life/` is the canonical knowledge layer. Your la
 
 ### 6. Templates everywhere, secrets nowhere
 
-Every config that contains user-specific values is a Jinja2 template. The wizard renders them at deploy time, reading values from a `wizard.yaml` it generated. Secrets (tokens, keys) live only in:
+Skills are files the deploy copies as they are; nothing renders a template. User-specific values stay on the host, outside the repo. Secrets (tokens, keys) live only in:
 
 - The wizard's local prompt during interactive use, OR
 - GitHub Actions encrypted secrets (for the maintainer's own deploy workflow), OR
@@ -122,6 +122,6 @@ They never appear in this repo. The `gitleaks` pre-commit hook enforces this.
 ## Further reading
 
 - [`runbook.md`](./runbook.md) — operational: update, rollback, backup, debug.
-- [`customizing-skills.md`](./customizing-skills.md) — how to write a parameterized workspace skill.
+- [`customizing-skills.md`](./customizing-skills.md) — how to write a workspace skill.
 - [OpenClaw architecture](https://docs.openclaw.ai/) — the runtime gateway internals.
 - [Lifekit framework](https://github.com/lifekit-hq/lifekit) — the Python framework + CLI + memory model.
