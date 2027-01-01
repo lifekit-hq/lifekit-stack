@@ -1287,15 +1287,16 @@ def test_post_up_fails_the_deploy_when_readyz_never_answers_200(env, tmp_path):
     r, failures, _ = post_up_ytt(env, tmp_path, extra_env={"READYZ_DOWN": "1"})
     assert r.returncode == 0, r.stdout + r.stderr
     assert len([f for f in failures if "/readyz" in f]) == 1
+    # The probe still prints each account's state for the log after a miss.
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
-    assert calls.count("/readyz") == 90
-    assert "channels status --probe" not in calls
+    assert "channels status --probe" in calls
 
 
-def test_post_up_fails_the_deploy_when_a_channel_probe_fails(env, tmp_path):
+def test_a_failing_channel_probe_is_log_only_and_readyz_decides(env, tmp_path):
+    # The real CLI exits 0 for an unhealthy account; even a failing call only warns.
     r, failures, _ = post_up_ytt(env, tmp_path, extra_env={"CHANNELS_PROBE_FAIL": "1"})
     assert r.returncode == 0, r.stdout + r.stderr
-    assert [f for f in failures if "channels status --probe" in f]
+    assert failures == []
     assert "telegram: down" in r.stderr
 
 

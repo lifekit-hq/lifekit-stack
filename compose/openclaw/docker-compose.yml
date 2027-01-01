@@ -143,8 +143,9 @@ services:
       - "host.docker.internal:host-gateway"
     # OpenClaw's stop policy for a non-systemd supervisor
     # (GATEWAY_SERVICE_STOP_TIMEOUT_MS, 2026.9.6), with the 340s OpenClaw's own
-    # compose file uses (install/docker/compose-operations.md): SIGTERM drains active work,
-    # then releases the gateway owner lease. Docker's 10s default SIGKILLs a
+    # compose file uses (install/docker/compose-operations.md): SIGTERM saves restart
+    # markers and cancels active work (it does not wait for model replies), waits
+    # for persistence and cleanup, then releases the gateway owner lease. Docker's 10s default SIGKILLs a
     # draining gateway and leaves the lease live for 300s, which a new container
     # (new hostname) cannot reclaim.
     stop_grace_period: 340s

@@ -256,17 +256,27 @@ openclaw_deploy_main() {
 # enough: on the deploy of 042a669 (OpenClaw 2026.12.14), a `secrets reload`
 # sent 5s after /healthz answered was "superseded by a newer config write" of
 # the gateway's own startup, 14s before it logged ready.
+# Polls a gateway probe (a node one-liner of lib/openclaw-gateway.sh, run in the
+# gateway container) every 2s until it exits 0: returns 0 then, 1 when `seconds`
+# pass or the gateway is not running. The try count bounds it too, so a stubbed
+# sleep cannot spin a test for the whole deadline.
+openclaw_poll_gateway_probe() {
+  local probe="$1" seconds="$2" i deadline=$((SECONDS + $2))
+  openclaw_gateway_running || return 1
+  for ((i = 0; i < seconds / 2; i++)); do
+    if openclaw_compose exec -T openclaw-gateway node -e "${probe}" >/dev/null 2>&1; then
+      return 0
+    fi
+    if ((SECONDS >= deadline)); then return 1; fi
+    sleep 2
+  done
+  return 1
+}
+
 # shellcheck disable=SC2034  # GATEWAY_STARTED is read by deploy-openclaw.sh
 openclaw_await_gateway_started() {
-  local _
   GATEWAY_STARTED=0
   openclaw_gateway_running || return 0
   say "waiting for the gateway to finish starting (up to 120s)"
-  for _ in $(seq 1 60); do
-    if openclaw_compose exec -T openclaw-gateway node -e "${OPENCLAW_STARTUPZ_PROBE}" >/dev/null 2>&1; then
-      GATEWAY_STARTED=1
-      return 0
-    fi
-    sleep 2
-  done
+  if openclaw_poll_gateway_probe "${OPENCLAW_STARTUPZ_PROBE}" 120; then GATEWAY_STARTED=1; fi
 }

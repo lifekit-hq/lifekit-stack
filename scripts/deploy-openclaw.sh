@@ -797,9 +797,8 @@ if [[ "${GATEWAY_RECREATED}" -eq 1 ]]; then openclaw_await_gateway_started; fi
 # a brand-new one-off container in its own network namespace, so its loopback
 # is not the running gateway's and every reload failed with "Gateway not
 # reachable at ws://127.0.0.1:18789 (ECONNREFUSED)". `exec` instead runs
-# inside the running gateway container itself, sharing its netns, same as the
-# no --profile cli / openclaw-cli detour needed
-# since exec doesn't need a second container to share that namespace with.
+# inside the running gateway container itself, sharing its netns, so no
+# --profile cli / openclaw-cli detour is needed.
 # `secrets audit` proves every SecretRef resolves and lists plaintext
 # credentials, never a value, for scripts/openclaw-secrets-audit.py to judge (the
 # audit exits 0 on plaintext; pipefail keeps its exit). It also `exec`s into the
@@ -989,27 +988,20 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-intake-
 #
 # OpenClaw's own gate (docs/gateway/health.md, docs/install/docker/compose-operations):
 # /readyz answers 200 only once admission is ready and the configured channel
-# accounts pass deep readiness checks, and `channels status --probe` (docs/cli/
-# channels.md) probes each account live. A poll of the HTTP probe replaces a fixed
-# sleep and overlapping CLI polls; a miss fails the deploy. Nothing here sends to
-# a chat.
+# accounts pass deep readiness checks, so a poll of it replaces a fixed sleep and
+# overlapping CLI polls, and a miss fails the deploy. `channels status --probe`
+# (docs/cli/channels.md) only prints each account's state: the CLI exits 0 for an
+# unhealthy account, so it is not a gate, and runs for the deploy log, also after
+# a miss (health.md's readiness table says to read it when a channel fails).
+# Nothing here sends to a chat.
 
 say "waiting for the gateway to be ready (/readyz, up to 180s)"
-GATEWAY_READY=0
-for _ in $(seq 1 90); do
-  if openclaw_compose exec -T openclaw-gateway node -e "${OPENCLAW_READYZ_PROBE}" >/dev/null 2>&1; then
-    GATEWAY_READY=1
-    break
-  fi
-  sleep 2
-done
-if [[ "${GATEWAY_READY}" -ne 1 ]]; then
-  fail_later "openclaw-gateway did not answer /readyz with 200 within 180s (admission or a channel account is not ready)"
-else
-  say "openclaw channels status --probe"
-  openclaw_compose exec -T openclaw-gateway openclaw channels status --probe \
-    || fail_later "openclaw channels status --probe reported a channel account that is not healthy (output above)"
+if ! openclaw_poll_gateway_probe "${OPENCLAW_READYZ_PROBE}" 180; then
+  fail_later "openclaw-gateway did not answer /readyz with 200 within 180s (admission or a channel account is not ready; channels status below)"
 fi
+say "openclaw channels status --probe (log only)"
+openclaw_compose exec -T openclaw-gateway openclaw channels status --probe \
+  || warn "openclaw channels status --probe failed (the /readyz result above decides the deploy)"
 
 }
 
