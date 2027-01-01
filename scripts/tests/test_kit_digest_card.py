@@ -444,6 +444,18 @@ def test_the_digest_prompt_sends_only_the_decide_button_and_asks_nothing():
         assert gone not in prompt
 
 
+def test_the_digest_send_is_not_final_so_card_py_sent_still_runs():
+    # OpenClaw (2026.12.14) ends a cron run at a final message send to the run's own
+    # chat, and a solo send is final unless it says final false. From Dec 27 to Jan 1
+    # every digest the 17:00 run sent ended at the send: card.py sent, the only step
+    # that writes a decision's asked days and the message id, never ran.
+    prompt = squash("scripts/cron/messages/needs-you-digest.md")
+    send = prompt.index("call the message tool with action send")
+    sent = prompt.index("card.py sent <chatId> <messageId> --card digest")
+    assert send < sent
+    assert "final false" in prompt[send:sent]
+
+
 # --- Mail lines and the urgent check (LIS-496) ----------------------------------
 
 
