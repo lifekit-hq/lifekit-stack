@@ -90,7 +90,8 @@ jobs:
         # This repository is public, so this log is too. OpenClaw's secrets
         # audit and doctor name an OAuth auth profile by its account email
         # (`openai:<address>`), and doctor names a Telegram direct chat by the
-        # person's user id; the sed masks both before a line leaves the box
+        # person's user id, and `channels status --probe` prints each Telegram bot's
+        # handle (`bot:@<name>`); the sed masks all three before a line leaves the box
         # (docs/runbook.md "Deploy log masking"). The step's default shell has
         # no pipefail, without which a failed deploy would end green.
         run: |
