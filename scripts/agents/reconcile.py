@@ -72,6 +72,9 @@ from pathlib import Path
 
 import yaml
 
+from agent_to_agent import a2a_allow, a2a_drift, a2a_patch
+from entries import deny_of, fs_only_of, norm, send_of
+
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = Path(
     os.environ.get("AGENTS_MANIFEST") or REPO / "scripts/agents/manifest.yaml"
@@ -143,18 +146,6 @@ def shipped(tools: dict, name: str) -> dict:
     """The entry a tools file ships for agent name."""
     entry = ((tools.get("agents") or {}).get("entries") or {}).get(name)
     return entry if isinstance(entry, dict) else {}
-
-
-def send_of(entry: dict):
-    return ((entry.get("tools") or {}).get("agentToAgent") or {}).get("send")
-
-
-def fs_only_of(entry: dict):
-    return ((entry.get("tools") or {}).get("fs") or {}).get("workspaceOnly")
-
-
-def deny_of(entry: dict) -> list:
-    return list((entry.get("tools") or {}).get("deny") or [])
 
 
 # A path an argPattern names literally: regex-escaped dots, up to the first
@@ -316,16 +307,6 @@ def load_manifest(path: Path = MANIFEST) -> list[dict]:
             "has no row: declare the agent here"
         )
     return rows
-
-
-def a2a_allow(rows: list[dict]) -> list[str]:
-    """The global allow list: every enabled agent that may message someone."""
-    return sorted(r["name"] for r in rows if r["enabled"] and send_of(r["entry"]))
-
-
-def isolated(rows: list[dict]) -> list[str]:
-    """The agents nothing may reach: they ship send []."""
-    return sorted(r["name"] for r in rows if send_of(r["entry"]) == [])
 
 
 # --- where an agent lives ---------------------------------------------------
@@ -507,10 +488,6 @@ class Live:
 # --- the check --------------------------------------------------------------
 
 
-def _norm(v):
-    return sorted(v, key=json.dumps) if isinstance(v, list) else v
-
-
 def entry_drift(want: dict, live: dict, at: str = "") -> list[str]:
     """Each key the tools file ships that live does not hold the same."""
     drift = []
@@ -520,7 +497,7 @@ def entry_drift(want: dict, live: dict, at: str = "") -> list[str]:
         h = live.get(k) if isinstance(live, dict) else None
         if isinstance(w, dict):
             drift += entry_drift(w, h if isinstance(h, dict) else {}, f"{at}{k}.")
-        elif _norm(w) != _norm(h):
+        elif norm(w) != norm(h):
             drift.append(f"{at}{k}={json.dumps(h)}, shipped {json.dumps(w)}")
     return drift
 
@@ -628,23 +605,6 @@ def agent_drift(
             )
     drift += file_drift(row)
     return drift, True
-
-
-def a2a_drift(rows: list[dict], live: Live) -> list[str]:
-    if not live.a2a_on:
-        return []
-    allow, want = live.allow, a2a_allow(rows)
-    if not isinstance(allow, list) or not allow:
-        return [
-            "tools.agentToAgent.enabled is true with no allow list: every agent "
-            f"is reachable; want {want}"
-        ]
-    shut = isolated(rows)
-    if any(a in shut or a == "*" or a.endswith("*") for a in allow):
-        return [f"tools.agentToAgent.allow {allow} reaches {', '.join(shut)}"]
-    if sorted(allow) != want:
-        return [f"tools.agentToAgent.allow {sorted(allow)}, want {want}"]
-    return []
 
 
 def global_tools_drift(live: Live) -> list[str]:
@@ -846,67 +806,6 @@ def install_policy() -> list[str]:
         return [f"{POLICY_HOST}: install: {e}"]
     print(f"{POLICY_HOST} -> {dest}: updated")
     return []
-
-
-def a2a_patch(rows: list[dict], live: Live) -> dict:
-    """The config patch for each live agent's send and, when on, the allow list;
-    also tools.fs.workspaceOnly for an agent whose tools file ships it (every agent
-    without a tool cap keeps its file tools in its workspace, issue 1096), and the
-    tools.deny entries a tools file ships that its live entry lacks (every agent but
-    Kit denies the calendar writer and Gmail send). A deny list is
-    patched whole, as the live one plus the missing entries: a patch replaces arrays,
-    and apply only narrows. An entry whose tools file ships tools.allow is a cap the
-    operator applies whole after its canary, so a deny missing there stays drift and
-    keeps its command ungranted (gateway_steps)."""
-    patch = {}
-    sends = {
-        r["name"]: send_of(r["entry"])
-        for r in rows
-        if r["enabled"]
-        and isinstance(live.entries.get(r["name"]), dict)
-        and _norm(send_of(live.entries[r["name"]])) != _norm(send_of(r["entry"]))
-    }
-    if sends:
-        patch["agents"] = {
-            "entries": {
-                n: {"tools": {"agentToAgent": {"send": s}}} for n, s in sends.items()
-            }
-        }
-    for r in rows:
-        want_fs = fs_only_of(r["entry"])
-        live_entry = live.entries.get(r["name"])
-        if (
-            r["enabled"]
-            and want_fs is not None
-            and isinstance(live_entry, dict)
-            and fs_only_of(live_entry) != want_fs
-        ):
-            tools = (
-                patch.setdefault("agents", {"entries": {}})["entries"]
-                .setdefault(r["name"], {})
-                .setdefault("tools", {})
-            )
-            tools["fs"] = {"workspaceOnly": want_fs}
-    for r in rows:
-        live_entry = live.entries.get(r["name"])
-        if (
-            not r["enabled"]
-            or not isinstance(live_entry, dict)
-            or "allow" in (r["entry"].get("tools") or {})
-        ):
-            continue
-        have = deny_of(live_entry)
-        if missing := [d for d in deny_of(r["entry"]) if d not in have]:
-            tools = (
-                patch.setdefault("agents", {"entries": {}})["entries"]
-                .setdefault(r["name"], {})
-                .setdefault("tools", {})
-            )
-            tools["deny"] = have + missing
-    want = a2a_allow(rows)
-    if live.a2a_on and (not isinstance(live.allow, list) or sorted(live.allow) != want):
-        patch["tools"] = {"agentToAgent": {"allow": want}}
-    return patch
 
 
 def exec_grant_steps(rows: list[dict], gw: str, live: Live) -> list[str]:

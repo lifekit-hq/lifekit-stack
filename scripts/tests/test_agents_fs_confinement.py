@@ -82,7 +82,10 @@ def scratch_repo(tmp_path):
     root = tmp_path / "repo"
     for rel in (
         "scripts/agents/reconcile.py",
+        "scripts/agents/agent_to_agent.py",
+        "scripts/agents/entries.py",
         "scripts/agents/manifest.yaml",
+        "scripts/agents/policy.jsonc",
         "scripts/agent-canary/global-tools.json",
     ):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
