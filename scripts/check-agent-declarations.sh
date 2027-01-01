@@ -9,7 +9,8 @@
 # could not run. deploy-openclaw.sh runs it on every deploy and fails the deploy on a
 # non-zero exit, so an agent entry that differs from its row or its
 # defaults/agents/<id>/agent.json, a repo-owned workspace file that differs from
-# git, an exec allowlist that is not the declared one, or an agent-to-agent list
+# git, a tool posture OpenClaw's policy check reports against scripts/agents/policy.jsonc,
+# an exec allowlist that is not the declared one, or an agent-to-agent list
 # that reaches the reader, or a live tools.allow that differs from the copy the
 # agent canaries prove (scripts/agent-canary/global-tools.json), is a red deploy, not a line in a log.
 #

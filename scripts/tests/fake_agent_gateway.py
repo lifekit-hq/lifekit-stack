@@ -22,7 +22,9 @@ Its config is the JSON file FAKE_CONFIG, read and written the way the
 Every argv is appended to FAKE_CALLS (JSON lines). FAKE_NO_GATEWAY: `ps` finds
 nothing; FAKE_TWO_GATEWAYS: it finds two; FAKE_GET_FAIL: every config read
 fails as a closed gateway does; FAKE_PATCH_FAIL: config patch fails; FAKE_SET_FAIL: approvals set fails;
-FAKE_NOISE: log lines before each JSON answer. It never runs the real docker.
+FAKE_NOISE: log lines before each JSON answer. `policy check --agent <id> --json`
+answers FAKE_POLICY's JSON (a findings list); FAKE_POLICY_DOWN: the plugin is not allowed,
+so it answers nothing; with no FAKE_POLICY it answers no findings. It never runs the real docker.
 """
 
 import json
@@ -128,4 +130,17 @@ if cmd[:2] == ["approvals", "set"]:
     }
     path.write_text(json.dumps(cfg))
     sys.exit(0)
+if cmd[:2] == ["policy", "check"]:
+    if env("FAKE_POLICY_DOWN"):
+        print(
+            'The `openclaw policy` command is unavailable because `plugins.allow` excludes "policy".',
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    clean = {"ok": True, "checksRun": 68, "findings": []}
+    answer(
+        json.loads(Path(env("FAKE_POLICY")).read_text())
+        if env("FAKE_POLICY")
+        else clean
+    )
 sys.exit(f"fake gateway: unexpected {cmd}")

@@ -193,6 +193,8 @@ elif cmd[:3] == ["approvals", "allowlist", "add"]:
     if cmd[5] not in rows:
         rows.append(cmd[5])
     save("allow", rows)
+elif cmd[:2] == ["policy", "check"]:
+    print(json.dumps({"ok": True, "checksRun": 68, "findings": load("policy_findings", [])}))
 elif cmd[:2] == ["approvals", "get"]:
     rows = [{"pattern": p} for p in load("allow", [])]
     print(json.dumps({"file": {"agents": {"reader": {"allowlist": rows}}}}))
@@ -333,8 +335,18 @@ def test_the_door_job_stays_put_until_the_reader_is_installed(box):
     live = copy.deepcopy(ENTRY)
     live["tools"]["deny"] = []
     box.put("entry", live)
+    box.put(
+        "policy_findings",
+        [
+            {
+                "checkId": "policy/tools-required-deny-missing",
+                "message": "agent 'reader' does not deny required tool 'group:fs'.",
+                "ocPath": "oc://openclaw.config/agents/entries/reader/tools/deny",
+            }
+        ],
+    )
     done = box.script("ensure-doc-door.sh")
-    assert done.returncode == 1 and "tools.deny" in done.stdout
+    assert done.returncode == 1 and "policy/tools-required-deny-missing" in done.stdout
     assert box.calls() == []
 
 

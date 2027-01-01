@@ -39,7 +39,8 @@
       "lobster-gate",
       "cron-model-pin",
       "lobster",
-      "searxng"
+      "searxng",
+      "policy"
     ],
     "slots": {
       "contextEngine": null
@@ -64,6 +65,13 @@
       },
       "cron-model-pin": {
         "enabled": true
+      },
+      "policy": {
+        "enabled": true,
+        "config": {
+          "enabled": true,
+          "path": "/home/node/.openclaw/policy.jsonc"
+        }
       },
       "lobster": {
         "enabled": true

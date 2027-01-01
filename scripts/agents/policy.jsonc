@@ -1,0 +1,128 @@
+// The tool posture of each declared agent, as OpenClaw's Policy plugin checks it
+// (`openclaw policy check --agent kit --json`, docs/cli/policy). scripts/agents/reconcile.py
+// --check runs that check on every deploy and reports each finding on the agent's row.
+//
+// Each scope holds one agent to what its defaults/agents/<id>/agent.json ships:
+// the profile, the alsoAllow list, the tools that must be denied, the workspace-only
+// file tools and the exec mode (tools.exec.mode: ask is on-miss, allowlist is off).
+// Only what a tools file ships is checked, so a key it leaves out stays unchecked here.
+// scripts/tests/test_agents_policy.py holds this file to those tools files.
+//
+// Not checked here, and still reconcile.py's: an agent's tools.allow (the cap, and the
+// global list against scripts/agent-canary/global-tools.json), a deny entry the tools
+// file does not ship, a tools.profile on the capped reader, and the exec allowlists.
+// The policy rules are include or exact lists, not "this key is unset" or "this list
+// is exactly this".
+{
+  "scopes": {
+    "kit": {
+      "agentIds": ["kit"],
+      "tools": {
+        "profiles": { "allow": ["coding"] },
+        "alsoAllow": {
+          "expected": [
+            "group:ui",
+            "group:nodes",
+            "group:web",
+            "group:media",
+            "group:messaging",
+            "file_fetch",
+            "file_write",
+            "dir_fetch",
+            "dir_list",
+            "file_intake",
+            "agents_list",
+            "intent",
+            "lobster",
+          ],
+        },
+        "fs": { "requireWorkspaceOnly": true },
+        "exec": { "allowSecurity": ["allowlist"], "requireAsk": ["on-miss"] },
+      },
+    },
+    "finance": {
+      "agentIds": ["finance"],
+      "tools": {
+        "profiles": { "allow": ["coding"] },
+        "alsoAllow": {
+          "expected": [
+            "message",
+            "sessions_send",
+            "sessions_list",
+            "sessions_history",
+            "file_intake",
+            "intent",
+          ],
+        },
+        "denyTools": [
+          "google-workspace__manage_event",
+          "google-workspace__send_gmail_message",
+          "screen",
+        ],
+        "fs": { "requireWorkspaceOnly": true },
+        "exec": { "allowSecurity": ["allowlist"], "requireAsk": ["on-miss"] },
+      },
+    },
+    "career": {
+      "agentIds": ["career"],
+      "tools": {
+        "profiles": { "allow": ["coding"] },
+        "alsoAllow": {
+          "expected": [
+            "message",
+            "sessions_send",
+            "sessions_list",
+            "sessions_history",
+            "file_intake",
+          ],
+        },
+        "denyTools": [
+          "google-workspace__manage_event",
+          "google-workspace__send_gmail_message",
+          "screen",
+        ],
+        "fs": { "requireWorkspaceOnly": true },
+        "exec": { "allowSecurity": ["allowlist"], "requireAsk": ["on-miss"] },
+      },
+    },
+    "learnclaw": {
+      "agentIds": ["learnclaw"],
+      "tools": {
+        "profiles": { "allow": ["coding"] },
+        "alsoAllow": { "expected": ["file_intake"] },
+        "denyTools": [
+          "google-workspace__manage_event",
+          "google-workspace__send_gmail_message",
+          "screen",
+        ],
+        "fs": { "requireWorkspaceOnly": true },
+        "exec": { "allowSecurity": ["allowlist"], "requireAsk": ["on-miss"] },
+      },
+    },
+    "reader": {
+      "agentIds": ["reader"],
+      "tools": {
+        "denyTools": [
+          "group:fs",
+          "group:web",
+          "group:sessions",
+          "group:memory",
+          "group:ui",
+          "group:automation",
+          "group:messaging",
+          "group:nodes",
+          "group:agents",
+          "group:media",
+          "process",
+          "code_execution",
+          "google-workspace__send_*",
+          "google-workspace__draft_*",
+          "google-workspace-fleet__*",
+          "devclaw__*",
+          "finance-sentry__*",
+        ],
+        "exec": { "allowSecurity": ["allowlist"], "requireAsk": ["off"] },
+      },
+    },
+  },
+}
