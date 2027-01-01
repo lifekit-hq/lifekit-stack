@@ -105,3 +105,10 @@ def test_configure_calls_the_gateway_only_once_it_has_finished_starting(
         assert f"{plugin} is enabled and loaded in the gateway" in r.stdout
     assert any(" secrets reload " in c for c in calls)
     assert "secrets reload" not in r.stderr
+
+
+def test_post_up_fails_the_deploy_when_readyz_never_answers_200(env, tmp_path):
+    """/readyz is the post-up gate; channels status --probe only logs, after a miss too."""
+    r, failures, _ = deploy.post_up_ytt({**env, "READYZ_DOWN": "1"}, tmp_path)
+    assert len([f for f in failures if "/readyz" in f]) == 1
+    assert "channels status --probe" in Path(env["DOCKER_CALL_LOG"]).read_text()

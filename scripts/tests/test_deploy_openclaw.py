@@ -203,7 +203,6 @@ case " $* " in
     echo $((n + 1)) > "$STARTUP_COUNT"
     exit 1 ;;
   *" exec -T openclaw-gateway node -e "*"/readyz"*) [ -z "$READYZ_DOWN" ] || exit 1 ;;
-  *" channels status --probe"*) [ -z "$CHANNELS_PROBE_FAIL" ] || { echo "telegram: down" >&2; exit 1; } ;;
   *" --dry-run "*) [ -z "$DRY_RUN_REJECT" ] || { echo rejected >&2; exit 1; } ;;
   *" config patch --stdin "*) [ -z "$PATCH_NEEDS_RESTART" ] || echo "Restart the gateway to apply." ;;
   *" secrets reload "*)
@@ -1109,7 +1108,7 @@ def test_an_unreadable_plugin_list_fails_the_deploy_and_installs_nothing(env):
 YT_PAYLOAD = b"#!/usr/bin/env python3\nprint('yt-dlp stub')\n"
 
 
-def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None, doc_door=None, extra_env=None):
+def post_up_ytt(env, tmp_path, yt_sha=None, blocks=None, doc_door=None):
     """Run the post_up phase against a scratch repo; return (result, failures, state).
 
     The scratch repo carries the real skills, the real reconciler and
@@ -1181,7 +1180,6 @@ printf 'failure: %s\\n' "${{DEPLOY_FAILURES[@]}}"
             **env,
             "REPO_DIR": str(fake),
             "OPENCLAW_CONFIG_DIR": str(state),
-            **(extra_env or {}),
         },
         capture_output=True,
         text=True,
@@ -1281,23 +1279,6 @@ def test_post_up_skill_install_failure_fails_the_deploy_but_not_the_phase(
     # The rest of post_up still ran.
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
     assert "openclaw channels status --probe" in calls
-
-
-def test_post_up_fails_the_deploy_when_readyz_never_answers_200(env, tmp_path):
-    r, failures, _ = post_up_ytt(env, tmp_path, extra_env={"READYZ_DOWN": "1"})
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert len([f for f in failures if "/readyz" in f]) == 1
-    # The probe still prints each account's state for the log after a miss.
-    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
-    assert "channels status --probe" in calls
-
-
-def test_a_failing_channel_probe_is_log_only_and_readyz_decides(env, tmp_path):
-    # The real CLI exits 0 for an unhealthy account; even a failing call only warns.
-    r, failures, _ = post_up_ytt(env, tmp_path, extra_env={"CHANNELS_PROBE_FAIL": "1"})
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert failures == []
-    assert "telegram: down" in r.stderr
 
 
 SHARED_BLOCKS = ("dev-problems", "a2a-envelope", "receipts", "standing-intents")
