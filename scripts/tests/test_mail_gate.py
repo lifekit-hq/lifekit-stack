@@ -459,7 +459,9 @@ def test_a_send_answer_to_a_question_naming_the_address_in_markdown_lets_it_thro
 
 # The owner reads the rendered question: a link shows its text, and a reference
 # definition shows nothing, so an address only there is not named. A question with
-# HTML names no address, since OpenClaw shows a tag as formatting or as text by tag.
+# HTML names no address, since OpenClaw shows a tag as formatting or as text by tag,
+# nor does one with a control character, since the owner may read
+# "an\x08a@example.com" as ana@example.com.
 @pytest.mark.parametrize(
     "named, to",
     [
@@ -469,6 +471,7 @@ def test_a_send_answer_to_a_question_naming_the_address_in_markdown_lets_it_thro
         ("[Ana][1]", ADDRESS),
         ('<a href="mailto:ana@example.com">Ana</a>', ADDRESS),
         ("[bo@example.com](mailto:ana@example.com)", ADDRESS),
+        ("an\x08a@example.com", "a@example.com"),
     ],
     ids=[
         "other-address",
@@ -477,6 +480,7 @@ def test_a_send_answer_to_a_question_naming_the_address_in_markdown_lets_it_thro
         "reference-link-only",
         "html-link-only",
         "link-text-names-another",
+        "control-character-inside-an-address",
     ],
 )
 @needs_node
@@ -513,6 +517,24 @@ def test_a_send_answer_reads_the_attachment_name_as_the_owner_sees_it(question, 
                 attachment_path="/home/node/.openclaw/media/lease_2027.pdf",
             )
         ),
+    )
+    assert (got[1] is None) is passes
+
+
+# OpenClaw splits a Telegram message at 4,000 characters (its chunk limit), so a
+# longer Send question names no address.
+@pytest.mark.parametrize(
+    "length, passes", [(4000, True), (4001, False)], ids=["one-message", "split"]
+)
+@needs_node
+def test_a_send_question_longer_than_a_telegram_message_names_no_address(
+    length, passes
+):
+    draft = "\n".join(["Thanks for looking into the refund."] * 120)
+    question = f"Send this reply to {ADDRESS}?\n{draft}"[:length]
+    got = play(
+        after(ask("Send", question=question, qid="send"), ctx=TELEGRAM),
+        before(send(to=ADDRESS), ctx=TELEGRAM),
     )
     assert (got[1] is None) is passes
 
