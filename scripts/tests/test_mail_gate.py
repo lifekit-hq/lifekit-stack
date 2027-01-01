@@ -397,6 +397,126 @@ def test_a_telegram_send_answer_does_not_cover_the_app_session():
     assert refused(got[1])
 
 
+# A bug fixed here: Kit's prompt named the address in bold ("Send this reply to
+# **<address>**?"), the owner answered Send, and the send to that address was
+# refused, because * is also a legal address character and the gate read
+# "**<address>" from the question. An ask_user question is Markdown that Telegram
+# shows rendered (OpenClaw's ask-user docs), so the gate reads an address as the
+# owner sees it. Each shape here shows the addresses the test sends to, and nothing
+# else, in OpenClaw 2026.12.14's Telegram renderer (markdownToTelegramHtml).
+def marked_prompt(named):
+    return f"Send this reply to {named}?\nFriday works.\nSee you then.\n(call reply-18f3a0b1c2d3e4f5)"
+
+
+@pytest.mark.parametrize(
+    "named, recipients",
+    [
+        ("**ana@example.com**", {}),
+        ("__ana@example.com__", {}),
+        ("*ana@example.com*", {}),
+        ("_ana@example.com_", {}),
+        ("***ana@example.com***", {}),
+        ("`ana@example.com`", {}),
+        ("**`ana@example.com`**", {}),
+        ("[ana@example.com](mailto:ana@example.com)", {}),
+        ("[**ana@example.com**](mailto:ana@example.com)", {}),
+        ("**Ana** <ana@example.com>", {}),
+        ("'ana@example.com'", {}),
+        ("**ana@example.com and bo@example.com**", {"cc": "bo@example.com"}),
+        (r"ana\_lee@example.com", {"to": "ana_lee@example.com"}),
+        (
+            "ana_lee@example.com, cc bo_ray@example.com",
+            {"to": "ana_lee@example.com", "cc": "bo_ray@example.com"},
+        ),
+    ],
+    ids=[
+        "bold",
+        "bold-underscores",
+        "italic",
+        "italic-underscores",
+        "bold-italic",
+        "code",
+        "bold-code",
+        "link",
+        "bold-link",
+        "bold-name-angle-address",
+        "single-quoted",
+        "bold-phrase-of-two",
+        "escaped-underscore",
+        "underscores-inside-addresses",
+    ],
+)
+@needs_node
+def test_a_send_answer_to_a_question_naming_the_address_in_markdown_lets_it_through(
+    named, recipients
+):
+    got = play(
+        after(ask("Send", question=marked_prompt(named), qid="send"), ctx=TELEGRAM),
+        before(send(**{"to": ADDRESS, **recipients}), ctx=TELEGRAM),
+    )
+    assert got[1] is None
+
+
+# The owner reads the rendered question: a link shows its text, and a reference
+# definition shows nothing, so an address only there is not named. A question with
+# HTML names no address, since OpenClaw shows a tag as formatting or as text by tag.
+@pytest.mark.parametrize(
+    "named, to",
+    [
+        ("**ana@example.com**", "bo@example.com"),
+        ("**ana@example.com**", "**ana@example.com"),
+        ("[Ana](mailto:ana@example.com)", ADDRESS),
+        ("[Ana][1]", ADDRESS),
+        ('<a href="mailto:ana@example.com">Ana</a>', ADDRESS),
+        ("[bo@example.com](mailto:ana@example.com)", ADDRESS),
+    ],
+    ids=[
+        "other-address",
+        "mark-copied-into-to",
+        "link-target-only",
+        "reference-link-only",
+        "html-link-only",
+        "link-text-names-another",
+    ],
+)
+@needs_node
+def test_a_send_answer_covers_no_address_the_owner_did_not_see_in_the_question(
+    named, to
+):
+    question = marked_prompt(named) + "\n\n[1]: mailto:ana@example.com"
+    got = play(
+        after(ask("Send", question=question, qid="send"), ctx=TELEGRAM),
+        before(send(to=to), ctx=TELEGRAM),
+    )
+    assert refused(got[1])
+
+
+# The attachment a Send answer covers is named in the same rendered text.
+@pytest.mark.parametrize(
+    "question, passes",
+    [
+        (r"Send lease\_2027.pdf to owner@example.com?", True),
+        (
+            "Send [the lease](/home/node/.openclaw/media/lease_2027.pdf) to owner@example.com?",
+            False,
+        ),
+    ],
+    ids=["escaped-name", "name-only-in-a-link-target"],
+)
+@needs_node
+def test_a_send_answer_reads_the_attachment_name_as_the_owner_sees_it(question, passes):
+    got = play(
+        after(ask("Send", question=question, qid="send")),
+        before(
+            send(
+                to="owner@example.com",
+                attachment_path="/home/node/.openclaw/media/lease_2027.pdf",
+            )
+        ),
+    )
+    assert (got[1] is None) is passes
+
+
 @needs_node
 def test_another_agents_send_is_held_too():
     finance = {"agentId": "finance", "sessionKey": "agent:finance:main"}
