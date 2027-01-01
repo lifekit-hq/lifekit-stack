@@ -122,6 +122,7 @@ MAIL_PROBE="not run"
 MAIL_PROBE_TIMEOUT="${MAIL_PROBE_TIMEOUT:-600}"
 AGENT_CANARY="not run"
 PREFLIGHT="not run"
+READS="not run"
 AGENT_CANARY_TIMEOUT="${AGENT_CANARY_TIMEOUT:-600}"
 AGENT_CANARY_RUNNER="${AGENT_CANARY_RUNNER:-${REPO}/scripts/agent-canary/run.sh}"
 VALIDATE_RC="-" START_RC="-" LOCK_RC="-" FIX_RC="-" SECOND_RC="-" SQLITE_RC="-" LINT_RC="-"
@@ -445,6 +446,35 @@ probe_agent_canaries() {
   AGENT_CANARY="${passed} passed${failed[*]:+, failed: ${failed[*]}} in $(($(date +%s) - started)) s"
 }
 
+# The kept parts that read OpenClaw's undocumented internals are not in its docs, so no
+# doctor finding warns of a bump that breaks them: the standing-intents SQLite (watch.py,
+# ending.py), unrouted's session-store read (chats.mjs) and the kit-cards Stop hook the
+# image's managed settings load. Each runs on the copy, in the candidate image, with no
+# network and no model turn (scripts/undocumented-reads-probe/check.py). A check that
+# prints no result line is red too.
+UNDOC_CHECKS="standing-intents unrouted-sessions stop-hook"
+probe_undocumented_reads() {
+  local out="${DEST}/undocumented-reads.txt" started name line
+  started="$(date +%s)"
+  run_timeout docker run --rm --network none --memory 2g --entrypoint python3 \
+    -e OPENCLAW_STATE_DIR=/home/node/.openclaw \
+    -v "${DEST}/config:/home/node/.openclaw" \
+    -v "${DEST}/workspace:/home/node/.openclaw/workspace" \
+    -v "${REPO}/scripts/undocumented-reads-probe:/probe:ro" \
+    -v "${REPO}/scripts/standing-intents:/checks/standing:ro" \
+    -v "${REPO}/scripts/unrouted/chats.mjs:/checks/chats.mjs:ro" \
+    -v "${REPO}/scripts/tests/fixtures/kit-reply-check:/checks/fixtures:ro" \
+    "${IMAGE}" -B /probe/check.py >"${out}" 2>"${DEST}/undocumented-reads.err" || true
+  READS=""
+  for name in ${UNDOC_CHECKS}; do
+    line="$(grep -E "^${name} (ok|failed)" "${out}" 2>/dev/null | head -n1 || true)"
+    [[ -n "${line}" ]] || line="${name} failed: no result"
+    [[ "${line}" == "${name} ok" ]] || RED+=("reads-${name}")
+    READS+="${line}; "
+  done
+  READS="${READS%; } in $(($(date +%s) - started)) s"
+}
+
 # Structured classification of `doctor --json`: matches on the finding's
 # `checkId` plus a structured field (`path`, `requirement`), never on free
 # text - with one anchored message prefix, below, for a finding that carries
@@ -589,6 +619,7 @@ write_summary() {
     echo "- plugins: re-pinned by doctor=${P_REPINNED} declared reinstalled=${P_DECLARED} needed update fallback=${P_FALLBACK} still off core=${P_OFFCORE}"
     echo "- mail gate probe (a send with no Send answer): ${MAIL_PROBE}"
     echo "- agent canaries (each agent's tool cap): ${AGENT_CANARY}"
+    echo "- undocumented reads (kept parts on the copy, no model turn): ${READS}"
     echo "- copied: $((COPIED_KB / 1024)) MiB; elapsed: $(($(date +%s) - START)) s"
     if ((${#RED[@]})); then
       echo "- red because: ${RED[*]}"
@@ -872,6 +903,8 @@ else
   fi
   say "each agent's tool cap must hold on the new image"
   probe_agent_canaries
+  say "the kept parts that read undocumented internals must still read the copy"
+  probe_undocumented_reads
 fi
 
 write_summary

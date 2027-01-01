@@ -73,6 +73,11 @@ case "$args" in
     if [ -n "${STUB_TORN:-}" ] && [ ! -f "$STUB_STATE/torn-done" ]; then st=indeterminate; fi
     echo "{\"schema\":\"openclaw.state-schema-preflight.v1\",\"status\":\"$st\"}"
     exit 0 ;;
+  *" /probe/check.py "*)
+    # The undocumented-reads checks: one result line per check, as check.py prints them.
+    if [ -n "${STUB_READS_OUT:-}" ]; then printf '%b' "$STUB_READS_OUT"; else
+      printf 'standing-intents ok\nunrouted-sessions ok\nstop-hook ok\n'; fi
+    exit "${STUB_READS_RC:-0}" ;;
   *" gateway run "*)
     # The probe gateway takes ownership of the copy and is only ever
     # force-removed, so its record stays until recover-lock clears it.
@@ -962,3 +967,33 @@ def test_a_torn_copy_is_preflighted_again_after_the_recopy(rig):
     )
     assert "migration-required" in r.stdout
     assert "red because" not in r.stdout
+def test_the_undocumented_reads_run_on_the_copy_with_no_network_and_no_model(rig):
+    r = run(rig)
+    assert r.returncode == 0, r.stdout + r.stderr
+    (call,) = [c for c in docker_calls(rig) if "/probe/check.py" in c]
+    assert "--network none" in call
+    assert "--entrypoint python3" in call
+    assert f"{rig['dest']}/config:/home/node/.openclaw " in call
+    assert "/checks/chats.mjs:ro" in call and "/checks/standing:ro" in call
+    assert (
+        "- undocumented reads (kept parts on the copy, no model turn): "
+        "standing-intents ok; unrouted-sessions ok; stop-hook ok in "
+    ) in r.stdout
+
+
+@pytest.mark.parametrize(
+    "reads_out, red",
+    [
+        (
+            "standing-intents ok\nunrouted-sessions failed: chats.mjs exited 1\nstop-hook ok\n",
+            "reads-unrouted-sessions",
+        ),
+        ("standing-intents ok\nunrouted-sessions ok\n", "reads-stop-hook"),
+    ],
+)
+def test_a_kept_read_that_breaks_or_goes_unreported_makes_the_rehearsal_red(
+    rig, reads_out, red
+):
+    r = run(rig, extra_env={"STUB_READS_OUT": reads_out, "STUB_READS_RC": "1"})
+    assert r.returncode == 1
+    assert "red because:" in r.stdout and red in r.stdout
