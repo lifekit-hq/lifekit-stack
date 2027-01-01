@@ -5378,6 +5378,7 @@ preflight on it:
 sudo -u lifekit bash -s <<'SH'
 set -euo pipefail
 snap=$(mktemp -d)
+trap 'rm -rf "$snap"' EXIT   # the snapshots hold credentials
 state=/srv/openclaw/config
 snapshot() {  # <live db> <copy>: SQLite's backup API, one consolidated file
   python3 -I - "$1" "$2" <<'PY'
@@ -5390,16 +5391,15 @@ PY
 }
 snapshot "$state/state/openclaw.sqlite" "$snap/openclaw.sqlite"
 docker run --rm --network none -v "$snap:/preflight:ro" --entrypoint openclaw \
-  lifekit-openclaw:prev database preflight /preflight/openclaw.sqlite --json
+  lifekit-openclaw:prev database preflight /preflight/openclaw.sqlite --json || true
 # Shared-state preflight cannot validate agent databases: one per agent, and
 # only `exact` counts. A :prev without this command vouches for none of them.
 for db in "$state"/agents/*/agent/openclaw-agent.sqlite; do
   id=$(basename "$(dirname "$(dirname "$db")")")
   snapshot "$db" "$snap/$id.sqlite"
   docker run --rm --network none -v "$snap:/preflight:ro" --entrypoint openclaw \
-    lifekit-openclaw:prev database preflight-agent "/preflight/$id.sqlite" --agent-id "$id" --json
+    lifekit-openclaw:prev database preflight-agent "/preflight/$id.sqlite" --agent-id "$id" --json || true   # nonzero when not exact: still report every store
 done
-rm -rf "$snap"
 SH
 ```
 

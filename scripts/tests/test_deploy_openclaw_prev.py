@@ -238,3 +238,12 @@ def test_a_backup_that_fails_once_is_retried_once(env):
     calls = Path(env["DOCKER_CALL_LOG"]).read_text().splitlines()
     assert len([c for c in calls if " backup create " in c]) == 2
     assert len(list(Path(env["OPENCLAW_BACKUP_DIR"]).glob("openclaw-full-2026*"))) == 1
+
+
+def test_the_gateway_service_image_is_the_variable_the_backup_sets():
+    # The backup runs on :prev only because compose reads this variable.
+    compose = (deploy.REPO / "compose/openclaw/docker-compose.yml").read_text()
+    gateway = compose.split("\n  openclaw-gateway:\n", 1)[1].split(
+        "\n  openclaw-cli:", 1
+    )[0]
+    assert "    image: ${OPENCLAW_GATEWAY_IMAGE:-lifekit-openclaw:local}\n" in gateway
