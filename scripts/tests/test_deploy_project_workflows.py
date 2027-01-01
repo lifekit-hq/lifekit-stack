@@ -159,7 +159,7 @@ def test_the_log_mask_is_the_platform_deploys():
         if "-e '" in line
     ]
     assert mask(REUSABLE, "deploy", "Deploy") == mask(PLATFORM, "deploy", "Deploy")
-    assert len(mask(REUSABLE, "deploy", "Deploy")) == 2
+    assert len(mask(REUSABLE, "deploy", "Deploy")) == 3
 
 
 def test_the_deploy_step_masks_an_address_and_fails_when_the_deploy_fails(tmp_path):

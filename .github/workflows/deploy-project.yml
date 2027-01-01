@@ -125,7 +125,8 @@ jobs:
           cd /srv/lifekit-stack
           bash scripts/deploy-project.sh "${PROJECT}" 2>&1 | sed -u -E \
             -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/<email>/g' \
-            -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g'
+            -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g' \
+            -e 's/bot:@[A-Za-z0-9_]+/bot:@<bot>/g'
 
   superseded:
     name: Cancel a superseded run

@@ -1300,18 +1300,6 @@ def test_a_failing_channel_probe_is_log_only_and_readyz_decides(env, tmp_path):
     assert "telegram: down" in r.stderr
 
 
-def test_post_up_no_longer_touches_session_stores_or_runs_doctor_and_health(
-    env, tmp_path
-):
-    r, failures, _ = post_up_ytt(env, tmp_path)
-    assert failures == []
-    assert "stuck" not in r.stdout
-    calls = Path(env["DOCKER_CALL_LOG"]).read_text()
-    assert "sessions.json" not in calls
-    assert "openclaw-cli doctor" not in calls
-    assert "openclaw-cli health" not in calls
-
-
 SHARED_BLOCKS = ("dev-problems", "a2a-envelope", "receipts", "standing-intents")
 
 

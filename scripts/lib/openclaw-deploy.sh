@@ -245,17 +245,6 @@ openclaw_deploy_main() {
   say "✓ OpenClaw deploy complete."
 }
 
-# Sets GATEWAY_STARTED to 1 once the running gateway has finished starting
-# (OPENCLAW_STARTUPZ_PROBE, lib/openclaw-gateway.sh, polled for up to 120s),
-# else to 0, as for a gateway that is not running. A compose recreate returns
-# long before the gateway has started, and every CLI call that touches live
-# state needs a started gateway: the platform config apply right after the
-# OpenClaw 2026.11.9 -> 2026.12.2 bump's restart was refused ("Cannot admit
-# config patch ... The state owner has no Gateway listener", deploy of PR 867),
-# and the PR 231 deploy hit ECONNREFUSED 4s after a recreate. A listener is not
-# enough: on the deploy of 042a669 (OpenClaw 2026.12.14), a `secrets reload`
-# sent 5s after /healthz answered was "superseded by a newer config write" of
-# the gateway's own startup, 14s before it logged ready.
 # Polls a gateway probe (a node one-liner of lib/openclaw-gateway.sh, run in the
 # gateway container) every 2s until it exits 0: returns 0 then, 1 when `seconds`
 # pass or the gateway is not running. The try count bounds it too, so a stubbed
@@ -273,6 +262,17 @@ openclaw_poll_gateway_probe() {
   return 1
 }
 
+# Sets GATEWAY_STARTED to 1 once the running gateway has finished starting
+# (OPENCLAW_STARTUPZ_PROBE, lib/openclaw-gateway.sh, polled for up to 120s),
+# else to 0, as for a gateway that is not running. A compose recreate returns
+# long before the gateway has started, and every CLI call that touches live
+# state needs a started gateway: the platform config apply right after the
+# OpenClaw 2026.11.9 -> 2026.12.2 bump's restart was refused ("Cannot admit
+# config patch ... The state owner has no Gateway listener", deploy of PR 867),
+# and the PR 231 deploy hit ECONNREFUSED 4s after a recreate. A listener is not
+# enough: on the deploy of 042a669 (OpenClaw 2026.12.14), a `secrets reload`
+# sent 5s after /healthz answered was "superseded by a newer config write" of
+# the gateway's own startup, 14s before it logged ready.
 # shellcheck disable=SC2034  # GATEWAY_STARTED is read by deploy-openclaw.sh
 openclaw_await_gateway_started() {
   GATEWAY_STARTED=0

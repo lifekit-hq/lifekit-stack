@@ -88,7 +88,8 @@ jobs:
           cd /srv/lifekit-stack
           bash scripts/deploy.sh 2>&1 | sed -u -E \
             -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/<email>/g' \
-            -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g'
+            -e 's/(:(direct|group|channel|dm):)[-+]?[0-9]{5,}/\1<id>/g' \
+            -e 's/bot:@[A-Za-z0-9_]+/bot:@<bot>/g'
 
       # No step follows Deploy. GitHub runs this file as main's newest commit has
       # it, while the clone is at DEPLOY_REF, which can be older and lack a file a

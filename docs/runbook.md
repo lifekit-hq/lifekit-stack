@@ -6244,14 +6244,16 @@ workflow, so a failure turns only that project's run red and never the platform'
 This repository is public, so the Deploy to VPS job log is too. The Deploy step of
 `.github/workflows/deploy.yml` pipes `deploy.sh`'s stdout and stderr (and that of
 `deploy-openclaw.yml`, `deploy-openclaw.sh`'s) through
-a `sed` that rewrites two kinds of personal identifier before a line reaches
+a `sed` that rewrites three kinds of personal identifier before a line reaches
 GitHub:
 
 - an email address becomes `<email>`. OpenClaw names an OAuth auth profile by
   its account, so `openclaw secrets audit` and `openclaw doctor` print
   `openai:<email>`;
 - a chat peer id after `:direct:`, `:group:`, `:channel:` or `:dm:` becomes
-  `<id>`, as in doctor's `agent:kit:telegram:direct:<id>`.
+  `<id>`, as in doctor's `agent:kit:telegram:direct:<id>`;
+- a Telegram bot handle after `bot:@` becomes `bot:@<bot>`: `openclaw channels status
+  --probe`, which the deploy runs, adds it to each account line.
 
 To see a real value, run the command that printed it on the VPS, for example
 `docker exec openclaw-openclaw-gateway-1 openclaw secrets audit --allow-exec`;
@@ -12230,6 +12232,8 @@ Total recovery time: ~30 minutes if your backups are current.
 When the OpenClaw phases run, the deploy polls the gateway's `/readyz` (`scripts/deploy-openclaw.sh`), up to 180 seconds:
 
 ```bash
+GW=openclaw-openclaw-gateway-1
+source /srv/lifekit-stack/scripts/lib/openclaw-gateway.sh   # sets OPENCLAW_READYZ_PROBE
 docker exec "$GW" node -e "$OPENCLAW_READYZ_PROBE"   # exits 0 on HTTP 200
 docker exec "$GW" openclaw channels status --probe   # prints each account's state
 ```
