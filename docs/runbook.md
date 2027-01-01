@@ -11833,7 +11833,7 @@ K=~/.config/sops/age/keys.txt
   that was running when the set was taken. Before the gateway starts on it,
   inspect it, then run `--confirm` with the returned `confirmation` only if it
   reports `present: true`, as "Restore after a migrating bump" does (`oc` is
-  defined in that section's first code block):
+  defined under "The one-rollback rule", above that section):
 
   ```bash
   oc run --rm --no-deps -T --entrypoint openclaw openclaw-gateway gateway recover-lock --json
