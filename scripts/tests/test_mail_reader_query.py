@@ -123,8 +123,8 @@ def test_the_query_turns_at_noon_in_dublin_through_both_clock_changes():
 
 @needs_node
 def test_the_mail_gate_door_py_searches_the_same_window():
-    # door.py mail-check, the gate written for this row (mail.js), searches the
-    # reader's window: it must be the one the trigger hands the reader.
+    # door.py mail-check searches the reader's window: it must be the one the
+    # trigger hands the reader.
     door = load_door()
     instants = [
         datetime(2027, m, 1, tzinfo=timezone.utc) + timedelta(hours=h)

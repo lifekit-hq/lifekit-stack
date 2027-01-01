@@ -1,11 +1,9 @@
 """learnclaw's daily LeetCode problem (#594): the pick order, the home-day rule,
-the no-repeat rule, the weekly count, the cron declaration and the check-in wiring.
+the no-repeat rule, the weekly count and the push, and the skill's install.
 
 The vault is a temporary git repo with a learning page shaped like the real one
-and a stub bin/lint.sh (as in test_learning_record.py). `docker` is stubbed for the
-two ensure scripts: `cron list` prints a state file, `cron add` and `cron edit`
-apply their flags to it, so the live-row check the scripts run after converging
-is exercised against what they actually wrote.
+and a stub bin/lint.sh (as in test_learning_record.py). The row is a command payload
+declared in scripts/cron/manifest.yaml, checked by scripts/cron/reconcile.py.
 """
 
 from __future__ import annotations
@@ -24,8 +22,6 @@ REPO = Path(__file__).resolve().parents[2]
 SKILL = REPO / "skills/leetcode-daily"
 DAILY = SKILL / "daily.py"
 RECORD = REPO / "skills/learning-record/record.py"
-CRON_SCRIPT = REPO / "scripts/ensure-leetcode-daily.sh"
-CHECKIN_SCRIPT = REPO / "scripts/ensure-goal-checkin-solved.sh"
 
 PAGE = """\
 ---
@@ -415,134 +411,6 @@ def test_a_bad_target_is_refused_and_leaves_the_file(vault, tmp_path):
 
 # --- the cron declaration ----------------------------------------------------------
 
-FAKE_DOCKER = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
-state = pathlib.Path(os.environ["FAKE_STATE"])
-args = sys.argv[1:]
-if args[0] == "ps":
-    print("gw123")
-    sys.exit(0)
-cmd = args[args.index("openclaw") + 1:]
-data = json.loads(state.read_text())
-log = state.parent / "calls.jsonl"
-def flag(name):
-    return cmd[cmd.index(name) + 1] if name in cmd else None
-def apply(job):
-    p = job.setdefault("payload", {})
-    if flag("--message") is not None:
-        p["message"] = flag("--message")
-    if flag("--model") is not None:
-        p["model"] = flag("--model")
-    if flag("--tools") is not None:
-        p["toolsAllow"] = flag("--tools").split(",")
-    if flag("--command-argv") is not None:
-        job["payload"] = p = {"kind": "command", "argv": json.loads(flag("--command-argv"))}
-    if flag("--agent") is not None:
-        job["agentId"] = flag("--agent")
-    if flag("--cron") is not None:
-        job["schedule"] = {"expr": flag("--cron"), "tz": flag("--tz")}
-    d = job.setdefault("delivery", {})
-    if "--announce" in cmd:
-        d["mode"] = "announce"
-    for f, k in (("--channel", "channel"), ("--account", "accountId"), ("--to", "to")):
-        if flag(f) is not None:
-            d[k] = flag(f)
-    if os.environ.get("FAKE_WRONG_ACCOUNT"):
-        d["accountId"] = "default"
-with log.open("a") as f:
-    f.write(json.dumps(cmd) + "\n")
-if cmd[:2] == ["cron", "list"]:
-    print(json.dumps(data))
-elif cmd[:2] == ["cron", "add"]:
-    job = {"id": "new1", "name": flag("--name")}
-    apply(job)
-    data["jobs"].append(job)
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "rm"]:
-    data["jobs"] = [j for j in data["jobs"] if j["id"] != cmd[2]]
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "edit"]:
-    for job in data["jobs"]:
-        if job["id"] == cmd[2]:
-            apply(job)
-    state.write_text(json.dumps(data))
-elif cmd[:2] == ["cron", "enable"]:
-    for job in data["jobs"]:
-        if job["id"] == cmd[2]:
-            job["enabled"] = True
-    state.write_text(json.dumps(data))
-else:
-    sys.exit("unexpected: " + " ".join(cmd))
-"""
-
-
-def fake_box(tmp_path, jobs, env_extra=None):
-    state = tmp_path / "state.json"
-    state.write_text(json.dumps({"jobs": jobs}))
-    bindir = tmp_path / "bin"
-    bindir.mkdir(exist_ok=True)
-    docker = bindir / "docker"
-    docker.write_text(FAKE_DOCKER)
-    docker.chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bindir}:{os.environ['PATH']}",
-        "FAKE_STATE": str(state),
-        "ENV_FILE": str(tmp_path / "absent.env"),
-        "LEETCODE_DAILY_CHAT": "424242",
-        **(env_extra or {}),
-    }
-    return state, env
-
-
-def run_script(script, env):
-    return subprocess.run(
-        ["bash", str(script)], env=env, capture_output=True, text=True, check=False
-    )
-
-
-def test_the_cron_is_declared_with_the_account_model_and_learnclaws_own_bot(tmp_path):
-    state, env = fake_box(tmp_path, [])
-    r = run_script(CRON_SCRIPT, env)
-    assert r.returncode == 0, r.stderr
-    (job,) = json.loads(state.read_text())["jobs"]
-    assert job["name"] == "leetcode-daily" and job["agentId"] == "learnclaw"
-    # A command payload, not an agent turn: no model, no tools, so a daily.py
-    # error is the run's own non-zero exit.
-    assert job["payload"]["kind"] == "command"
-    assert job["payload"]["argv"] == [
-        "python3",
-        "/home/node/.openclaw/agents/learnclaw/workspace/skills/leetcode-daily/daily.py",
-        "next",
-        "--record",
-        "--push",
-    ]
-    assert "model" not in job["payload"] and "message" not in job["payload"]
-    assert job["schedule"] == {"expr": "30 17 * * 1,3,5,6", "tz": "Europe/Dublin"}
-    assert job["delivery"] == {
-        "mode": "announce",
-        "channel": "telegram",
-        "accountId": "reading",
-        "to": "424242",
-    }
-    # Re-running converges on the same row.
-    assert run_script(CRON_SCRIPT, env).returncode == 0
-    assert len(json.loads(state.read_text())["jobs"]) == 1
-
-
-def test_an_old_agent_turn_row_is_replaced_by_the_command(tmp_path):
-    old = {
-        "id": "old1",
-        "name": "leetcode-daily",
-        "agentId": "learnclaw",
-        "payload": {"kind": "agentTurn", "message": "x", "model": MODEL},
-    }
-    state, env = fake_box(tmp_path, [old])
-    r = run_script(CRON_SCRIPT, env)
-    assert r.returncode == 0, r.stderr
-    (job,) = json.loads(state.read_text())["jobs"]
-    assert job["id"] == "new1" and job["payload"]["kind"] == "command"
-
 
 def push(vault, day=MON):
     return daily(vault, "next", "--record", "--push", day=day)
@@ -610,86 +478,7 @@ def test_an_error_run_exits_nonzero_with_no_send_line(vault):
     assert r.stderr.strip()
 
 
-@pytest.mark.parametrize(
-    "expr",
-    [
-        "30 17 * * 1,2,3,5,6",
-        "30 17 * * 4",
-        "30 17 * * 0",
-        "30 17 * * *",
-        "30 17 * * 1-5",
-    ],
-)
-def test_a_schedule_that_can_fire_on_an_office_day_or_sunday_is_refused(tmp_path, expr):
-    state, env = fake_box(tmp_path, [], {"LEETCODE_DAILY_CRON": expr})
-    r = run_script(CRON_SCRIPT, env)
-    assert r.returncode == 1 and "refusing" in r.stderr
-    assert json.loads(state.read_text())["jobs"] == []  # nothing was created
-
-
-def test_a_row_that_would_deliver_through_the_wrong_bot_fails_the_run(tmp_path):
-    _, env = fake_box(tmp_path, [], {"FAKE_WRONG_ACCOUNT": "1"})
-    r = run_script(CRON_SCRIPT, env)
-    assert r.returncode == 1
-    assert "delivery.accountId='default'" in r.stderr
-
-
 # --- the check-in wiring ----------------------------------------------------------
-
-CHECKIN = {
-    "id": "gw1",
-    "name": "goal-weekly-checkin",
-    "payload": {
-        "kind": "agentTurn",
-        "message": "Sunday goal check-in. Ask the owner how many LeetCode problems he solved.",
-        "toolsAllow": ["read", "write"],
-    },
-}
-
-
-def test_the_checkin_reads_the_count_from_learnclaw_and_converges(tmp_path, vault):
-    state, env = fake_box(
-        tmp_path, [CHECKIN, {"id": "o", "name": "other", "payload": {}}]
-    )
-    r = run_script(CHECKIN_SCRIPT, env)
-    assert r.returncode == 0, r.stderr
-    jobs = {j["id"]: j for j in json.loads(state.read_text())["jobs"]}
-    msg = jobs["gw1"]["payload"]["message"]
-    assert msg.startswith(CHECKIN["payload"]["message"])  # the owner's prompt stays
-    assert jobs["gw1"]["payload"]["toolsAllow"] == ["read", "write", "exec"]
-    assert jobs["o"]["payload"] == {}
-    # Idempotent: a second run changes nothing and makes no edit.
-    r = run_script(CHECKIN_SCRIPT, env)
-    assert r.returncode == 0 and "unchanged" in r.stdout
-    edits = [
-        ln
-        for ln in (tmp_path / "calls.jsonl").read_text().splitlines()
-        if '"edit"' in ln
-    ]
-    assert len(edits) == 1
-
-
-def test_the_checkin_count_is_what_the_record_says(tmp_path, vault):
-    # The weekly count the check-in reads, against a record with two solved problems.
-    for slug, day in (("two-sum", MON), ("valid-sudoku", WED)):
-        daily(
-            vault,
-            *("done", slug, "--pattern", "p", "--time", "t", "--space", "s"),
-            *("--date", day),
-            day=day,
-        )
-    out = daily(vault, "week", day=SUN).stdout.splitlines()[0]
-    assert out.startswith("solved: 2 (")
-
-
-def test_the_checkin_dry_run_edits_nothing_and_a_missing_row_is_an_error(tmp_path):
-    state, env = fake_box(tmp_path, [CHECKIN], {"DRY_RUN": "1"})
-    r = run_script(CHECKIN_SCRIPT, env)
-    assert r.returncode == 0 and "DRY_RUN" in r.stdout
-    assert json.loads(state.read_text())["jobs"][0] == CHECKIN
-    state, env = fake_box(tmp_path, [])
-    r = run_script(CHECKIN_SCRIPT, env)
-    assert r.returncode == 1 and "no 'goal-weekly-checkin' automation row" in r.stderr
 
 
 def test_the_install_puts_the_skill_in_the_workspace(tmp_path):

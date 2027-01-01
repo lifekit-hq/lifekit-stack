@@ -1143,11 +1143,10 @@ time minus the slot's; a share near 30 s points at the gateway's memory protecti
 **The model for recurring jobs and the deploy smoke turn.** One model, defined once: `agents.defaults.model.primary`
 in `compose/openclaw-gateway/platform.patch.json`, the same file as `modelPolicy.allow`. `scripts/lib/cron-model.sh`
 (`cron_model`) reads it and refuses a model that is not on the allow list. The deploy smoke turn
-(`openclaw agent --model`), `ensure-kit-cron-models.sh` (every Kit cron row, strictly: a row on another model,
-an older Opus included, is repinned), `scripts/cron/reconcile.py` (every manifest row, the needs-you digest and mail reader included), `ensure-doc-door.sh` and
+(`openclaw agent --model`), `scripts/cron/reconcile.py` (every manifest row, the needs-you digest and mail reader included; a row on another model, an older Opus included, is repinned), `ensure-doc-door.sh` and
 `ensure-finance-pulse.sh` all take it from there, so no script names a model. `scripts/tests/test_cron_model_policy.py`
 fails when a script spells a model out or the policy model leaves the allow list; a dropped `--model` is caught by the
-per-script behavioral tests (`test_deploy_openclaw.py`, `test_kit_cron_models.py`, `test_reader_agent.py`,
+per-script behavioral tests (`test_deploy_openclaw.py`, `test_reader_agent.py`,
 `test_finance_pulse.py`), which assert the policy model in the stubbed argv. Kit's chat model
 is a per-agent entry (host state) and is not covered. The scripts are host steps after the merge: the deploy runs
 `ensure-doc-door.sh`, and checks the rest against `scripts/cron/manifest.yaml` ("Cron declarations check"); converge
@@ -1157,10 +1156,8 @@ the finance pulse is the gated `ledger-pulse` row above), so it makes no model c
 
 **Gates for the scheduled mail jobs.** Like `ledger-pulse`, the doc-door scan is gated by a trigger script,
 so a tick with nothing to do starts no model turn and leaves no run history. The needs-you mail reader is not gated: its row's trigger,
-`scripts/mail-reader-gate/query.js`, fires on every run ("The mail reader's inbox query"), and the gate
-written for it, `scripts/doc-door-gate/mail.js`, cannot run on its row as the row stands (below). Both
-gates only ask `door.py` in the reader agent's workspace (`scripts/doc-door-gate/scan.js` runs `door.py check`,
-`mail.js` runs `door.py mail-check`; each is one read-only mail search, nothing filed, converted or reported). `check` wakes the
+`scripts/mail-reader-gate/query.js`, fires on every run ("The mail reader's inbox query"), and a gate
+written for it that ran `door.py mail-check` cannot run on its row as the row stands (below). The gate that remains, `scripts/doc-door-gate/scan.js`, asks `door.py` in the reader agent's workspace (it runs `door.py check`; one read-only mail search, nothing filed, converted or reported). `check` wakes the
 scan when a document waits for its report, a Drive filing or report copy is pending, or the search shows a message
 the scan has not seen; `mail-check` wakes the reader when the reader's own search window has mail. Both also wake on a search that
 fails or an answer they cannot read, so a fault never silences the job. A gate's requests share one 8 s budget
@@ -1169,12 +1166,12 @@ fails or an answer they cannot read, so a fault never silences the job. A gate's
 **What gating the mail reader takes.** A trigger script gets only the tools its own row's `toolsAllow` grants: OpenClaw
 2026.12.14 builds the script's tools from that list, and its cron docs say `--tools` caps "tools used by a condition
 trigger" too. Both gates reach `door.py` through `exec`. The doc-door row allows exactly `exec`, so `scan.js` runs there. The
-mail reader row allows only the two Gmail reads, so `mail.js` finds no `exec` and would fail on every tick; the gateway does
+mail reader row allows only the two Gmail reads, so a gate that calls `door.py` through `exec` finds no `exec` and would fail on every tick; the gateway does
 not refuse saving it, since `exec` passes its save check as a built-in tool name, but the reconciler does ("Cron declarations
 check"). Gating the reader is therefore a decision about its cap, not a manifest line, and takes one of two changes,
 each a gate that takes `query.js`'s place on the row and so also appends its inbox query line on every wake:
 
-- `exec` in the row's `toolsAllow`, with `mail.js` as its trigger and its install entry. The same list caps the model turn,
+- `exec` in the row's `toolsAllow`, with such a gate as its trigger and its install entry. The same list caps the model turn,
   so the turn that reads untrusted mail could then run `door.py` too, any subcommand of it, since the reader's exec allowlist
   admits the script by path: `scan`, `report` and the Drive filing they do, which the row keeps out of that turn today.
 - A gate with no `exec`: a script that runs the reader's window search (`mail_window_query` in `door.py`) itself through its
@@ -1578,20 +1575,19 @@ image tag and compose env changed, recreates the gateway once.
 
 **Host steps (operator, gateway container `openclaw-openclaw-gateway-1`).** Steps 1 and 2 (per-agent
 models, then the cron model scripts) run BEFORE the merge, from a checkout of the PR branch:
-`/srv/lifekit-stack` only gets the new `scripts/ensure-kit-cron-models.sh` when the merge deploys. The single
+`/srv/lifekit-stack` only gets the merged `scripts/cron/reconcile.py` when the merge deploys. The single
 gateway recreate comes last, after the merge deploy; it must not run before steps 1 and 2, because
 the new `modelPolicy.allow` lists only the 5.5 models. Steps 3 onward run after the deploy.
 
 1. Per-agent models (host-state half; `openclaw config patch` merges, so unlisted keys stay):
    career, finance and learnclaw `model` -> `anthropic/claude-sonnet-5-5`; Kit's `model` ->
    `anthropic/claude-opus-5-5`. Check the agent ids with `openclaw agents list`.
-2. `scripts/ensure-kit-cron-models.sh --check`, then without `--check`: every Kit cron job whose
+2. `python3 scripts/cron/reconcile.py --check`, then `apply`: every Kit cron job whose
    `payload.model` is empty or is not the repo's cron model (`agents.defaults.model.primary` in
    `compose/openclaw-gateway/platform.patch.json`, read by `scripts/lib/cron-model.sh`) is pinned to it,
    so a row left on an older Opus (`claude-opus-4-7`) converges too (`openclaw cron list` must then show
-   the cron model on each model-running job; `command` jobs run no model and are skipped). Also run
-   `python3 scripts/cron/reconcile.py apply`, which declares each manifest row's model from the same
-   place.
+   the cron model on each model-running job; `command` jobs run no model and are skipped). Each manifest row's model
+   comes from the same place.
 3. Pin the plugin installs: `openclaw plugins install "@openclaw/diagnostics-prometheus@<core>" --force`
    (the core version is `openclaw --version`); then
    `openclaw plugins inspect <id>` shows the exact version and `openclaw security audit` drops
@@ -5102,26 +5098,21 @@ Kit's Sunday 18:00 `goal-weekly-checkin` reads that count from learnclaw instead
 - **The weekly count.** `daily.py week` prints `solved: <n> (Monday <date> to Sunday <date>, by hand)` and the
   titles: the problems whose latest row is `done` and dated Monday to Sunday of the week of the given date
   (default today, Dublin).
-- **The cron.** `scripts/ensure-leetcode-daily.sh` declares `leetcode-daily`: agent `learnclaw`, `30 17 * * 1,3,5,6`
+- **The cron.** `scripts/cron/manifest.yaml` declares `leetcode-daily`: agent `learnclaw`, `30 17 * * 1,3,5,6`
   Europe/Dublin, isolated, announce to Telegram account `reading` at the owner chat, failure alert through
   the same `reading` account (rule `own_account`). It is a **command payload**: the row runs
-  `python3 .../daily.py next --record --push` directly, with no model turn, and announces its stdout. The script
-  refuses a schedule that can fire on Tuesday, Thursday or Sunday, replaces a row that is still the old agent
-  turn (`cron rm`, then add as a command), and after converging re-reads the live row and exits 1 unless the
-  agent, command argv, schedule and delivery (Telegram `reading`, owner chat) are the declared ones.
+  `python3 .../daily.py next --record --push` directly, with no model turn, and announces its stdout. `scripts/cron/reconcile.py --check` reports any live field that differs from
+  that declaration: the agent, command argv, schedule and delivery (Telegram `reading`, owner chat).
   **The guarantee:** a `daily.py` error (vault page missing, lint refusing or not running, unreadable problem
   list, any traceback) exits non-zero with nothing on stdout, so the scheduler records the run as failed, the
   failure alert fires in learnclaw's chat after the first one, and no problem text reaches it; only
   a success prints the two message lines (name, link) and a skip day prints exactly `NO_REPLY`, which the
   scheduler suppresses. It is no longer best-effort, and a silent day is no longer how an error shows. Tests:
   `scripts/tests/test_leetcode_daily.py` (the error-run tests drive the cron's own argv).
-- **The check-in.** `scripts/ensure-goal-checkin-solved.sh` adds one marked block to Kit's `goal-weekly-checkin`
-  row (host state; it carries the owner's goal, so it is edited in place, not copied into git): run
-  `daily.py week`, take the `solved:` number, never ask the owner for it. It adds `exec` to the row's tool list
-  when that list lacks it, and leaves the rest of the row alone. `DRY_RUN=1` prints the new message first.
+- **The check-in.** `scripts/cron/manifest.yaml` gives Kit's `goal-weekly-checkin` row a marked block (`scripts/cron/messages/goal-weekly-checkin-block.md`, between `<<LEETCODE-COUNT` and `LEETCODE-COUNT>>`) that the reconciler adds or replaces in the live message: run `daily.py week`, take the `solved:` number, never ask the owner for it. The manifest's `tools_include` adds `exec` to the row's tool list. The row's own prompt is the owner's and stays host state, so only the marked block is in git.
 - **Install.** The deploy installs the skill from its row in `scripts/skills/manifest.yaml`
   (`scripts/ensure-skills.sh`); the cron and the
-  check-in wiring are operator steps, and the Telegram account is a platform key.
+  check-in wiring are converged by `scripts/cron/reconcile.py apply` (an operator step), and the Telegram account is a platform key.
 
 **Operator steps (once).** The `reading` account carries a token ref again, so follow "Telegram bot tokens:
 enabled accounts only", re-enabling: apply the patch first, then merge, or merge and apply straight after (a deploy
@@ -5142,10 +5133,9 @@ docker exec "$G" node -e 'const c=require(process.env.OPENCLAW_CONFIG_PATH);cons
 docker exec -i "$G" openclaw config patch --stdin --dry-run < /tmp/lc-skills.patch.json
 docker exec -i "$G" openclaw config patch --stdin < /tmp/lc-skills.patch.json
 rm /tmp/lc-skills.patch.json
-# 3. As lifekit, after the merge deploys: the cron, then the check-in wiring.
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-leetcode-daily.sh
-sudo -u lifekit env DRY_RUN=1 /srv/lifekit-stack/scripts/ensure-goal-checkin-solved.sh
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-goal-checkin-solved.sh
+# 3. As lifekit, after the merge deploys: the cron and the check-in wiring, both declared in scripts/cron/manifest.yaml.
+sudo -u lifekit python3 /srv/lifekit-stack/scripts/cron/reconcile.py --check
+sudo -u lifekit python3 /srv/lifekit-stack/scripts/cron/reconcile.py apply
 ```
 
 **Verify.** `openclaw channels status` shows `reading` enabled; `openclaw skills --agent learnclaw list` shows
@@ -5177,8 +5167,7 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   the mirror holds no session file. The weekly
   count line (#620) went with its writer: the 07:10 `learnclaw-weekcount` job was declared but never created
   live, and issue 840 dropped both ("Retired cron rows"). The live row keeps the four-line prompt until
-  `ensure-learnclaw-morning.sh` re-applies it: the deploy runs it while the component is behind main
-  ("Deploy ends needs host step"), or by hand `sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh`. Sunday is excluded by the schedule alone: the script refuses a cron that can fire on Sunday.
+  `reconcile.py apply` converges it (the deploy's check reports the drift; by hand `sudo -u lifekit python3 /srv/lifekit-stack/scripts/cron/reconcile.py apply`). Sunday is excluded by the schedule alone.
 - **Read-only.** The turn reads the LearnHarness mirror (with its `.synced-at` and `.last-result`) and the vault page `domains/learning/learning.md`, and nothing
   else. Its `read` tool reaches only the agent's workspace, not `~/.life-state` (the first test run,
   #611, said "mirror unreadable" for that reason), so it reads a copy inside the workspace,
@@ -5188,14 +5177,12 @@ Europe/Dublin, Monday to Saturday, in learnclaw's own Telegram chat (account `re
   learnclaw's file tools are confined to its workspace ("Learnclaw and career stay in their workspaces"), the vault page
   is opened with `memory_get`. The row's tool allow-list is exactly `read` and `memory_get`, which the script re-checks on
   the live row: no exec, no write, no `sessions_spawn`, no web, no send tool. It does not touch the `learning-record` skill.
-- **The row.** `scripts/ensure-learnclaw-morning.sh` declares `learnclaw-morning`: agent `learnclaw`,
+- **The row.** `scripts/cron/manifest.yaml` declares `learnclaw-morning`: agent `learnclaw`,
   `15 7 * * 1,2,3,4,5,6` Europe/Dublin, isolated, agent-turn payload on the repo's cron model
   (`scripts/lib/cron-model.sh`), `--light-context`, announce to Telegram `reading` at the owner chat, failure
   alert after one failure through the same `reading` account (rule `own_account`). The owner chat id comes from `LIFEKIT_TELEGRAM_CHAT`
-  in the host env file and is never written to git. It creates or edits the row, enables it, then re-reads the
-  live row and exits 1 (naming the field) unless the agent, schedule and its timezone, message, tool list, model, isolated
-  session and delivery (announce, Telegram, `reading`, owner chat) are the declared ones.
-  Tests: `scripts/tests/test_learnclaw_morning.py`.
+  in the host env file and is never written to git. `reconcile.py --check` reports any field of the live row that differs from that declaration: the agent, schedule and its timezone, message, tool list, model, isolated session and delivery (announce, Telegram, `reading`, owner chat).
+  Tests: `scripts/tests/test_learnclaw_morning.py` (the message's line 3 forms and the sync unit).
 - **Cost.** One short model turn a day; the turn reads a page, the mirror's `index.json` and at most one
   session file.
 
@@ -5207,7 +5194,6 @@ again after every change to the unit, such as #691's `.synced-at` or `.last-resu
 LH_SYNC_HOST=<PC tailnet name> LH_SYNC_USER=<PC account> \
   /srv/lifekit-stack/scripts/learnharness-sync/install-learnharness-sync.sh   # as the admin account
 sudo systemctl start learnharness-sync.service                                 # fills the workspace copy now
-sudo -u lifekit /srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh
 ```
 
 **Blocked / allowed check.** Allowed: with the copy filled (`ls /srv/openclaw/config/agents/learnclaw/workspace/learnharness-mirror/chats`
@@ -5284,21 +5270,9 @@ wording and numbered points, now also goes into the reader seed
 (`defaults/agents/reader/workspace/SOUL.md`) and into the live `SOUL.md` of `health`, `learning` and
 `social`, which live on the host only (the off-box backup carries them with the state).
 
-`scripts/ensure-answer-shape.sh` reads the block from Kit's seed (so the wording cannot drift) and
-inserts it into each persona's live `SOUL.md` only when the "## Answer shape (every reply)" heading is
-absent, just before its "## Voice" section (at the end when there is none). A file that already has
-the heading stays byte-identical; nothing else in any file is rewritten, so a second run adds
-nothing. A persona with no workspace on the box (`health`, `learning` and `social` were retired
-2026-10-07) is skipped with a note. `reader` is also rewritten from the seed by
-`ensure-agents.sh` on every deploy, so it carries the block either way.
+The block is Kit's seed (`defaults/agents/kit/workspace/SOUL.md`), and `reader` takes it from the seed through `ensure-agents.sh` on every deploy; `scripts/tests/test_answer_shape.py` holds the two copies equal. A persona's live `SOUL.md` that lacks the heading gets the block by hand, just before its "## Voice" section, and the rest of the file stays as it is.
 
-**Operator step after the PR merges** (as `lifekit`, from `/srv/lifekit-stack`; the deploy does not
-run it):
-
-```bash
-scripts/ensure-answer-shape.sh --dry-run   # per persona: would insert / already present / no SOUL.md; writes nothing
-scripts/ensure-answer-shape.sh             # health learning social reader
-```
+**Operator step:** none.
 
 **Verify:** a second run prints "already present" for every persona that exists. Then confirm the live files: `grep -c 'Answer shape (every reply)' /srv/openclaw/config/agents/<name>/workspace/SOUL.md` prints 1 for each. **Undo:** delete the inserted section (heading through its tenth point) from the live
 `SOUL.md`; the script puts it back on the next run, so stop running it.
@@ -5694,7 +5668,6 @@ python3 -c 'import json, sys; [print(json.loads(l)["id"]) for l in open(sys.argv
 #    workspace AGENTS.md, which now says the morning message has at most 3 lines (the deploy's
 #    OpenClaw phase runs ensure-agents.sh too; a second run is a no-op).
 bash /srv/lifekit-stack/scripts/ensure-skills.sh
-/srv/lifekit-stack/scripts/ensure-learnclaw-morning.sh
 bash /srv/lifekit-stack/scripts/ensure-agents.sh
 rm -f /srv/openclaw/config/agents/kit/workspace/skills/workout-log/nudge.sh \
   /srv/openclaw/config/agents/kit/workspace/skills/workout-log/day-check.sh
@@ -5987,9 +5960,8 @@ where the edit goes:
   deploy installs them.
 - Kit and career: host state. Work from the live file's text, merge any rule that
   only the live file has into the repo default (`defaults/agents/<id>/workspace/`),
-  then install it as `lifekit`, keeping no copy beside it. `scripts/ensure-answer-shape.sh` only adds a missing
-  "Answer shape" section, so a live `SOUL.md` that already has one is edited by
-  hand.
+  then install it as `lifekit`, keeping no copy beside it. A live `SOUL.md` that already has an "Answer shape"
+  section is edited by hand.
 - Ledger's `SOUL.md` (`finance/SOUL.md`): host state with no repo default. Edit the
   live file by hand, keeping no copy beside it. Leave the text between the shared-block marker
   lines alone: it comes from the repo.
@@ -7188,7 +7160,7 @@ with nothing worth keeping sends nothing; a broken input, not a quiet week, make
 When Kit's bot account has rich messages on (`channels.telegram` `richMessages`), each topic is a `<details><summary>` section the
 Telegram app folds open; otherwise a plain heading with its bullets. The run cannot read config, so the prompt's line
 `Rich messages on Kit's bot account: on.` names the setting (`richMessages` is on for Kit's account in
-`platform.patch.json`, so the line reads `on.`; turning it off flips the line to `off.`) (`test_ai_brief.py` fails when the two differ). `scripts/ensure-ai-brief.sh` installs the row (the deploy runs it). The deploy also creates
+`platform.patch.json`, so the line reads `on.`; turning it off flips the line to `off.`) (`test_ai_brief.py` fails when the two differ). The manifest (`scripts/cron/manifest.yaml`) declares the row, and `scripts/cron/reconcile.py` converges it. The deploy also creates
 `/var/lib/lifekit/state/scout-candidates`, where `scripts/scout/scout-fetch.sh` keeps the last 14 days of
 candidates, and recreates the gateway when it first mounts that directory read-only at Kit's
 `workspace/scout-candidates`. The row holds `read` only (LIS-410): no `exec`, no `message`, no `web_fetch` (issue 1094).
@@ -7206,9 +7178,8 @@ the `video-eval` skill reads `goals.md` there too). Only the pages `pages.txt` n
 workspace would fail the confinement; the rest of the vault `CORE.md` points at is not reachable by Kit's file tools).
 Kit's persona is hand-copied from `defaults/agents/kit/workspace` and edited live (`scripts/agents/manifest.yaml`),
 so the live `AGENTS.md` alone needs the same two path edits (CORE, health) by hand; the needs-you and `video-eval` skills are installed by `ensure-skills.sh` on deploy.
-A saved page reaches Kit's copy within seconds, with no gateway recreate. Running `scripts/ensure-ai-brief.sh` converges a live row that
-still holds `web_fetch`, `exec` or `message` to `read` and fails if the read-back differs. It also runs `cron enable`, so the deploy
-re-enables a row an operator disabled on the host, as the manifest declares (`enabled: true`).
+A saved page reaches Kit's copy within seconds, with no gateway recreate. Running `scripts/cron/reconcile.py apply` converges a live row that
+still holds `web_fetch`, `exec` or `message` to `read`. It also enables the row, so a row an operator disabled on the host is re-enabled, as the manifest declares (`enabled: true`).
 
 The scout no longer sends a daily note, and the judge job is removed: the brief and the Freshness rule read the candidates.
 

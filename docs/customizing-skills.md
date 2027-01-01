@@ -1,93 +1,25 @@
 # Customizing skills
 
-A workspace skill is a `SKILL.md` file (plus optional helpers) that OpenClaw discovers and routes intent to. In `lifekit-stack`, every skill is **parameterized**: no personal data baked in, all user-specific values read from a single user-context file.
-
-This page walks through the convention.
+A workspace skill is a `SKILL.md` file (plus optional helpers) that OpenClaw discovers and routes intent to. In `lifekit-stack`, the skills this repo ships are system skills: wiring that belongs to the stack, with no personal data in it.
 
 ## File layout per skill
 
 ```
 skills/<skill-name>/
-├── SKILL.md            # the prompt (Jinja2 template)
-├── defaults.yaml       # sensible defaults so the skill works without user input
-├── README.md           # what this skill does, what context it expects
+├── SKILL.md            # the prompt
+├── README.md           # what this skill does and what it expects
 └── (optional helpers)  # scripts, data files, etc.
 ```
 
-## SKILL.md as a Jinja2 template
+The files are copied as they are. `scripts/ensure-skills.sh` copies each declared skill's files into the gateway's state directory on every deploy; nothing renders them first, so `SKILL.md` holds plain text.
 
-Use `{{ user.* }}` substitutions for any value that varies by user.
+## Declaring a skill
 
-### Anti-pattern
+Every skill is one row of [`scripts/skills/manifest.yaml`](../scripts/skills/manifest.yaml): its agent, its source directory, its files and any pinned fetch or setup step. `scripts/skills/reconcile.py --check` is the read-only check the deploy runs, and it goes red when a live skill drifts from its row. An agent's tool allowlist is host state and is not in the manifest; `docs/runbook.md` ("Skill declarations check") says how the check reads it.
 
-```markdown
-# Workout planner
+## Personal values
 
-You are helping Jane Doe plan their weekly workouts. Jane goes to Example Gym,
-trains 4x/week, focuses on push/pull splits, and is currently bulking.
-```
-
-This bakes in personal data — name, gym, schedule, goal. It won't pass `PRIVATE.md` audit. It won't be useful for anyone else.
-
-### Pattern
-
-```markdown
-# Workout planner
-
-You are helping {{ user.name }} plan their weekly workouts.
-
-Their context:
-- Gym: {{ user.workout.gym | default("not specified") }}
-- Schedule: {{ user.workout.schedule | default("3x/week") }}
-- Goal: {{ user.workout.goal | default("general fitness") }}
-- Training style preference: {{ user.workout.style | default("balanced") }}
-
-Always respect their preferences. Suggest progressive overload. Track sessions
-in `~/.life/journal/workouts/`.
-```
-
-The skill works for anyone. Users with no `workout` context get sensible defaults. Users with rich context get a personalized assistant.
-
-## defaults.yaml
-
-Defines what each placeholder should fall back to. Example:
-
-```yaml
-# skills/workout-log/defaults.yaml
-workout:
-  gym: "not specified"
-  schedule: "3x/week"
-  goal: "general fitness"
-  style: "balanced"
-```
-
-The intent is that these defaults merge with user-provided values, so a user only specifies what differs. No tool in this repository does that merge yet.
-
-## The user-context schema
-
-The convention is one user-context file that holds every personal value. No tool in this repository writes it yet, so it is created by hand. It looks like:
-
-```yaml
-identity:
-  name: "Jane Doe"
-  email: "jane@example.com"
-  timezone: "Europe/Dublin"
-  language: "en"
-
-workout:
-  gym: "PureGym Camden"
-  schedule: "4x/week"
-  goal: "strength"
-  style: "5-3-1"
-
-nutrition:
-  constraints: ["dairy-free"]
-  cuisine_preference: "mediterranean"
-
-# ... etc for any skill that needs context
-```
-
-The convention is that every skill reads from this file. There is exactly one place to update a personal value, and every skill picks it up automatically.
+Keep personal values out of the repo. Do not write a personal value into `SKILL.md`. Personal data belongs on the host, outside this repository.
 
 ## Adding a new skill
 
@@ -99,38 +31,18 @@ The convention is that every skill reads from this file. There is exactly one pl
    mkdir -p skills/your-skill/
    ```
 
-3. **Write `SKILL.md` as a Jinja2 template.** Reference `{{ user.* }}` for any user-specific value.
+3. **Write `SKILL.md` and `README.md`.** The README says what the skill does and what it reads.
 
-4. **Write `defaults.yaml`** with sensible defaults for every placeholder.
+4. **Add its row** to `scripts/skills/manifest.yaml`, then run `python3 scripts/skills/reconcile.py --check` to confirm the row matches the repo.
 
-5. **Write `README.md`** explaining what the skill does and what user-context fields it expects.
-
-6. **Audit against `PRIVATE.md`.** Run:
+5. **Audit against `PRIVATE.md`.** Run:
 
    ```bash
    gitleaks detect --source skills/your-skill/
    ```
 
-7. **Check every placeholder has a default.** Each `{{ user.* }}` in `SKILL.md` needs a matching key in `defaults.yaml`. No render-test script exists in this repository yet, so compare the two files by hand.
-
-8. **Open a PR** with `feat(skills): add your-skill` as the commit subject.
-
-## Skills that genuinely can't be templated
-
-Some skills encode such specific personal context that templating them defeats the point. Examples might be a financial-advisor skill referencing your real brokerage accounts, or a relationships-tracking skill referencing specific people in your life.
-
-**These don't go in this repo.** Keep them in your private `~/.openclaw/workspace/skills/` only. They'll work on your deployment; they won't be in the public template.
-
-If you want a personal-skills overlay strategy (separate private repo that mounts alongside the public skills directory at deploy time), open an issue — happy to discuss the pattern but not in scope for v0.x.
+6. **Open a PR** with `feat(skills): add your-skill` as the commit subject.
 
 ## OpenClaw skill conventions
 
-This template's parameterization layer sits on top of OpenClaw's own skill model. For the underlying primitives — how OpenClaw discovers, scopes, and routes skills — refer to [OpenClaw's docs](https://docs.openclaw.ai/).
-
-Important from OpenClaw: **workspace skills are cached at gateway startup**. After installing or editing a skill, restart the gateway:
-
-```bash
-docker compose -p openclaw restart openclaw-gateway
-```
-
-Nothing in this repository restarts the gateway for you, so run this command yourself after you install or edit a skill.
+This repo's skill rows sit on top of OpenClaw's own skill model. For the underlying primitives (how OpenClaw discovers, scopes and routes skills), see [OpenClaw's docs](https://docs.openclaw.ai/).

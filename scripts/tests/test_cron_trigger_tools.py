@@ -19,11 +19,11 @@ import trigger_tools
 
 
 def test_the_mail_gate_on_the_gmail_only_reader_row_is_a_bad_manifest(tmp_path):
-    # The pairing the runbook rules out: mail.js runs door.py through exec, and
+    # The pairing the runbook rules out: a gate that runs door.py through exec, and
     # the reader row allows only its two Gmail reads.
     declared = yaml.safe_load(reconcile.MANIFEST.read_text())
     (row,) = [j for j in declared["jobs"] if j["name"] == "needs-you-mail-reader"]
-    path, source = "gates/needs-you-mail/mail.js", "scripts/doc-door-gate/mail.js"
+    path, source = "gates/needs-you-mail/scan.js", "scripts/doc-door-gate/scan.js"
     row["trigger"] = {
         "script": f"/home/node/.openclaw/{path}",
         "source": source,
@@ -34,7 +34,7 @@ def test_the_mail_gate_on_the_gmail_only_reader_row_is_a_bad_manifest(tmp_path):
         r = box.run(mode)
         assert r.returncode == 2, r.stdout + r.stderr
         assert (
-            "needs-you-mail-reader: trigger scripts/doc-door-gate/mail.js calls exec,"
+            "needs-you-mail-reader: trigger scripts/doc-door-gate/scan.js calls exec,"
             " which turn.tools" in r.stderr
         ), r.stderr
     assert box.writes() == []

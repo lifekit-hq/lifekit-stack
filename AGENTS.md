@@ -56,7 +56,7 @@ Host-level changes use the `denys` account (sudo); see `docs/stack-reference.md`
   runbook "Host firewall (nftables)"), `docker-builder-gc.sh` and `tmp-scratch-policy.sh` (both need
   an operator step, see the runbook), `memory-audit/`, `quota-share/` (read-only report; see its
   README), `identity/` (scripted Logto admin), `ledger-persona/`.
-- `skills/`: Jinja2-templated workspace skills (`{{ user.* }}` placeholders, never personal data).
+- `skills/`: system workspace skills, copied as they are; each is one row of `scripts/skills/manifest.yaml`. Never personal data.
   `defaults/`: agent workspace defaults (the AGENTS.md contract, modules.yaml, openclaw config).
 - Runbooks and specs: [docs/runbook.md](docs/runbook.md), [docs/platform-contract.md](docs/platform-contract.md),
   [docs/secrets.md](docs/secrets.md), [docs/secrets-runbook.md](docs/secrets-runbook.md),
@@ -116,4 +116,4 @@ No path holds a merge. Only a merge that runs a destructive migration waits for 
   Dependabot proposes Docker Hub images only. An update of an image in `.github/dependabot-hold.txt` (wger and PowerSync
   migrate their database on start; a Python base update is a Python version jump CI does not test) never merges itself: the Hold job labels it `held` (runbook "Updating held images").
 - Personal-AI discussions touch personal data. Treat details others share in issues with discretion,
-  and keep names, IDs, schedules and account details out of the repo: skills are `{{ user.* }}` templated.
+  and keep names, IDs, schedules and account details out of the repo: skills hold no personal values.
