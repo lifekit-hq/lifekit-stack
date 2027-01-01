@@ -617,11 +617,11 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-intake-
 #
 # compose/openclaw-gateway/state-plugins.txt names the official plugins the
 # platform patch enables that the gateway image does not ship (docs/runbook.md,
-# "Official plugins in the state dir"). Each one the running gateway lacks,
-# holds at another version than its core, or holds with its dependencies
-# missing (a restored copy has no node_modules), is installed here at the core's own
-# version, before the patch enables it; --no-enable leaves enablement and the
-# allow list to the patch. A running gateway hot-loads a new install
+# "Official plugins in the state dir"). Each one the running gateway lacks, holds
+# at another version than its core, or holds with its dependencies missing (a
+# restored copy has no node_modules), is installed here at the core's own version,
+# before the patch enables it; --no-enable leaves enablement and the allow list
+# to the patch. A running gateway hot-loads a new install
 # but does not offer its tools until it restarts (OpenClaw 2026.12.14 on a state
 # copy: a new web search provider stayed out of tools.effective after the
 # install, the patch and `plugins reload`, and was there after a restart), so
