@@ -2386,7 +2386,7 @@ it. A Skip press, where an app shows one, reaches an ordinary question as `no_an
 prompt is the gateway's approval, which names every address and attachment the mail goes to ("Mail gate"); Kit reads the
 message, checks the address and thread and sends once, the owner taps Allow once, and Kit closes the entry. The approval never shows the mail's words, so a
 `Send` that did not come from a Decide question showing them (a typed `<n> A`, or an entry whose ask holds no body) first gets one
-more `ask_user` with the words and no address, as `skills/needs-you/SKILL.md` says. A wait lasts up to 900 seconds and is
+more `ask_user` (id `send`) with the words, as `skills/needs-you/SKILL.md` says. A wait lasts up to 900 seconds and is
 lost when the gateway restarts; the decision then stays open and the next digest raises it again. A button
 of a digest sent before this change (`ny:<entry>:<letter>`, `ny:all`, `ny:back`) is answered by the
 `needs-you` skill, and so is the old brief's `ny:open`, with "out of date, tap Decide"; neither changes anything.

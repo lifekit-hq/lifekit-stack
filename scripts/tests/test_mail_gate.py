@@ -219,6 +219,38 @@ def test_a_list_too_long_for_the_approval_is_refused_never_cut():
     assert "requireApproval" not in got
 
 
+LOGGED = r"""
+const [plugin, params] = process.argv.slice(1);
+const hooks = {}; const lines = [];
+(await import(plugin)).default.register({ on: (n, f) => { hooks[n] = f; }, logger: { info: (m) => lines.push(m), warn: (m) => lines.push(m) } });
+await hooks.before_tool_call({ toolName: "google-workspace__send_gmail_message", params: JSON.parse(params) }, { agentId: "kit", sessionKey: "agent:kit:main" });
+process.stdout.write(JSON.stringify(lines));
+"""
+
+
+@needs_node
+def test_a_send_refused_as_too_long_logs_no_approval_asked():
+    # The probe and the runbook read "asked for approval" as the gate asking the owner.
+    many = ", ".join(f"person{i}@example.com" for i in range(60))
+    r = subprocess.run(
+        [
+            NODE,
+            "--input-type=module",
+            "-e",
+            LOGGED,
+            (PLUGIN / "index.js").as_uri(),
+            json.dumps({"to": many}),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "MAIL_GATE_TRUSTED_RECIPIENTS": "/nonexistent"},
+    )
+    lines = json.loads(r.stdout)
+    assert not any("asked for approval" in line for line in lines)
+    assert any("does not fit the approval" in line for line in lines)
+
+
 @needs_node
 def test_a_padded_display_name_cannot_push_an_address_out_of_the_approval():
     (got,) = play(before(send(to=f"{'X' * 600} <{ADDRESS}>")))

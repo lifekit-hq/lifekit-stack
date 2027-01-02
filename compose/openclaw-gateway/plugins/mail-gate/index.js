@@ -101,7 +101,6 @@ function register(api) {
     try {
       const d = gate.decide(ctx?.agentId, ctx?.sessionKey, event?.params);
       if (d.approve) {
-        log(`asked for approval of a send by agent ${ctx?.agentId ?? "unknown"}`);
         const { agentId, sessionKey } = ctx;
         const { addresses, attachments } = d.approve;
         const approval = approvalFor(d.approve);
@@ -109,6 +108,7 @@ function register(api) {
           log(`refused a send by agent ${agentId ?? "unknown"}: its list does not fit the approval`);
           return { block: true, blockReason: refusal(TOO_LONG) };
         }
+        log(`asked for approval of a send by agent ${agentId ?? "unknown"}`);
         return {
           requireApproval: {
             ...approval,

@@ -197,8 +197,8 @@ entry's id, or their own wording of the reply), and only then:
   their own wording). The approval shows the addresses and attachments, never the words, so the owner
   must have read them first. When the yes did not come from a Decide question that showed the words
   (a typed `<n> A` or their own wording, or an entry whose ask holds no body), first ask once with
-  `ask_user`: `id` `decision`, a question with the mail's words word for word, each `//` part on its own
-  line, and no mail address and no `(call <id>)` (`Send this reply to <sender's name>: <the body>?`), options `Send` and
+  `ask_user`: `id` `send`, a question with the mail's words word for word, each `//` part on its own
+  line, whatever addresses they hold (the approval names the addresses the mail goes to) and no `(call <id>)` (`Send this reply to <sender's name>: <the body>?`), options `Send` and
   `Skip`. Only its `Send` carries on to the send; `Skip` closes the entry and sends nothing. Name every
   address in `to` and `cc`, never `reply_all`. A run with no chat to ask in (a scheduled run, a
   subagent) cannot send.
