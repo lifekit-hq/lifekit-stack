@@ -54,8 +54,8 @@ The deploy then does:
    gateway is touched), stops the gateway, runs
    `doctor --fix --non-interactive` with the new image against the live
    state (config rewrite, SQLite migrations, official-plugin re-pin), then
-   recreates the gateway and runs `openclaw doctor`, `health`,
-   `channels status`. Read that log.
+   recreates the gateway and polls `/readyz` (up to 180s; a miss fails the deploy),
+   then prints `openclaw channels status --probe` for the log. Read that log.
 2. deploy-openclaw.sh then runs one real agent turn for `kit` (`SMOKE_AGENTS`
    overrides) in a throwaway `deploy-smoke-<agent>-<time>` session, which it deletes
    (`openclaw sessions delete`, the Control UI's delete) as soon as the turn ends, pass
@@ -844,8 +844,9 @@ gateway stopped and stay `run --rm`.
 
 #### openclaw-cli shares the gateway's PID namespace
 
-The deploy's `doctor`, `health` and `channels status` run in `openclaw-cli`,
-which shares the gateway's network namespace and so its hostname. It shares the
+`openclaw-cli` is the on-demand CLI service people run by hand (the deploy only
+reattaches it). It
+shares the gateway's network namespace and so its hostname. It shares the
 gateway's PID namespace too (`pid: service:openclaw-gateway`), as OpenClaw's own
 compose does since 2026.12.1 (OpenClaw docs, `install/docker/compose-operations`).
 OpenClaw takes a state lock written under its own container hostname from another
@@ -6231,14 +6232,16 @@ workflow, so a failure turns only that project's run red and never the platform'
 This repository is public, so the Deploy to VPS job log is too. The Deploy step of
 `.github/workflows/deploy.yml` pipes `deploy.sh`'s stdout and stderr (and that of
 `deploy-openclaw.yml`, `deploy-openclaw.sh`'s) through
-a `sed` that rewrites two kinds of personal identifier before a line reaches
+a `sed` that rewrites three kinds of personal identifier before a line reaches
 GitHub:
 
 - an email address becomes `<email>`. OpenClaw names an OAuth auth profile by
   its account, so `openclaw secrets audit` and `openclaw doctor` print
   `openai:<email>`;
 - a chat peer id after `:direct:`, `:group:`, `:channel:` or `:dm:` becomes
-  `<id>`, as in doctor's `agent:kit:telegram:direct:<id>`.
+  `<id>`, as in doctor's `agent:kit:telegram:direct:<id>`;
+- a Telegram bot handle after `bot:@` becomes `bot:@<bot>`: `openclaw channels status
+  --probe`, which the deploy runs, adds it to each account line.
 
 To see a real value, run the command that printed it on the VPS, for example
 `docker exec openclaw-openclaw-gateway-1 openclaw secrets audit --allow-exec`;
@@ -6483,10 +6486,11 @@ Then revert the move on `main`, or the next CI deploy moves them again. Verify t
 same way, with `GW=compose-openclaw-gateway-1`, and check that
 `docker ps -a -q --filter label=com.docker.compose.project=openclaw` prints nothing.
 
-**Gateway stop time.** `openclaw-gateway` has `stop_grace_period: 330s`, OpenClaw's
-own stop policy for a non-systemd supervisor. A recreate, `compose stop` or
-`docker stop` of the gateway can therefore take up to about 5.5 minutes when work
-is in flight: it drains active sessions, then releases its owner lease. With
+**Gateway stop time.** `openclaw-gateway` has `stop_grace_period: 340s`, OpenClaw's
+documented stop grace period for a non-systemd supervisor. A recreate, `compose stop` or
+`docker stop` of the gateway can therefore take up to about 5.7 minutes when work
+is in flight: it saves restart markers, cancels active work (it does not wait for
+model replies), then releases its owner lease. With
 Docker's 10s default a draining gateway was killed with the lease still live, and
 the next container (new hostname) could not start for 300s. Idle, the stop is
 still seconds. Compose applies the grace period stored on the *old* container
@@ -12212,16 +12216,16 @@ Total recovery time: ~30 minutes if your backups are current.
 
 ## Health check chain
 
-When the OpenClaw phases run, the deploy runs these checks after a 30-second settle (`scripts/deploy-openclaw.sh`):
+When the OpenClaw phases run, the deploy polls the gateway's `/readyz` (`scripts/deploy-openclaw.sh`), up to 180 seconds:
 
 ```bash
-cd /srv/lifekit-stack/compose/openclaw    # compose project `openclaw`
-docker compose --profile cli run --rm -T openclaw-cli openclaw doctor
-docker compose --profile cli run --rm -T openclaw-cli openclaw health
-docker compose --profile cli run --rm -T openclaw-cli channels status
+GW=openclaw-openclaw-gateway-1
+source /srv/lifekit-stack/scripts/lib/openclaw-gateway.sh   # sets OPENCLAW_READYZ_PROBE
+docker exec "$GW" node -e "$OPENCLAW_READYZ_PROBE"   # exits 0 on HTTP 200
+docker exec "$GW" openclaw channels status --probe   # prints each account's state
 ```
 
-A failing check prints a "reported issues" line and does not stop the deploy, so read the deploy log after each run. The smoke phase then sends one real agent turn per runtime. Manual `git revert` + re-deploy is the v0.x rollback path; auto-revert is on the v1 roadmap.
+`/readyz` answers 200 only once admission is ready and every configured channel account passes its deep readiness check; a miss fails the deploy. `channels status --probe` only prints the account lines for the log (it exits 0 for an unhealthy account), so read it when `/readyz` misses. The smoke phase then sends one real agent turn per runtime. Manual `git revert` + re-deploy is the v0.x rollback path; auto-revert is on the v1 roadmap.
 
 ## When to scale up
 

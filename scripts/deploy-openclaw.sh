@@ -14,8 +14,8 @@
 #   up         move the services out of the platform project (once), `up -d`
 #              the openclaw project, recreate a service whose config changed
 #   configure  state-dir plugins, platform.patch.json, gateway secrets
-#   post-up    cli reattach, stuck sessions, skills, agents, persona blocks,
-#              doctor / health / channels status
+#   post-up    cli reattach, skills, agents, persona blocks,
+#              /readyz and channels status --probe
 #   smoke      one real agent turn per runtime, then the post-upgrade smoke
 #
 # Re-runnable. Idempotent. Takes the host lock (scripts/lib/deploy-lock.sh).
@@ -797,9 +797,8 @@ if [[ "${GATEWAY_RECREATED}" -eq 1 ]]; then openclaw_await_gateway_started; fi
 # a brand-new one-off container in its own network namespace, so its loopback
 # is not the running gateway's and every reload failed with "Gateway not
 # reachable at ws://127.0.0.1:18789 (ECONNREFUSED)". `exec` instead runs
-# inside the running gateway container itself, sharing its netns, same as the
-# stuck-session reset below - no --profile cli / openclaw-cli detour needed
-# since exec doesn't need a second container to share that namespace with.
+# inside the running gateway container itself, sharing its netns, so no
+# --profile cli / openclaw-cli detour is needed.
 # `secrets audit` proves every SecretRef resolves and lists plaintext
 # credentials, never a value, for scripts/openclaw-secrets-audit.py to judge (the
 # audit exits 0 on plaintext; pipefail keeps its exit). It also `exec`s into the
@@ -871,44 +870,6 @@ if [[ "${CLI_STATE}" == "running" ]]; then
 else
   say "openclaw-cli persistent container is ${CLI_STATE}; not started (on-demand only)"
 fi
-
-# ─── Reset stuck agent sessions ───────────────────────────────────────────────
-#
-# Killing the gateway mid-conversation (every deploy) leaves agent sessions
-# as status=running. The next inbound message hits that session key, finds it
-# "running", and the gateway won't start a fresh conversation — so the agent
-# goes silent until the session is manually cleared. Reset any stuck sessions
-# immediately after the gateway starts so the first post-deploy message always
-# gets a clean session.
-say "resetting stuck agent sessions (running → aborted)"
-openclaw_compose exec -T openclaw-gateway \
-  python3 -c "
-import json, glob, os, sys
-stores = glob.glob('/home/node/.openclaw/agents/*/sessions/sessions.json')
-total = 0
-for path in stores:
-    try:
-        with open(path) as f:
-            data = json.load(f)
-        changed = 0
-        for key, val in data.items():
-            if isinstance(val, dict) and val.get('status') == 'running':
-                val['status'] = 'done'
-                val['abortedLastRun'] = True
-                changed += 1
-        if changed:
-            with open(path, 'w') as f:
-                json.dump(data, f, indent=2)
-            agent = os.path.basename(os.path.dirname(os.path.dirname(path)))
-            print(f'  {agent}: reset {changed} stuck session(s)')
-            total += changed
-    except Exception as e:
-        print(f'  warning: {path}: {e}', file=sys.stderr)
-if total == 0:
-    print('  no stuck sessions found')
-else:
-    print(f'  total: {total} session(s) reset')
-" || echo "(session reset reported issues — review above)"
 
 # ─── Skill native-deps install ───────────────────────────────────────────────
 #
@@ -1023,26 +984,24 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-intake-
 # The health-claw MCP service no longer exists (removed in the v2 cutover);
 # health runs as Kit's workspace skills, not an MCP server.
 
-# ─── Health checks ───────────────────────────────────────────────────────────
+# ─── Readiness checks ────────────────────────────────────────────────────────
 #
-# Wait 30s instead of 10s: Telegram channels have a 120s connect-grace period
-# but are typically connected within 15-20s. 30s gives them time to show as
-# "connected" in the channels status output so the deploy log is useful.
+# OpenClaw's own gate (docs/gateway/health.md, docs/install/docker/compose-operations):
+# /readyz answers 200 only once admission is ready and the configured channel
+# accounts pass deep readiness checks, so a poll of it replaces a fixed sleep and
+# overlapping CLI polls, and a miss fails the deploy. `channels status --probe`
+# (docs/cli/channels.md) only prints each account's state: the CLI exits 0 for an
+# unhealthy account, so it is not a gate, and runs for the deploy log, also after
+# a miss (health.md's readiness table says to read it when a channel fails).
+# Nothing here sends to a chat.
 
-say "Waiting 30s for services and Telegram channels to settle"
-sleep 30
-
-say "openclaw doctor"
-openclaw_compose --profile cli run --rm -T openclaw-cli \
-  doctor || echo "(doctor reported issues — review above)"
-
-say "openclaw health"
-openclaw_compose --profile cli run --rm -T openclaw-cli \
-  health || echo "(health reported issues — review above)"
-
-say "openclaw channels status"
-openclaw_compose --profile cli run --rm -T openclaw-cli \
-  channels status || echo "(channels status reported issues — review above)"
+say "waiting for the gateway to be ready (/readyz, up to 180s)"
+if ! openclaw_poll_gateway_probe "${OPENCLAW_READYZ_PROBE}" 180; then
+  fail_later "openclaw-gateway did not answer /readyz with 200 within 180s (admission or a channel account is not ready; channels status below)"
+fi
+say "openclaw channels status --probe (log only)"
+openclaw_compose exec -T openclaw-gateway openclaw channels status --probe \
+  || warn "openclaw channels status --probe failed (the /readyz result above decides the deploy)"
 
 }
 

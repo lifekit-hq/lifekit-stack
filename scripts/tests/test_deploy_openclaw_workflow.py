@@ -199,7 +199,7 @@ def test_the_log_mask_is_the_platform_deploys():
         if "-e '" in line
     ]
     assert mask(OPENCLAW) == mask(PLATFORM)
-    assert len(mask(OPENCLAW)) == 2
+    assert len(mask(OPENCLAW)) == 3
 
 
 def test_the_deploy_step_runs_the_openclaw_script_masks_an_address_and_fails_with_it(

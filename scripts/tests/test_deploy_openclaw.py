@@ -202,6 +202,8 @@ case " $* " in
     n=$(cat "$STARTUP_COUNT" 2>/dev/null || echo 0)
     echo $((n + 1)) > "$STARTUP_COUNT"
     exit 1 ;;
+  *" exec -T openclaw-gateway node -e "*"/readyz"*) [ -z "$READYZ_DOWN" ] || exit 1 ;;
+  *" channels status --probe"*) [ -z "$CHANNELS_PROBE_FAIL" ] || { echo "telegram: down" >&2; exit 1; } ;;
   *" --dry-run "*) [ -z "$DRY_RUN_REJECT" ] || { echo rejected >&2; exit 1; } ;;
   *" config patch --stdin "*) [ -z "$PATCH_NEEDS_RESTART" ] || echo "Restart the gateway to apply." ;;
   *" secrets reload "*)
@@ -934,7 +936,7 @@ def test_prepare_creates_the_scout_share_and_kits_mountpoints(env, tmp_path):
 
 
 def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path):
-    # post_up waits 30s for Telegram; the stub makes it instant.
+    # post_up polls /readyz with a sleep between tries; the stub makes it instant.
     stub(Path(env["PATH"].split(":")[0]) / "sleep", "#!/bin/sh\nexit 0\n")
     r = run_phases(env, [p for p in PHASES if p != "modules"])
     assert r.returncode == 0, r.stdout + r.stderr
@@ -959,7 +961,7 @@ def test_every_openclaw_phase_drives_the_openclaw_project_and_file(env, tmp_path
         "build openclaw-gateway",
         "up -d",
         "exec -T openclaw-gateway openclaw secrets reload --timeout 120000",
-        "--profile cli run --rm -T openclaw-cli channels status",
+        "exec -T openclaw-gateway openclaw channels status --probe",
         "--profile cli stop openclaw-cli openclaw-gateway",
     ):
         assert args in ran, args
@@ -1230,12 +1232,10 @@ def test_post_up_installs_the_skills_before_the_doc_door_job_and_the_health_chec
         out.index("declared agents ->")
         < out.index("declared skills ->")
         < out.index("doc-door job ->")
-        < out.index("openclaw doctor")
+        < out.index("waiting for the gateway to be ready")
     )
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
-    assert calls.index("doc-door job: door.py present") < calls.index(
-        "openclaw-cli doctor"
-    )
+    assert calls.index("doc-door job: door.py present") < calls.index("/readyz")
 
 
 def test_post_up_installs_the_video_eval_skill_into_kits_workspace(env, tmp_path):
@@ -1279,7 +1279,7 @@ def test_post_up_skill_install_failure_fails_the_deploy_but_not_the_phase(
     assert not (state / "skills/youtube-transcript/yt-dlp").exists()
     # The rest of post_up still ran.
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
-    assert "openclaw-cli channels status" in calls
+    assert "openclaw channels status --probe" in calls
 
 
 SHARED_BLOCKS = ("dev-problems", "a2a-envelope", "receipts", "standing-intents")
@@ -1306,7 +1306,7 @@ def test_post_up_installs_the_shared_persona_blocks_then_checks_them(env, tmp_pa
     # After the agent installs that rewrite a SOUL.md, before the health checks.
     assert out.index("declared skills ->") < out.index("shared persona blocks ->")
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
-    assert "openclaw-cli doctor" in calls
+    assert "/readyz" in calls
 
 
 def test_post_up_skips_the_shared_persona_blocks_on_a_box_without_agents(env, tmp_path):
@@ -1327,7 +1327,7 @@ def test_a_failed_shared_persona_block_install_fails_the_deploy_not_the_phase(
     assert failures == ["shared persona blocks install failed (output above)"]
     assert "agent 'kit': no SOUL.md" in r.stderr
     calls = Path(env["DOCKER_CALL_LOG"]).read_text()
-    assert "openclaw-cli channels status" in calls
+    assert "openclaw channels status --probe" in calls
 
 
 def test_shared_persona_block_drift_after_the_install_fails_the_deploy(env, tmp_path):

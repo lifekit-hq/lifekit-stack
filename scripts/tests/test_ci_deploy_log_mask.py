@@ -95,6 +95,14 @@ def test_profile_address_and_chat_id_are_masked_on_both_streams(tmp_path, deploy
     assert "session agent:kit:telegram:direct:<id>. The record" in log
 
 
+def test_a_probed_telegram_bot_handle_is_masked(tmp_path, deploy):
+    line = "- Telegram kit: enabled, configured, running, connected, bot:@jane_ops_bot, token:config"
+    result = run_step(tmp_path, deploy, stdout_lines=[line])
+
+    assert "jane_ops_bot" not in result.stdout
+    assert "bot:@<bot>, token:config" in result.stdout
+
+
 def test_lines_without_an_address_pass_unchanged(tmp_path, deploy):
     lines = [
         "#6 [ 1/23] FROM ghcr.io/openclaw/openclaw:2026.12.2@sha256:"
