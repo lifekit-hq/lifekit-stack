@@ -18,6 +18,86 @@ below it is the manually maintained pre-release history (kept verbatim).
 
 ---
 
+## [0.3.1](https://github.com/lifekit-hq/lifekit-stack/compare/v0.3.0...v0.3.1) (2027-01-02)
+
+
+### Features
+
+* **app-watchdog:** keep the Infinitary app running on the box and let Kit start it ([#1424](https://github.com/lifekit-hq/lifekit-stack/issues/1424)) ([d352254](https://github.com/lifekit-hq/lifekit-stack/commit/d3522547d82f463ae21d3321f78b6b5848381e9f))
+* **ci:** let routine Dependabot updates merge once green ([#1406](https://github.com/lifekit-hq/lifekit-stack/issues/1406)) ([b0eb0e0](https://github.com/lifekit-hq/lifekit-stack/commit/b0eb0e089b0e0249ea479212f8d6dd55efb38a62))
+* **cron:** save the rows Kit makes in a chat on the cron model ([#1415](https://github.com/lifekit-hq/lifekit-stack/issues/1415)) ([bd90062](https://github.com/lifekit-hq/lifekit-stack/commit/bd90062fd07ddc6b834a1f939e3c86710c26a319))
+* **errors:** add the error tracker and its door to the Inbox ([#1425](https://github.com/lifekit-hq/lifekit-stack/issues/1425)) ([cd76ac9](https://github.com/lifekit-hq/lifekit-stack/commit/cd76ac9a0972cd859067fe0b1274314522658e0a))
+* **errors:** give the stack's four services their error tracker DSNs ([#1444](https://github.com/lifekit-hq/lifekit-stack/issues/1444)) ([2622e18](https://github.com/lifekit-hq/lifekit-stack/commit/2622e18ce46b190185819ff9683a058392f12a90))
+* **errors:** report the stack's own services' errors to the tracker ([#1434](https://github.com/lifekit-hq/lifekit-stack/issues/1434)) ([042a669](https://github.com/lifekit-hq/lifekit-stack/commit/042a669c8bb91751de8c9b67896199a6bb77ece6))
+* **kit:** ask each open decision at most once a day, then file it for the Monday card ([#1402](https://github.com/lifekit-hq/lifekit-stack/issues/1402)) ([3831f0b](https://github.com/lifekit-hq/lifekit-stack/commit/3831f0bb5c75ae902bb4ba7a179cf229efdf2a70))
+* **kit:** name one goal step a day in the morning brief ([#1461](https://github.com/lifekit-hq/lifekit-stack/issues/1461)) ([679dac9](https://github.com/lifekit-hq/lifekit-stack/commit/679dac9ef0c338b0e411a95d9e8e64cd3390f572))
+* **kit:** send another agent's decision to the owner's Telegram as it opens ([#1447](https://github.com/lifekit-hq/lifekit-stack/issues/1447)) ([d01d6f7](https://github.com/lifekit-hq/lifekit-stack/commit/d01d6f75ca0e0d42169abbbbca1700e645397dd5))
+* **kit:** short bullet replies, with an overlong one sent back once ([#1448](https://github.com/lifekit-hq/lifekit-stack/issues/1448)) ([0dac801](https://github.com/lifekit-hq/lifekit-stack/commit/0dac8015538e5d9cc843780c7941a63aeb93ca4b))
+* **learnclaw:** apply an owner-approved session-goal or track change through record.py ([#1437](https://github.com/lifekit-hq/lifekit-stack/issues/1437)) ([ded095a](https://github.com/lifekit-hq/lifekit-stack/commit/ded095ad1c769e933fbf40a7f1e398dcf965d302))
+* **mail-gate:** skip the Send ask for trusted recipients, one yes per job ([#1431](https://github.com/lifekit-hq/lifekit-stack/issues/1431)) ([c68647c](https://github.com/lifekit-hq/lifekit-stack/commit/c68647c9d053c4bd09ed6dd423e2b1330d78b005))
+* **observability:** watch every API's errors and response time against S6 service levels ([#1435](https://github.com/lifekit-hq/lifekit-stack/issues/1435)) ([a7c511e](https://github.com/lifekit-hq/lifekit-stack/commit/a7c511e56d673aad4f8ee677a2bc88e95ac86cf0))
+* **openclaw:** add a signed-in browser for Kit on lifekit-vps ([#1445](https://github.com/lifekit-hq/lifekit-stack/issues/1445)) ([502b71b](https://github.com/lifekit-hq/lifekit-stack/commit/502b71b136d3a5f902379a20d653adcb4955d91d))
+* **openclaw:** let Kit watch an Instagram reel or video file, retire the video drop door ([#1421](https://github.com/lifekit-hq/lifekit-stack/issues/1421)) ([fef5b94](https://github.com/lifekit-hq/lifekit-stack/commit/fef5b946b626725a6117a5f42ce123f7bfdef957))
+* **openclaw:** show Kit's browser in the Desktop panel ([#1460](https://github.com/lifekit-hq/lifekit-stack/issues/1460)) ([1d2587e](https://github.com/lifekit-hq/lifekit-stack/commit/1d2587ecd6265fe1e6c379f6aa0697d3f9eb3e58))
+* **platform-contract:** fail a v1 service with no tracker DSN ([#1440](https://github.com/lifekit-hq/lifekit-stack/issues/1440)) ([c62b29e](https://github.com/lifekit-hq/lifekit-stack/commit/c62b29e9ec44f83c1cbbb02a303d6bc785028783))
+
+
+### Bug Fixes
+
+* **agents:** point agent pointers at the vault index and check defaults for missing vault paths ([#1422](https://github.com/lifekit-hq/lifekit-stack/issues/1422)) ([1645df9](https://github.com/lifekit-hq/lifekit-stack/commit/1645df9a8d325083f96623e61b98f456595a0852))
+* **alerts:** page only for declared service containers and sweep exited crew containers ([#1404](https://github.com/lifekit-hq/lifekit-stack/issues/1404)) ([d7fd35d](https://github.com/lifekit-hq/lifekit-stack/commit/d7fd35d7a881f8601faa04eb1df55fb63fe665e4))
+* **cron:** declare the learning rows' pause until 3 Jan 2027 ([#1442](https://github.com/lifekit-hq/lifekit-stack/issues/1442)) ([17b84b2](https://github.com/lifekit-hq/lifekit-stack/commit/17b84b2f7bf8f0cb9658f175b33e88f847007187))
+* **cron:** leave the rows Kit makes in a chat off the deploy's model check ([#1409](https://github.com/lifekit-hq/lifekit-stack/issues/1409)) ([228f116](https://github.com/lifekit-hq/lifekit-stack/commit/228f116f44c09917e3fcbd0facd01c0265525a39))
+* **cron:** let apply --since read a row with paused_until ([#1443](https://github.com/lifekit-hq/lifekit-stack/issues/1443)) ([afe6fc9](https://github.com/lifekit-hq/lifekit-stack/commit/afe6fc94539011109d00b19f4ab8db66f12aed26))
+* **cron:** send each row's failure alert from its agent's own bot ([#1416](https://github.com/lifekit-hq/lifekit-stack/issues/1416)) ([bb47055](https://github.com/lifekit-hq/lifekit-stack/commit/bb47055a732661c689b60b5838ba72c2a19bb366))
+* **deploy:** keep the VPS checkout fetchable by every account in its group ([#1455](https://github.com/lifekit-hq/lifekit-stack/issues/1455)) ([1afd9ef](https://github.com/lifekit-hq/lifekit-stack/commit/1afd9ef2dd15aecd0bf93bef992eb0839b8a7067))
+* **deploy:** let main's deploys run beside a pull request's OpenClaw rehearsal ([#1418](https://github.com/lifekit-hq/lifekit-stack/issues/1418)) ([a687ff9](https://github.com/lifekit-hq/lifekit-stack/commit/a687ff9858c27dd733702b4dced507c0a3acdd48))
+* **docker:** treat a docker run of a service's image as crew in limits and budgets ([#1414](https://github.com/lifekit-hq/lifekit-stack/issues/1414)) ([5e36ae7](https://github.com/lifekit-hq/lifekit-stack/commit/5e36ae7b6e6b6af1e9a0ce7228dc2deb290c8621))
+* **guard:** hold git in the VPS checkout unless the deploy account runs it ([#1457](https://github.com/lifekit-hq/lifekit-stack/issues/1457)) ([7be972f](https://github.com/lifekit-hq/lifekit-stack/commit/7be972f7a37a85da0ee0c3cb79c40fa278d29dac))
+* **identity:** drop basket's removed fleet scopes and verify catalog add ([#1410](https://github.com/lifekit-hq/lifekit-stack/issues/1410)) ([54dbb79](https://github.com/lifekit-hq/lifekit-stack/commit/54dbb79e1febee265745a089a60844568184be10))
+* **kit-relay:** log the cut count on a refused steps or day read ([#1441](https://github.com/lifekit-hq/lifekit-stack/issues/1441)) ([211dee6](https://github.com/lifekit-hq/lifekit-stack/commit/211dee691e754d59cc9b37af22ab167b4f4881e3))
+* **kit:** allow the screen tool so Kit can show the Browser panel ([#1454](https://github.com/lifekit-hq/lifekit-stack/issues/1454)) ([012ead2](https://github.com/lifekit-hq/lifekit-stack/commit/012ead2394e8423080d40b3f1070d7bcaf5ea630))
+* **kit:** end a list before the line after it in rich Telegram messages ([#1412](https://github.com/lifekit-hq/lifekit-stack/issues/1412)) ([c54552e](https://github.com/lifekit-hq/lifekit-stack/commit/c54552e1d8d877b2dc65190d82b364eaa525271c))
+* **kit:** hold the word cap on drafts and plans too ([#1452](https://github.com/lifekit-hq/lifekit-stack/issues/1452)) ([daa3db5](https://github.com/lifekit-hq/lifekit-stack/commit/daa3db5f5449b928ad179f7552687f8e8d3d363e))
+* **kit:** keep Kit's Telegram messages to 10 lines at the gateway ([#1398](https://github.com/lifekit-hq/lifekit-stack/issues/1398)) ([6fef853](https://github.com/lifekit-hq/lifekit-stack/commit/6fef8539c10da3d59d682d86000f59f9864c014f))
+* **kit:** leave an unlogged week's gym and food counts out of the reviews ([#1359](https://github.com/lifekit-hq/lifekit-stack/issues/1359)) ([f513582](https://github.com/lifekit-hq/lifekit-stack/commit/f5135829d6bcda05c49421e7d1fd71c8b5ba336d))
+* **kit:** let no single Decide tap send a mail past the mail gate ([#1408](https://github.com/lifekit-hq/lifekit-stack/issues/1408)) ([a7da864](https://github.com/lifekit-hq/lifekit-stack/commit/a7da8640aa9d898583fc24017a7587fe6f47ab85))
+* **kit:** let the needs-you digest record its asks after the send ([#1469](https://github.com/lifekit-hq/lifekit-stack/issues/1469)) ([29a38c4](https://github.com/lifekit-hq/lifekit-stack/commit/29a38c400b7911c7ca72cce88008c7134e243910))
+* **kit:** skip a referral ask once its posting deadline has passed ([#1463](https://github.com/lifekit-hq/lifekit-stack/issues/1463)) ([caf12d3](https://github.com/lifekit-hq/lifekit-stack/commit/caf12d361d8212bfa323688698478aa090cfbb3b))
+* **learnclaw:** tell a refused sync key from a PC that is off in the morning line ([#1453](https://github.com/lifekit-hq/lifekit-stack/issues/1453)) ([11e8243](https://github.com/lifekit-hq/lifekit-stack/commit/11e824315eb1a0848e49ebb320c1f67ba4adbf38))
+* **learnharness-sync:** tell a PC that is off from a refused key ([#1450](https://github.com/lifekit-hq/lifekit-stack/issues/1450)) ([da963a6](https://github.com/lifekit-hq/lifekit-stack/commit/da963a6cf5e4fd4af80f57d8db83579fadbedb0d))
+* **mail-gate:** read a Send question's addresses as the owner sees them ([#1465](https://github.com/lifekit-hq/lifekit-stack/issues/1465)) ([ca3e707](https://github.com/lifekit-hq/lifekit-stack/commit/ca3e70716806aa79645f117aa5f0dda9801b6553))
+* **observability:** page when a host check timer's run fails ([#1403](https://github.com/lifekit-hq/lifekit-stack/issues/1403)) ([5b4c4b7](https://github.com/lifekit-hq/lifekit-stack/commit/5b4c4b70d4215dd581ed16dd80944ef997af2d54))
+* **openclaw-auth:** quiet the API credit alerts while OpenClaw runs on the subscription ([#1401](https://github.com/lifekit-hq/lifekit-stack/issues/1401)) ([1ad8a63](https://github.com/lifekit-hq/lifekit-stack/commit/1ad8a63df56e42746aedd23d5e2f7448c6d7caa6))
+* **openclaw:** delete each check turn's session as soon as it ends ([#1468](https://github.com/lifekit-hq/lifekit-stack/issues/1468)) ([de3ae9f](https://github.com/lifekit-hq/lifekit-stack/commit/de3ae9f2943e28bee49c46350e355758f0423bf6))
+* **openclaw:** end a reel watch within 5 minutes and delete its download however it stops ([#1432](https://github.com/lifekit-hq/lifekit-stack/issues/1432)) ([c1b6ba1](https://github.com/lifekit-hq/lifekit-stack/commit/c1b6ba12ff35583d1617b07520fd40c763b05795))
+* **openclaw:** gate the OpenClaw deploy on /readyz, drop the stuck-session reset ([#1471](https://github.com/lifekit-hq/lifekit-stack/issues/1471)) ([c2dc73e](https://github.com/lifekit-hq/lifekit-stack/commit/c2dc73e5dc62b101a827572024ba1ca9c4db816b))
+* **openclaw:** keep proof runs out of the owner's chat ([#1413](https://github.com/lifekit-hq/lifekit-stack/issues/1413)) ([8ab5b1d](https://github.com/lifekit-hq/lifekit-stack/commit/8ab5b1d8ac6c186757812e6dd232796553d24b96))
+* **openclaw:** let Kit answer a reel when its watch ends, with time for a 15-minute video ([#1436](https://github.com/lifekit-hq/lifekit-stack/issues/1436)) ([55232d3](https://github.com/lifekit-hq/lifekit-stack/commit/55232d3951915be5721110f725f49c5179e933b1))
+* **openclaw:** let Kit attach chat photos and scratch files to Gmail sends ([#1467](https://github.com/lifekit-hq/lifekit-stack/issues/1467)) ([6fa3587](https://github.com/lifekit-hq/lifekit-stack/commit/6fa35874ddc047fbfca0edf0a0996b791b893b45))
+* **openclaw:** let Kit attach Telegram photos to Gmail sends ([#1427](https://github.com/lifekit-hq/lifekit-stack/issues/1427)) ([e35dfc4](https://github.com/lifekit-hq/lifekit-stack/commit/e35dfc49a1c7415a4c9e89ebf8c8b0db403f7307))
+* **openclaw:** reinstall a state plugin that lost its dependencies, and close restore runbook gaps ([#1473](https://github.com/lifekit-hq/lifekit-stack/issues/1473)) ([0a910ba](https://github.com/lifekit-hq/lifekit-stack/commit/0a910bacf2b10f9d897e97731ccba9a2287e7866))
+* **openclaw:** send Kit's CAPTCHAs to the Desktop panel ([#1462](https://github.com/lifekit-hq/lifekit-stack/issues/1462)) ([3c88ecb](https://github.com/lifekit-hq/lifekit-stack/commit/3c88ecb95931826e7c3cecca63363da84bbff39e))
+* **openclaw:** show the reply a command's exit wakes in a proof turn ([#1439](https://github.com/lifekit-hq/lifekit-stack/issues/1439)) ([b6fef06](https://github.com/lifekit-hq/lifekit-stack/commit/b6fef06e9b36b4c4ac533fa2a3c0c8180994f52f))
+* **openclaw:** take a full verified backup before a version-changing deploy ([#1472](https://github.com/lifekit-hq/lifekit-stack/issues/1472)) ([ac16cab](https://github.com/lifekit-hq/lifekit-stack/commit/ac16caba2cdcd6f619f9d88b0c3adb9b7db7dbac))
+* **openclaw:** wait for the gateway to finish starting before calling it ([#1438](https://github.com/lifekit-hq/lifekit-stack/issues/1438)) ([4173a31](https://github.com/lifekit-hq/lifekit-stack/commit/4173a317fd4ef099ac5b092742bf2acd120451ac))
+* **persona:** give a dated reminder an agent keeps for itself a one-shot cron row ([#1420](https://github.com/lifekit-hq/lifekit-stack/issues/1420)) ([d39ea26](https://github.com/lifekit-hq/lifekit-stack/commit/d39ea26a1120041bf99cb4624ff263865e5ba6ee))
+* **proof:** keep a gated row's trigger on its proof copy ([#1451](https://github.com/lifekit-hq/lifekit-stack/issues/1451)) ([247bd3c](https://github.com/lifekit-hq/lifekit-stack/commit/247bd3ce5f6abe5268a6e0f3137d54a34d481ad2))
+* **scout:** ask a first catch-up again when the feed says try later ([#1407](https://github.com/lifekit-hq/lifekit-stack/issues/1407)) ([0e5831a](https://github.com/lifekit-hq/lifekit-stack/commit/0e5831ac8ef2af95b33d780d5a2764479a3a05a4))
+* **scout:** catch lab news like NVIDIA's NOCA the same morning and in the Monday brief ([#1423](https://github.com/lifekit-hq/lifekit-stack/issues/1423)) ([829d313](https://github.com/lifekit-hq/lifekit-stack/commit/829d31399c72d60bfa2dbdb1b254f7995e7bac14))
+* **skills:** name the finance agent's workshop skill axi-review as unmanaged ([#1449](https://github.com/lifekit-hq/lifekit-stack/issues/1449)) ([adfd622](https://github.com/lifekit-hq/lifekit-stack/commit/adfd622340f884aee588390af5feb18bf768ff32))
+* **unrouted:** skip proof sessions and replies to other agents ([#1456](https://github.com/lifekit-hq/lifekit-stack/issues/1456)) ([8e6dc93](https://github.com/lifekit-hq/lifekit-stack/commit/8e6dc93d35f18937177f81233865b233a8fabb39))
+* **unrouted:** skip subagent sessions and peer turns in the owner's chat ([#1458](https://github.com/lifekit-hq/lifekit-stack/issues/1458)) ([6d91021](https://github.com/lifekit-hq/lifekit-stack/commit/6d91021fdc24194a6df0aa3a3b69d04e1920a93f))
+
+
+### Documentation
+
+* **guard:** a Windows PC takes a changed hook by itself from Infinitary 0.8.24 ([#1459](https://github.com/lifekit-hq/lifekit-stack/issues/1459)) ([aec5a89](https://github.com/lifekit-hq/lifekit-stack/commit/aec5a89609baf9ee0c764b8612a880576273e072))
+* **kit:** make the PC node a browser-only WSL node under its own user ([#1417](https://github.com/lifekit-hq/lifekit-stack/issues/1417)) ([dfeb8c0](https://github.com/lifekit-hq/lifekit-stack/commit/dfeb8c02884a5a7ba99e6f101ce38a046a531591))
+* **runbook:** expect 404 status missing from /api/fleet in the fleet verify block ([#1419](https://github.com/lifekit-hq/lifekit-stack/issues/1419)) ([0d32588](https://github.com/lifekit-hq/lifekit-stack/commit/0d32588867b1998ae5f44d3c99b395dffc16bb2f))
+* **runbook:** record the state of the memory-mcp app connectors ([#1470](https://github.com/lifekit-hq/lifekit-stack/issues/1470)) ([4a08db6](https://github.com/lifekit-hq/lifekit-stack/commit/4a08db6bb12dad7a1653dd8e506f41a1c4aa1f59))
+* **secrets:** drop the purge step for the stale finance-sentry env ([#1446](https://github.com/lifekit-hq/lifekit-stack/issues/1446)) ([a3f4d5b](https://github.com/lifekit-hq/lifekit-stack/commit/a3f4d5b3420d364d25828b732784440de3075fb0))
+
 ## [0.3.0](https://github.com/lifekit-hq/lifekit-stack/compare/v0.2.0...v0.3.0) (2026-12-28)
 
 
