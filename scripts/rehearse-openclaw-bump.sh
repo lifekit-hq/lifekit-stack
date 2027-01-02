@@ -127,6 +127,7 @@ PREFLIGHT="not run"
 READS="not run"
 AGENT_CANARY_TIMEOUT="${AGENT_CANARY_TIMEOUT:-600}"
 AGENT_CANARY_RUNNER="${AGENT_CANARY_RUNNER:-${REPO}/scripts/agent-canary/run.sh}"
+GUIDANCE_PROBE_RUNNER="${GUIDANCE_PROBE_RUNNER:-${REPO}/scripts/guidance-probe/run.sh}"
 VALIDATE_RC="-" START_RC="-" LOCK_RC="-" FIX_RC="-" SECOND_RC="-" SQLITE_RC="-" LINT_RC="-"
 TOLERATED_COUNTS="-"
 UNTOLERATED=""
@@ -370,7 +371,7 @@ probe_guidance() {
   local out="${DEST}/guidance-probe" started
   started="$(date +%s)"
   mkdir -p "${out}"
-  GUIDANCE_PROBE_OUT="${out}" timeout "${GUIDANCE_PROBE_TIMEOUT}" bash "${REPO}/scripts/guidance-probe/run.sh" "${IMAGE}" >"${out}/verdict.txt" 2>"${out}/run.err" || true
+  GUIDANCE_PROBE_OUT="${out}" timeout "${GUIDANCE_PROBE_TIMEOUT}" bash "${GUIDANCE_PROBE_RUNNER}" "${IMAGE}" >"${out}/verdict.txt" 2>"${out}/run.err" || true
   local ok miss
   ok="$(grep -c '^ok ' "${out}/verdict.txt" || true)"
   miss="$(grep -c '^MISS ' "${out}/verdict.txt" || true)"

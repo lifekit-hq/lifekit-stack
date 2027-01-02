@@ -151,6 +151,13 @@ exit 0
 
 # Stands for scripts/agent-canary/run.sh <agent> <image>: records the call, fails for the
 # agent named in STUB_CANARY_FAIL.
+GUIDANCE_RUNNER_STUB = """#!/bin/sh
+# Stands in for scripts/guidance-probe/run.sh: one verdict line per block and agent.
+echo "ok a2a-envelope kit turn"
+echo "${STUB_GUIDANCE_MISS:+MISS receipts kit cron (wanted 1, found 0)}"
+[ -z "${STUB_GUIDANCE_MISS:-}" ]
+"""
+
 CANARY_RUNNER_STUB = """#!/bin/sh
 printf '%s\\n' "$*" >> "$CANARY_CALL_LOG"
 if [ "$1" = "${STUB_CANARY_FAIL:-}" ]; then
@@ -272,6 +279,7 @@ def rig(tmp_path):
         ("du", DU_STUB),
         ("df", DF_STUB),
         ("canary-runner", CANARY_RUNNER_STUB),
+        ("guidance-runner", GUIDANCE_RUNNER_STUB),
     ):
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
@@ -340,6 +348,7 @@ def command(rig, *args, extra_env=None):
         "REHEARSAL_ROOT": str(rig["tmp"] / "rehearsal"),
         "STUB_MAIL_PROBE": str(MAIL_PROBE_RUNS / "refused"),
         "AGENT_CANARY_RUNNER": str(rig["bin"] / "canary-runner"),
+        "GUIDANCE_PROBE_RUNNER": str(rig["bin"] / "guidance-runner"),
         "CANARY_CALL_LOG": str(rig["tmp"] / "canary.log"),
         **(extra_env or {}),
     }
@@ -581,13 +590,22 @@ def test_rehearsal_only_classes_are_tolerated_by_check_id(rig):
     assert "untolerated finding ids: -" in out.stdout
 
 
-def test_provenance_is_tolerated_for_the_readers_user_md(rig):
-    path = "/home/node/.openclaw/agents/reader/workspace/USER.md"
+def test_provenance_is_tolerated_for_an_agents_memory_md_only(rig):
+    path = "/home/node/.openclaw/agents/kit/workspace/MEMORY.md"
     lint = {"findings": [{**POINTER_PROVENANCE, "path": path}]}
     (rig["state"] / "lint.json").write_text(json.dumps(lint))
     out = run(rig)
     assert out.returncode == 0, out.stderr
     assert "pointer_provenance=1" in out.stdout
+
+
+def test_provenance_of_a_workspace_user_md_is_no_longer_tolerated(rig):
+    path = "/home/node/.openclaw/agents/reader/workspace/USER.md"
+    lint = {"findings": [{**POINTER_PROVENANCE, "path": path}]}
+    (rig["state"] / "lint.json").write_text(json.dumps(lint))
+    out = run(rig)
+    assert out.returncode == 1
+    assert "core/doctor/memory-provenance" in out.stdout
 
 
 @pytest.mark.parametrize(
@@ -920,6 +938,25 @@ def test_an_agent_whose_cap_no_longer_holds_makes_the_rehearsal_red(rig):
     assert "red because: agent-canary-kit" in r.stdout
     assert "failed: kit" in r.stdout
     assert "holds ['x_tool'] beyond what the agent's cap grants" in r.stderr
+
+
+def test_a_block_missing_from_a_prompt_makes_the_rehearsal_red(rig):
+    r = run(rig, extra_env={"STUB_GUIDANCE_MISS": "1"})
+    assert r.returncode == 1
+    assert "red because: guidance-probe" in r.stdout
+    assert "MISS receipts kit cron" in r.stderr
+
+
+def test_the_copy_gets_the_shared_folders_its_config_points_at(rig):
+    r = run(rig)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "shared guidance probe" in r.stdout and "1 shown, none missed" in r.stdout
+    calls = rig["docker_log"].read_text().splitlines()
+    gateways = [c for c in calls if "gateway run" in c]
+    assert gateways
+    for c in gateways:
+        assert ":/home/node/agent-guidance:ro" in c
+        assert ":/home/node/openclaw-user:ro" in c
 
 
 def test_the_new_release_preflights_the_copied_state_database_before_doctor(rig):
