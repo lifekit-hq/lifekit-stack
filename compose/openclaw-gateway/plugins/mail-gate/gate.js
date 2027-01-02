@@ -94,6 +94,7 @@ export function recipients(params) {
     return { ok: false, why: "it has no to address" };
   }
   const all = new Set();
+  const byField = {};
   for (const field of ["to", "cc", "bcc"]) {
     const value = p[field];
     if (value === undefined || value === null || value === "") continue;
@@ -102,9 +103,10 @@ export function recipients(params) {
     if (found.length === 0 || rest.includes("@")) {
       return { ok: false, why: `its ${field} field holds an address the gate cannot read` };
     }
+    byField[field] = found;
     for (const a of found) all.add(a);
   }
-  return { ok: true, addresses: [...all] };
+  return { ok: true, addresses: [...all], byField };
 }
 
 // The send fields the gate reads as text. Any other field that reads as a file, or
@@ -295,8 +297,9 @@ export class Gate {
   }
 
   // {allow: true}, {allow: false, reason} for a send the gate cannot judge, or
-  // {approve: {addresses, attachments, recipients}} for one only the owner's
-  // approval can let through: recipients is every address the call sends to.
+  // {approve: {addresses, asked, byField, attachments}} for one only the owner's
+  // approval can let through: addresses is every address the call sends to, asked
+  // those not on the trusted list, byField the addresses as to, cc and bcc hold them.
   decide(agentId, sessionKey, params) {
     const to = recipients(params);
     if (!to.ok) return { allow: false, reason: refusal(to.why) };
@@ -310,23 +313,23 @@ export class Gate {
     const covers = (yes) =>
       asked.every((a) => yes.addresses.has(a)) && attachments.every((name) => yes.names.has(name));
     if (list.some(covers)) return { allow: true, count: to.addresses.length };
-    return { approve: { addresses: to.addresses, asked, attachments } };
+    return { approve: { addresses: to.addresses, asked, byField: to.byField, attachments } };
   }
 }
 
 // The approval OpenClaw shows the owner for a send (plugin approvals, 2026.12.14): the
 // gateway caps the title at 80 characters and the description at 512, and shows at most
-// five recipients in the scope, so the description names every address the mail goes
-// to, by field, and each attachment, in that order, cut at the cap.
+// five recipients in the scope. So the description carries the whole list: every address
+// the gate parsed, by field, and each attachment's file name, in that order. A mail whose
+// list does not fit is refused, never cut, so the owner never approves what they cannot read.
 export const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 const DESCRIPTION_CAP = 512;
-export function approvalFor(params, { addresses, asked, attachments }) {
-  const p = params && typeof params === "object" ? params : {};
-  const field = (name) => (typeof p[name] === "string" && p[name].trim() ? `${name}: ${p[name].trim().replace(/\s+/g, " ")}` : "");
-  const named = attachments.map((n) => (n === UNNAMED_ATTACHMENT ? "an attachment with no name" : fileOf(n)));
-  const parts = [field("to"), field("cc"), field("bcc"), named.length ? `attachments: ${named.join(", ")}` : ""].filter(Boolean);
-  let description = `Send this mail? ${parts.join(" | ")}`;
-  if (description.length > DESCRIPTION_CAP) description = `${description.slice(0, DESCRIPTION_CAP - 1)}…`;
+export function approvalFor({ addresses, asked, byField, attachments }) {
+  const named = [...new Set(attachments.map((n) => (n === UNNAMED_ATTACHMENT ? "an attachment with no name" : fileOf(n))))];
+  const parts = ["to", "cc", "bcc"].filter((f) => byField[f]?.length).map((f) => `${f}: ${byField[f].join(", ")}`);
+  if (named.length) parts.push(`attachments: ${named.join(", ")}`);
+  const description = `Send this mail? ${parts.join(" | ")}. Allow once also covers more mail to these addresses in this chat for 1 hour.`;
+  if (description.length > DESCRIPTION_CAP) return null;
   return {
     title: `Send mail to ${addresses.length === 1 ? addresses[0] : `${addresses.length} addresses`}`.slice(0, 80),
     description,
@@ -342,6 +345,9 @@ export function approvalFor(params, { addresses, asked, attachments }) {
     timeoutMs: APPROVAL_TIMEOUT_MS,
   };
 }
+
+export const TOO_LONG =
+  "its addresses and attachment names do not fit the approval the owner reads (512 characters); split it into mails with fewer addresses and attachments";
 
 export function refusal(why) {
   return (

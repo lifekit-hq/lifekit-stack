@@ -855,7 +855,10 @@ def test_the_mail_gate_probe_runs_on_the_copy_with_no_network(rig):
     assert " --network none " in probe and " lifekit-openclaw:rehearse " in probe
     assert f"{rig['dest']}/config:/home/node/.openclaw " in probe
     assert any(c.startswith("rm -f rehearsal-mail-probe-") for c in calls(rig))
-    assert "mail gate probe (a send on a turn with no chat to approve it): refused in " in r.stdout
+    assert (
+        "mail gate probe (a send on a turn with no chat to approve it): refused in "
+        in r.stdout
+    )
     # The repo's plugin, installed into the copy as the deploy installs it.
     plugin = REPO / "compose/openclaw-gateway/plugins/mail-gate"
     for src in plugin.iterdir():

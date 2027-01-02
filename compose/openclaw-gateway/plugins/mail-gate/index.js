@@ -30,6 +30,7 @@ import {
   isSendTool,
   approvalFor,
   refusal,
+  TOO_LONG,
   trustedSet,
 } from "./gate.js";
 
@@ -103,9 +104,14 @@ function register(api) {
         log(`asked for approval of a send by agent ${ctx?.agentId ?? "unknown"}`);
         const { agentId, sessionKey } = ctx;
         const { addresses, attachments } = d.approve;
+        const approval = approvalFor(d.approve);
+        if (!approval) {
+          log(`refused a send by agent ${agentId ?? "unknown"}: its list does not fit the approval`);
+          return { block: true, blockReason: refusal(TOO_LONG) };
+        }
         return {
           requireApproval: {
-            ...approvalFor(event.params, d.approve),
+            ...approval,
             onResolution: (decision) => {
               log(`approval of a send by agent ${agentId}: ${decision}`);
               if (decision === "allow-once") gate.remember(agentId, sessionKey, addresses, attachments);

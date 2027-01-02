@@ -150,7 +150,8 @@ The owner pressed Decide. This is a chat turn, so `ask_user` is available. Do ex
      read `"ok": true`, then act on it as "One answer closes its decision" says. A chosen `Add` on an `appt-` entry closes nothing yet:
      ask the second prompt of "Appointments" first, and only its `Add` carries on. A chosen `Send` on a `reply-` entry, or on any other
      entry whose yes sends a mail, closes nothing yet either: make the send (see "Mail replies"), and the gateway asks the owner for
-     its Allow once, naming every address it goes to, before the mail leaves.
+     its Allow once, naming every address it goes to, before the mail leaves. The owner must have read the mail's words first: a `reply-` entry's
+     Decide question shows them; for any other entry whose ask holds no body, first ask one more question as "Mail replies" says.
    - A chosen option labelled `Skip` is the owner's answer: run `close --id <id> --answer Skip` and send or add nothing.
    - Free text that does not answer this decision (`later`, an unrelated request): close nothing, stop the round and handle it as a new message.
    - `no_answer`, a timeout, or a cancelled run: leave this entry open, run no `close` and take no action for it, stop asking the rest and say
@@ -193,8 +194,14 @@ entry's id, or their own wording of the reply), and only then:
   and `bcc` and each attachment: you write no question for it. One yes covers the mails to
   those addresses in this session for that hour. It is the second prompt of a Decide turn's
   `Send`, in Kit's Telegram chat as in the app, and of an answer in plain chat (`<n> A`, or
-  their own wording). Name every address in `to` and `cc`, never `reply_all`. A run with no
-  chat to ask in (a scheduled run, a subagent) cannot send.
+  their own wording). The approval shows the addresses and attachments, never the words, so the owner
+  must have read them first. When the yes did not come from a Decide question that showed the words
+  (a typed `<n> A` or their own wording, or an entry whose ask holds no body), first ask once with
+  `ask_user`: `id` `decision`, a question with the mail's words word for word, each `//` part on its own
+  line, and no mail address and no `(call <id>)` (`Send this reply to <sender's name>: <the body>?`), options `Send` and
+  `Skip`. Only its `Send` carries on to the send; `Skip` closes the entry and sends nothing. Name every
+  address in `to` and `cc`, never `reply_all`. A run with no chat to ask in (a scheduled run, a
+  subagent) cannot send.
 - `Send` (A), or their wording as the body: `send_gmail_message` to that
   address (the call waits for the owner's Allow once; on Deny or no answer it returns an error:
   leave the entry open, send nothing and tell the owner it was not sent), subject the message's own subject with a single `Re: `, body the

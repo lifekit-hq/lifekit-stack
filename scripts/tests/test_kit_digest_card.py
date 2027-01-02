@@ -552,8 +552,8 @@ def test_a_picked_skip_closes_the_entry_while_a_missing_answer_leaves_it_open():
 
 
 def test_the_decide_question_names_no_address_so_the_mail_gate_waits_for_the_second_prompt():
-    # The gate lets a send through after a Send answer to a question that names the
-    # address (SCR-393); the Decide question must not, or the second prompt is moot.
+    # The Decide question names no address, so the mail gate's approval is the one
+    # place the owner reads it (SCR-393); a Send on Decide sends nothing by itself.
     skill = squash("skills/needs-you/SKILL.md")
     assert "`Reply to <sender>: <subject>?`" in skill
     assert (

@@ -180,12 +180,15 @@ def test_a_send_off_the_trusted_list_asks_for_approval_naming_its_real_recipient
     assert approval["allowedDecisions"] == ["allow-once", "deny"]
     assert approval["timeoutMs"] == 600_000
     assert len(approval["title"]) <= 80 and len(approval["description"]) <= 512
+    # The parsed addresses by field, never the model's own text around them.
     for field in (
-        "to: Ana <ana@example.com>",
+        "to: ana@example.com",
         "cc: lee@example.com",
-        "bcc: boss@example.com; owner@example.com",
+        "bcc: boss@example.com, owner@example.com",
     ):
         assert field in approval["description"]
+    assert "Ana <" not in approval["description"]
+    assert "for 1 hour" in approval["description"]
     scope = approval["scope"]
     assert scope["kind"] == "message-send" and scope["audience"] == "external"
     # The trusted owner address is not asked about; the three others are.
@@ -207,11 +210,29 @@ def test_the_approval_is_built_from_the_call_not_from_any_ask_user_wording():
 
 
 @needs_node
-def test_a_long_recipient_list_is_cut_at_the_gateways_cap_and_scope_shows_five():
+def test_a_list_too_long_for_the_approval_is_refused_never_cut():
+    # The host shows the owner 512 characters and five recipients: a sixth address
+    # or a padded list must not fall outside what they read.
     many = ", ".join(f"person{i}@example.com" for i in range(60))
     (got,) = play(before(send(to=many)))
+    assert refused(got) and "split it" in got["blockReason"]
+    assert "requireApproval" not in got
+
+
+@needs_node
+def test_a_padded_display_name_cannot_push_an_address_out_of_the_approval():
+    (got,) = play(before(send(to=f"{'X' * 600} <{ADDRESS}>")))
     approval = asks(got)
-    assert len(approval["description"]) == 512 and approval["description"].endswith("…")
+    assert approval and ADDRESS in approval["description"]
+    assert len(approval["description"]) <= 512
+
+
+@needs_node
+def test_six_recipients_all_appear_in_the_description_though_scope_shows_five():
+    six = [f"p{i}@example.com" for i in range(6)]
+    (got,) = play(before(send(to=", ".join(six))))
+    approval = asks(got)
+    assert all(a in approval["description"] for a in six)
     assert len(approval["scope"]["recipients"]) == 5
 
 

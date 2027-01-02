@@ -127,10 +127,10 @@ media store are not mounted, so a file elsewhere has to be copied into
 `.openclaw/tmp/` first or go as `content`. Inside the allowed folders upstream
 still refuses `.env*` files and credential folders. `.openclaw/tmp/` also holds
 the Claude CLI's own temp files, which the connector can read too; the
-connector already holds the owner's whole mailbox, so that adds little. The mail gate's Send question names each attachment
+connector already holds the owner's whole mailbox, so that adds little. The mail gate's approval names each attachment
 by the file name of its path as well as the `filename` it goes out as, so a
-chat image shows there by its `<sha256>` name; the gate's refusal lists each
-name (docs/runbook.md, "Mail gate"). The fleet connector mounts nothing of Kit's.
+chat image shows there by its `<sha256>` name; a mail whose addresses and
+names do not fit the approval is refused and Kit splits it (docs/runbook.md, "Mail gate"). The fleet connector mounts nothing of Kit's.
 
 Verify: with the path of any file in those folders,
 `docker exec openclaw-google-workspace-mcp-1 /app/.venv/bin/python -c 'import sys; from core.utils import validate_file_path as v; print(v(sys.argv[1]))' <path>`

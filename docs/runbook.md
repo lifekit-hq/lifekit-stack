@@ -155,7 +155,7 @@ probe gateway leaves its own ownership record, so the script recovers the lock
 again before it reads plugin versions. Last, the mail gate probe
 (`scripts/mail-gate-probe`) runs one real Kit turn through a gateway on the copy
 with the new image, in a container with no network: a stand-in model calls
-`send_gmail_message` once with no Send answer, and the copy's Workspace connector
+`send_gmail_message` once on a CLI turn, where the approval has no chat, and the copy's Workspace connector
 is a stub that records any call reaching it. It is green only when the call's
 result is the host's block of the gate's approval and nothing reached the stub; the summary
 line `mail gate probe` names the outcome and its seconds ("Mail gate"). Then the kept parts that read
@@ -479,7 +479,7 @@ A denial inside a run is filed by the intake door ("Exec denials in scheduled ru
 The agents `--check` reports a missing grant and a manual row no grant declares;
 entries the owner allowed always are not drift.
 
-`browser` and `computer` have no per-action prompt; a mail send waits for the owner's Send tap
+`browser` and `computer` have no per-action prompt; a mail send waits for the owner's Allow once
 unless it goes only to a trusted address ("Mail gate"). Kit's `AGENTS.md` covers them with CORE rule 8, tells Kit to hand every sign-in to the owner (a sign-in request, or the Desktop panel for a CAPTCHA), never to type a password, card
 number or code, and leaves the final pay button to the owner. Kit's persona is host state: install
 `defaults/agents/kit/workspace/AGENTS.md` by the "Persona layer check" procedure (work from the live
@@ -2140,7 +2140,7 @@ Control UI / WebChat session (`agent:kit:main`), which shows as a card with butt
 An answer closes the entry. The contract is the `needs-you` skill
 (`skills/needs-you/SKILL.md`), which kit's `AGENTS.md` section "Needs you" sends
 Kit to before any decision. `ask_user` exists only in primary sessions, never
-in subagent or ACP runs; Kit's Telegram chat has it too (the Decide turn and the second prompt of a mail Send, "The digest and the Decide turn"). So a decision that comes up in a subagent is
+in subagent or ACP runs; Kit's Telegram chat has it too (the Decide turn and the second prompt of an event's Add, "The digest and the Decide turn"). So a decision that comes up in a subagent is
 recorded, then handed to the main session with `sessions_send`; one another agent asks for in an A2A ask
 is recorded and sent to the owner's Telegram as it opens ("Pushing another agent's decision as it opens").
 
@@ -2286,7 +2286,7 @@ The owner answers Send in a Decide turn, answers `<n> A` or gives their own word
 the message by id, check the address and thread against it, call `send_gmail_message` in the same
 thread (`skills/needs-you/SKILL.md`, "Mail replies"), close the entry and log it. The send goes
 only after the owner's Allow once on the gateway's approval naming the address ("Mail gate"), so an answer typed in
-chat gets one Send button first. Drafts stay blocked in `compose/openclaw/docker-compose.yml`, and
+chat gets one question with the words first, then the approval. Drafts stay blocked in `compose/openclaw/docker-compose.yml`, and
 the `agent-mail-sent` alert pages on every send. A mail that needs a fact the summary lacks gets a proposed question back.
 The deploy only runs `reconcile.py --check`: after merge, run `python3 scripts/cron/reconcile.py apply`
 as `lifekit` from `/srv/lifekit-stack` to move the reader and digest prompts onto the live rows.
@@ -2376,16 +2376,17 @@ deploy's apply removes the row, and the old `card.py` ignores `opened_at`.
 The tap reaches Kit as `callback_data: ny:decide` in its Telegram chat, a primary session, so it has OpenClaw's
 `ask_user` (a scheduled run never does). The `needs-you` skill's Decide steps: `needs_you.py list` by its
 absolute path, then for each open decision that has not moved to the Monday card, oldest first, one `ask_user`
-call with the context in the question text (a reply's address and an event's time zone stay out of it, so the mail gate sees them only on the second prompt) (a text sent before the call shows only as a status line that is deleted when the turn ends) and one single-select question (`id` `decision`, 2 to 4 options from the ledger, the recommended one first
+call with the context in the question text (a reply's address and an event's time zone stay out of it, so the mail gate sees them only on the second prompt or the approval) (a text sent before the call shows only as a status line that is deleted when the turn ends) and one single-select question (`id` `decision`, 2 to 4 options from the ledger, the recommended one first
 with ` (Recommended)`, no authored Other option, `timeoutSeconds` 900) and, on `answered`, `needs_you.py close`; a picked `Skip` closes the entry and sends nothing, and typed words that
 do not answer the decision close nothing and are handled as a new message.
 No answer or a timeout leaves the decision open for the next digest, and Kit never decides
 it. A Skip press, where an app shows one, reaches an ordinary question as `no_answer` (OpenClaw's `tools/ask-user.md`, "Timeout and no answer"), so it leaves the decision open too; the Telegram question showed only the options and `Other…`. OpenClaw's tool result after no answer reads "proceed with best judgment", so the skill and Kit's
 `AGENTS.md` say it does not apply here. Mail needs two prompts (the owner's choice, LIS-473 `mail_yes = telegram`):
-`Send` on a reply (or `Add` on an appointment) closes nothing and sends nothing; Kit asks a second `ask_user`,
-`Send this reply to <address>? <the words>`, which names every address the mail goes to; the mail gate keeps
-the Send answer for that session within the hour exactly as it does for the app ("Mail gate"), then Kit reads the
-message, checks the address and thread, sends once and closes the entry. A wait lasts up to 900 seconds and is
+`Send` on a reply (or `Add` on an appointment) closes nothing and sends nothing. An appointment asks a second `ask_user`. A mail's second
+prompt is the gateway's approval, which names every address and attachment the mail goes to ("Mail gate"); Kit reads the
+message, checks the address and thread and sends once, the owner taps Allow once, and Kit closes the entry. The approval never shows the mail's words, so a
+`Send` that did not come from a Decide question showing them (a typed `<n> A`, or an entry whose ask holds no body) first gets one
+more `ask_user` with the words and no address, as `skills/needs-you/SKILL.md` says. A wait lasts up to 900 seconds and is
 lost when the gateway restarts; the decision then stays open and the next digest raises it again. A button
 of a digest sent before this change (`ny:<entry>:<letter>`, `ny:all`, `ny:back`) is answered by the
 `needs-you` skill, and so is the old brief's `ny:open`, with "out of date, tap Decide"; neither changes anything.
@@ -3634,8 +3635,9 @@ holds `manage_event` at all ("Calendar writer deny").
   decision is `gate.js`). `before_tool_call` returns `requireApproval` for a send no trusted list or earlier
   yes covers: `allowedDecisions` `allow-once` and `deny` (never `allow-always`), `timeoutMs` 600000, a
   `message-send` scope of the addresses the gate would ask about (the host shows five) and a description that
-  names every `to`, `cc` and `bcc` value and attachment as the call gives them, cut at the host's 512
-  characters. The host pauses the MCP loopback call on it and, on Allow once, runs the call as asked (the
+  names every address the gate parsed, by `to`, `cc` and `bcc`, and each attachment's file name, with a clause that
+  an Allow once also covers more mail to them in that chat for an hour. The host shows the owner 512 characters and
+  five scope recipients, so a mail whose list does not fit is refused (`split it`), never cut. The host pauses the MCP loopback call on it and, on Allow once, runs the call as asked (the
   parameters are frozen at the request). `onResolution` keeps an Allow once, with its addresses and attachment
   names, for one hour in that agent and session; a Deny, a timeout or a cancel keeps nothing. An unnamed
   attachment (inline bytes only) is never kept, so it asks every time. It fires under `claude-cli`, where
@@ -3648,7 +3650,7 @@ holds `manage_event` at all ("Calendar writer deny").
   approval-capable initiating surface`, and the same for a subagent or a CLI run). So a scheduled run or a
   subagent still cannot send mail: record the reply in needs-you for the main session. A Telegram turn puts
   the prompt in the approver's DM through `channels.telegram.execApprovals` (live: enabled, one approver,
-  target `dm`); `approvals.plugin` routes it to the owner's chat otherwise (see "Operator step", below). A
+  target `dm`); `approvals.plugin` adds the owner's chat as a forwarder target (see "Operator step", below). A
   timeout reads to Kit as "no approval route", the host's words for it.
 - **The Decide question:** an Add answer to the `ask_user` question with the id `decision` (the
   Decide question, `skills/needs-you/SKILL.md`) is never kept, so one tap on it lets no event through, and a
@@ -3671,7 +3673,7 @@ holds `manage_event` at all ("Calendar writer deny").
   whole; a call with no session. A send to an address that is not trusted in a run with no chat (a
   scheduled run, a subagent) is blocked by the host, not the gate ("Where the prompt can go").
 - **What it does not check:** the mail's text, the content of an attachment (only its name, which the
-  ask must show; Kit's connector can attach any file the owner sent Kit and any file in Kit's
+  approval must show; Kit's connector can attach any file the owner sent Kit and any file in Kit's
   scratch folder, `docs/google-mcp-setup.md` "Attachments Kit can send"), and which calendar an
   event goes to. It holds who a mail goes to and what it carries by name, not what it says.
   Yeses and Add answers live in the gateway's memory only, so a gateway restart or a plugin reload forgets
@@ -3685,12 +3687,18 @@ holds `manage_event` at all ("Calendar writer deny").
   (`skills/needs-you/SKILL.md`, "Mail replies"). An event's second prompt is still an `ask_user` with `Add` and
   `Skip` (`skills/needs-you/SKILL.md`, "Appointments").
 - **Operator step:** OpenClaw's `approvals.plugin` routes plugin approvals to explicit chat targets, and is
-  independent of `approvals.exec` and the Telegram `execApprovals` approvers. To deliver them to the owner's chat
-  whatever surface a turn starts on, run `openclaw config set approvals.plugin '{"enabled":true,"mode":"targets","targets":[{"channel":"telegram","to":"<owner chat id>"}]}'`
-  inside the gateway (host state, in the nightly backup's `openclaw-state` set). It is not in
-  `platform.patch.json`: the chat id is personal. The live switch waits until LIS-831 and LIS-639 close
-  (the live proofs of the earlier gate), then the merge deploys the plugin, `openclaw plugins reload mail-gate`
-  is the deploy's step, and the owner's first real send is the live check.
+  independent of `approvals.exec` and the Telegram `execApprovals` approvers. The host tries a forwarder target
+  first, then a connected approval client (the Control UI), then the turn's own Telegram chat, and otherwise
+  expires the approval as "no approval route". The crew applies it on the host right after the merge deploys,
+  as the `lifekit` account: `docker exec openclaw-openclaw-gateway-1 openclaw config set approvals.plugin
+  '{"enabled":true,"mode":"targets","targets":[{"channel":"telegram","to":"<owner chat id>"}]}' --strict-json`, the
+  chat id being the number in `commands.ownerAllowFrom` (`telegram:<id>`). It applies without a restart, is not in
+  `platform.patch.json` (the id is personal) and is host state in the nightly backup's `openclaw-state` set.
+  Undo: `openclaw config unset approvals.plugin`, run once on the scratch gateway (it set and removed the key
+  with no restart). The live switch waits until LIS-831 and LIS-639 close (the live proofs of the earlier gate),
+  then the merge deploys the plugin, `openclaw plugins reload mail-gate` is the deploy's step, and the owner's
+  first real send is the live check. A prompt on an app (Control UI) turn goes to the forwarder target, or to
+  the app if it is connected; that path was not observed in the trial.
 - **Install:** the deploy. The configure phase runs `scripts/ensure-mail-gate.sh`, which copies
   the plugin to `/srv/openclaw/config/extensions/mail-gate` (0644) before `platform.patch.json`
   allows and enables `mail-gate`, then `scripts/ensure-mail-gate.sh --check` after the patch: a
@@ -12033,7 +12041,7 @@ the rule, labels, what was done and the verification result:
 | `prometheus-tsdb-compaction-failing` (warning) | Logs and `df` | Anything on the `prometheus_data` volume | Second firing |
 | `prometheus-notifications-dropped` (critical) | Logs | | R1 |
 | `weekly-release-not-merged` (warning) | `gh-axi run view <run id from the alert's run_url> -R <repo> --log-failed`. A flaky run: `gh-axi workflow run weekly-release.yml --ref main -R <repo>`. A real failure: fix the release PR's failing check | | Unmerged after 2 re-runs or 7 days |
-| `agent-mail-sent` (critical, Loki) | `docker logs --since 1h openclaw-google-workspace-mcp-1 \| grep send_gmail_message`; match each send to an explicit request and to a `mail-gate: allowed a send` line in `docker logs --since 1h openclaw-openclaw-gateway-1` ("Mail gate") | | Any send with no matching request, or with no gate line (it went around the gate): R4 (security) |
+| `agent-mail-sent` (critical, Loki) | `docker logs --since 1h openclaw-google-workspace-mcp-1 \| grep send_gmail_message`; match each send to an explicit request and to a `mail-gate: allowed a send` line (a trusted address) or to `mail-gate: approval of a send by agent kit: allow-once` (the owner's Allow once) in `docker logs --since 1h openclaw-openclaw-gateway-1` ("Mail gate") | | Any send with no matching request, or with neither gate line (it went around the gate): R4 (security) |
 | `api-availability-fast-burn` (warning, Inbox) | Inbox note `err-<job>-slo-...`, not Telegram. Run the `fix-a-defect` skill: the `job` label names the API; read its 5xx answers (`docker logs --since 1h <container> \| grep -i error`), group them by `http_route` in Prometheus (`sum by (http_route) (rate(http_server_request_duration_seconds_count{job="<job>", http_response_status_code=~"5.."}[1h]))`), reproduce, fix the class. The fix ships as a pull request, never a live change on the box | Restarting the API only when it is also down (R3) | Fired 2 or more times in 7 days: R2; 5xx still above the line 1 h after the fix merged: R1 |
 | `api-availability-slow-burn` (warning, Inbox) | As `api-availability-fast-burn` | As `api-availability-fast-burn` | As `api-availability-fast-burn` |
 | `api-latency-fast-burn` (warning, Inbox) | As `api-availability-fast-burn`, with the slow route from `sum by (http_route) (rate(http_server_request_duration_seconds_bucket{job="<job>", le="0.5"}[1h])) / sum by (http_route) (rate(http_server_request_duration_seconds_count{job="<job>"}[1h]))`, lowest first | As `api-availability-fast-burn` | As `api-availability-fast-burn` |
