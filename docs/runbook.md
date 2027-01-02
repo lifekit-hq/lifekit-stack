@@ -12103,8 +12103,8 @@ platform-specific bits — `node_modules/` built for the wrong arch, or a CLI
 binary that was `npm install -g`'d on the laptop and never replayed on the
 VPS.
 
-The deploy does not install packages inside the running gateway container: a package
-installed there is gone on the next recreate. So a skill's native modules are not rebuilt on the
+The deploy does not npm-install skill packages or CLIs inside the running gateway container: a
+package installed there is gone on the next recreate. So a skill's native modules are not rebuilt on the
 VPS. `life-state`, the one skill CLI that ships a `package.json`, is pinned in
 `compose/openclaw-gateway/package.json` and baked into the gateway image; its only dependency
 (`yaml`) is pure JavaScript. A skill that needs native modules must be baked the same way: add its

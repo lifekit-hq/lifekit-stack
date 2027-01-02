@@ -1,4 +1,4 @@
-"""The OpenClaw deploy installs nothing inside the running gateway."""
+"""The OpenClaw deploy runs no npm install of skill dependencies or CLIs inside the running gateway."""
 
 from __future__ import annotations
 
