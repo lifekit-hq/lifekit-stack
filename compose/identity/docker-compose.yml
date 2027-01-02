@@ -126,7 +126,7 @@ services:
 
   postgres:
     <<: *policy
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     labels:
       lifekit.contract: "none"  # datastore, not a product (scripts/platform-contract.py)
     # The alpine image's postgres user. The named volume inherits the image's
