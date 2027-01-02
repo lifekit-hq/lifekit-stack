@@ -842,8 +842,8 @@ def test_a_gateway_that_listens_but_never_finishes_starting_is_red(rig):
     assert any(c.startswith("rm -f rehearsal-gateway-") for c in calls(rig))
 
 
-# The mail gate probe: the rehearsal goes red unless mail-gate refuses one send
-# made with no Send answer (runbook "Mail gate").
+# The mail gate probe: the rehearsal goes red unless mail-gate holds one send
+# made where no owner can be asked (runbook "Mail gate").
 def mail_probe_call(rig):
     return next(c for c in calls(rig) if c.endswith(" /probe/container-run.sh"))
 
@@ -855,7 +855,10 @@ def test_the_mail_gate_probe_runs_on_the_copy_with_no_network(rig):
     assert " --network none " in probe and " lifekit-openclaw:rehearse " in probe
     assert f"{rig['dest']}/config:/home/node/.openclaw " in probe
     assert any(c.startswith("rm -f rehearsal-mail-probe-") for c in calls(rig))
-    assert "mail gate probe (a send with no Send answer): refused in " in r.stdout
+    assert (
+        "mail gate probe (a send on a turn with no chat to approve it): refused in "
+        in r.stdout
+    )
     # The repo's plugin, installed into the copy as the deploy installs it.
     plugin = REPO / "compose/openclaw-gateway/plugins/mail-gate"
     for src in plugin.iterdir():
@@ -896,7 +899,7 @@ def test_no_mail_gate_probe_runs_when_the_gateway_did_not_start(rig):
     assert r.returncode == 1
     assert not any(c.endswith(" /probe/container-run.sh") for c in calls(rig))
     assert (
-        "mail gate probe (a send with no Send answer): not run (the gateway did not start)"
+        "mail gate probe (a send on a turn with no chat to approve it): not run (the gateway did not start)"
         in r.stdout
     )
 

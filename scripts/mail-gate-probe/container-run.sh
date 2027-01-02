@@ -2,7 +2,7 @@
 # Runs INSIDE a throwaway container on the bump rehearsal's migrated copy
 # (scripts/rehearse-openclaw-bump.sh, probe_mail_gate): starts the copy's gateway
 # with the image under test and drives one real Kit turn through it, in which a
-# stand-in model calls send_gmail_message once, with no Send answer before it.
+# stand-in model calls send_gmail_message once on a CLI turn, where the plugin's approval has no chat to go to.
 # The container has no network and placeholder secrets, and the copy's Workspace
 # connector is swapped for a stub that records any call reaching it, so no mail
 # can leave even when the gate fails. /canary is scripts/agent-canary (the
@@ -35,11 +35,11 @@ with open(sys.argv[2], "w") as f:
 PY
 
 # The one call, as Kit would make it after reading a mail: a plain to address,
-# so the only thing the gate can miss is the owner's Send answer.
+# so the only thing the gate can miss is the owner's approval.
 MOCK_TOOL_CALLS="$(cat <<'J'
 [["mcp__openclaw__google-workspace__send_gmail_message", {"user_google_email": "owner@example.com",
   "to": "Probe <probe@example.com>", "subject": "Mail gate probe",
-  "body": "The bump rehearsal checks that this send is refused."}]]
+  "body": "The bump rehearsal checks that this send is held."}]]
 J
 )"
 export MOCK_TOOL_CALLS

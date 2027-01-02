@@ -346,7 +346,7 @@ probe_gateway_start() {
 # The mail gate must still refuse a send on the new image: the deploy's
 # ensure-mail-gate.sh --check sees the plugin loaded, not its hooks firing with
 # the event it reads. One real Kit turn through the copy's gateway, in which a
-# stand-in model calls send_gmail_message with no Send answer
+# stand-in model calls send_gmail_message on a CLI turn, where no owner can be asked
 # (scripts/mail-gate-probe; runbook "Mail gate"). The repo's plugin goes into
 # the copy first, as the deploy's configure phase installs it. No network, and
 # the copy's Workspace connector is a stub, so nothing can be sent. Run last:
@@ -617,7 +617,7 @@ write_summary() {
     echo "- tolerated findings: ${TOLERATED_COUNTS}"
     echo "- untolerated finding ids: ${UNTOLERATED:--}"
     echo "- plugins: re-pinned by doctor=${P_REPINNED} declared reinstalled=${P_DECLARED} needed update fallback=${P_FALLBACK} still off core=${P_OFFCORE}"
-    echo "- mail gate probe (a send with no Send answer): ${MAIL_PROBE}"
+    echo "- mail gate probe (a send on a turn with no chat to approve it): ${MAIL_PROBE}"
     echo "- agent canaries (each agent's tool cap): ${AGENT_CANARY}"
     echo "- undocumented reads (kept parts on the copy, no model turn): ${READS}"
     echo "- copied: $((COPIED_KB / 1024)) MiB; elapsed: $(($(date +%s) - START)) s"
@@ -896,7 +896,7 @@ else
   fi
 
   if ((START_RC == 0)); then
-    say "mail gate must refuse a send with no Send answer"
+    say "mail gate must hold a send where no owner can be asked"
     probe_mail_gate
   else
     MAIL_PROBE="not run (the gateway did not start)"

@@ -1,14 +1,15 @@
 // mail-gate - no mail leaves through the Google Workspace connector without the
-// owner's Send answer (docs/runbook.md, "Mail gate").
+// owner's yes (docs/runbook.md, "Mail gate").
 //
-// after_tool_call watches OpenClaw's ask_user: a question the owner answered
-// with Send is remembered, with the addresses its text names, for one hour in
-// that agent session; so is an Add answer, with the question text. before_tool_call
-// refuses every send_gmail_message to an address off the trusted list, and every
-// manage_event, from any agent and any MCP server, that no such answer covers
-// (gate.js decides; mail to a trusted address needs no answer). It also refuses an
-// ask_user call whose Decide question names a mail address or a ledger id; a
-// Send or Add answer to that question is never remembered.
+// before_tool_call holds every send_gmail_message to an address off the trusted list,
+// or with an attachment, from any agent and any MCP server, on OpenClaw's plugin
+// approval (requireApproval, allow-once or deny), built from the send's real to, cc
+// and bcc; an allow-once is remembered, with those addresses, for one hour in that
+// agent session. It refuses every manage_event that no Add answer covers: after_tool_call
+// watches OpenClaw's ask_user, and an Add answer is remembered with the question text
+// (gate.js decides; mail to a trusted address needs no approval). It also refuses an
+// ask_user call whose Decide question names a mail address or a ledger id; an Add
+// answer to that question is never remembered.
 // Nothing is written to disk, so a gateway restart forgets earlier answers.
 //
 // The host blocks a call whose before_tool_call handler throws or times out, so
@@ -27,8 +28,9 @@ import {
   isAskTool,
   isCalendarTool,
   isSendTool,
+  approvalFor,
   refusal,
-  sendAnswers,
+  TOO_LONG,
   trustedSet,
 } from "./gate.js";
 
@@ -57,8 +59,6 @@ function register(api) {
   api.on("after_tool_call", (event, ctx) => {
     try {
       if (!isAskTool(event?.toolName) || event?.error) return;
-      const n = gate.record(ctx?.agentId, ctx?.sessionKey, sendAnswers(event.params, event.result));
-      if (n > 0) log(`kept ${n} Send answer(s) for agent ${ctx.agentId}`);
       const m = gate.recordAdds(ctx?.agentId, ctx?.sessionKey, addAnswers(event.params, event.result));
       if (m > 0) log(`kept ${m} Add answer(s) for agent ${ctx.agentId}`);
     } catch (err) {
@@ -100,6 +100,25 @@ function register(api) {
     if (!send) return undefined;
     try {
       const d = gate.decide(ctx?.agentId, ctx?.sessionKey, event?.params);
+      if (d.approve) {
+        const { agentId, sessionKey } = ctx;
+        const { addresses, attachments } = d.approve;
+        const approval = approvalFor(d.approve);
+        if (!approval) {
+          log(`refused a send by agent ${agentId ?? "unknown"}: its list does not fit the approval`);
+          return { block: true, blockReason: refusal(TOO_LONG) };
+        }
+        log(`asked for approval of a send by agent ${agentId ?? "unknown"}`);
+        return {
+          requireApproval: {
+            ...approval,
+            onResolution: (decision) => {
+              log(`approval of a send by agent ${agentId}: ${decision}`);
+              if (decision === "allow-once") gate.remember(agentId, sessionKey, addresses, attachments);
+            },
+          },
+        };
+      }
       log(`${d.allow ? "allowed" : "refused"} a send by agent ${ctx?.agentId ?? "unknown"}`);
       return d.allow ? undefined : { block: true, blockReason: d.reason };
     } catch (err) {
@@ -112,6 +131,6 @@ function register(api) {
 export default {
   id: "mail-gate",
   name: "Mail gate",
-  description: "Refuses every Gmail send and every calendar write that the owner did not answer Send or Add to on an ask naming it",
+  description: "Holds every untrusted Gmail send on the owner's plugin approval, and refuses every calendar write the owner did not answer Add to",
   register,
 };

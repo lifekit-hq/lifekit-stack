@@ -3,9 +3,9 @@
 # (compose/openclaw-gateway/plugins/mail-gate) and, with --check, prove the
 # running gateway has it enabled and loaded (scripts/lib/gateway-plugin.sh).
 #
-# The plugin refuses every send_gmail_message call the owner did not answer
-# Send to, on an ask_user question naming each address (docs/runbook.md, "Mail
-# gate"). platform.patch.json allows and enables it; this script carries its
+# The plugin holds every send_gmail_message call to an address off the trusted
+# list, or with an attachment, on OpenClaw's plugin approval naming each
+# address (docs/runbook.md, "Mail gate"). platform.patch.json allows and enables it; this script carries its
 # files. A gate that is not loaded refuses nothing, so the deploy runs --check
 # after the platform patch and goes red when the gate is off.
 #
