@@ -163,9 +163,7 @@ def test_the_receipts_block_states_the_rule_and_its_doors():
     assert "shows the owner the receipt id" in text
     assert 'Never "save it for later"' in text
     assert "Reversible work needs no second go from the owner" in text
-    point4 = next(
-        ln for ln in text.splitlines() if ln.startswith("4. Reversible work")
-    )
+    point4 = next(ln for ln in text.splitlines() if ln.startswith("4. Reversible work"))
     assert "decision 0017 row M2" in point4 and "decision 0017 row H1" in point4
     assert point4.index("row M2") < point4.index("cannot be undone")
     assert point4.index("cannot be undone") < point4.index("row H1")
