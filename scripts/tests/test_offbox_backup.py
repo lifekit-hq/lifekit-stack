@@ -114,6 +114,9 @@ if args[0] == "ps":
     elif "service=notify-relay" in filt:
         print("relay")
     elif "service=openclaw-gateway" in filt:
+        # a throwaway container from the same image has the labels and lists first
+        if os.environ.get("FAKE_CANARY") and "project.working_dir=" not in filt:
+            print("canary")
         if os.environ.get("FAKE_GATEWAY", "running") == "running":
             print("ocgw")
     elif "service=postgres" in filt:
@@ -133,6 +136,12 @@ elif args[0] == "inspect" and args[1:3] == ["--format", "{{json .Config.Env}}"]:
         print(json.dumps(["PATH=/usr/bin"]))
 elif args[0] == "inspect":
     print("postgres:17-alpine" if args[1] != "-f" else os.environ.get("FAKE_PROBE_UP", "true"))
+elif args[0] == "compose":
+    print(json.dumps({"services": {"openclaw-gateway": {"environment": {
+        "GOG_KEY": "${GOG_KEY}", "HOME": "/home/node", "NODE_OPTIONS": "--x",
+        "TZ": "${TZ}", "OPENCLAW_GATEWAY_TOKEN": "${T}"}}}}))
+elif args[0] == "exec" and args[1] == "canary":
+    sys.exit("acted on the canary")
 elif args[0] == "exec" and args[1] == "ocgw":
     gw = Path(os.environ["FAKE_GW"])
     gw.mkdir(exist_ok=True)
@@ -145,12 +154,14 @@ elif args[0] == "exec" and args[1] == "ocgw":
         mode = os.environ.get("FAKE_BACKUP", "")
         n = len((gw / "calls").read_text().split("backup create"))
         if mode == "fail" or (mode == "lock-once" and n == 2) or mode == "lock":
-            sys.exit("schema lock held by SQLite maintenance; retry when it finishes" if "lock" in mode else "disk full")
+            sys.exit("is undergoing schema admission; retry when it finishes" if "lock" in mode else "disk full")
         out.write_bytes(b"OCARCHIVE" * 100)
     elif rest[0] == "stat":
         print((gw / Path(rest[-1]).name).stat().st_size)
     elif rest[0] == "cat":
         sys.stdout.buffer.write((gw / Path(rest[-1]).name).read_bytes())
+    elif rest[0] == "sh":
+        pass
     elif rest[0] == "rm":
         (gw / Path(rest[-1]).name).unlink(missing_ok=True)
     elif rest[:3] == ["openclaw", "backup", "record"]:
@@ -182,6 +193,10 @@ elif args[0] == "run" and "--entrypoint" in args:
             print(json.dumps({"present": bool(os.environ.get("FAKE_LOCK")), "confirmation": "fp123"}))
     elif sub[:2] == ["gateway", "run"]:
         assert "-d" in args and "OPENCLAW_SKIP_CRON=1" in args
+        env = Path(args[args.index("--env-file") + 1]).read_text().splitlines()
+        Path(os.environ["FAKE_GW"] + "/env").write_text("\n".join(env))
+        assert "GOG_KEY=restore-check-placeholder" in env and "OPENCLAW_GATEWAY_TOKEN=" in env
+        assert not [e for e in env if e.split("=")[0] in ("HOME", "NODE_OPTIONS", "TZ")]
         assert "OPENCLAW_GATEWAY_TOKEN=" in Path(args[args.index("--env-file") + 1]).read_text().splitlines()
         print("probe-id")
     else:
@@ -195,6 +210,8 @@ elif args[0] == "exec" and args[1].startswith("offbox-verify-"):
     rest = args[2:]
     if rest[0] == "node":
         sys.exit(1 if os.environ.get("FAKE_BOOT") == "never" else 0)
+    if os.environ.get("FAKE_LOGLINES"):
+        print('{"level": "info", "msg": "loaded"}')
     plugs = [{"id": "lobster", "status": "error", "dependencyStatus": {"requiredInstalled": False}}]
     if os.environ.get("FAKE_PLUGIN") == "other":
         plugs = [{"id": "telegram", "status": "error", "dependencyStatus": {"requiredInstalled": True}}]
@@ -283,7 +300,7 @@ def box(tmp_path):
             "zstd",
             "import shutil, sys\nshutil.copyfileobj(sys.stdin.buffer, sys.stdout.buffer)",
         ),
-        "OFFBOX_BACKUP_LOCK_WAIT": "0",
+        "OFFBOX_BACKUP_RETRY_WAIT": "0",
         "FAKE_GW": str(tmp_path / "gw"),
         "FAKE_LOG": str(tmp_path / "age.log"),
         "FAKE_RCLONE_LOG": str(tmp_path / "rclone.log"),
@@ -359,9 +376,9 @@ def test_backup_writes_one_encrypted_set_with_a_manifest(box):
     calls = (box.root / "gw/calls").read_text().splitlines()
     assert (
         "openclaw backup create --verify --exclude-migration-backups --output "
-        in calls[0]
+        in calls[1]
     )
-    assert "/home/node/.openclaw" not in calls[0]
+    assert "/home/node/.openclaw" not in calls[1]
     assert not [
         p for p in (box.root / "gw").iterdir() if p.name.startswith("offbox-openclaw-")
     ]
@@ -598,9 +615,7 @@ def test_a_failed_openclaw_backup_fails_the_run_and_is_recorded(box):
     assert "openclaw backup create failed: disk full" in res.stderr
     assert not (box.remote / "daily" / WEDNESDAY).exists()
     calls = (box.root / "gw/calls").read_text().splitlines()
-    assert (
-        sum(c.startswith("openclaw backup create") for c in calls) == 1
-    ), "a plain failure is not retried"
+    assert sum(c.startswith("openclaw backup create") for c in calls) == ob.TRIES
     (rec,) = [c for c in calls if "backup record" in c]
     assert rec.startswith(
         "openclaw backup record --status failed --target offbox-r2 --bytes 0 --error "
@@ -614,7 +629,8 @@ def test_a_failed_openclaw_backup_fails_the_run_and_is_recorded(box):
 def test_a_schema_lock_refusal_is_retried(box):
     res = box.run("backup", FAKE_BACKUP="lock-once")
     assert res.returncode == 0, res.stderr
-    assert "hit the schema lock" in res.stdout
+    assert "backup create failed (try 1)" in res.stdout
+    assert "schema admission" in res.stdout
     calls = (box.root / "gw/calls").read_text().splitlines()
     assert sum(c.startswith("openclaw backup create") for c in calls) == 2
     assert (box.remote / "daily" / WEDNESDAY / "MANIFEST.json").exists()
@@ -625,7 +641,7 @@ def test_a_schema_lock_that_never_clears_fails_the_run(box):
     assert res.returncode == 1
     assert "retry when it finishes" in res.stderr
     calls = (box.root / "gw/calls").read_text().splitlines()
-    assert sum(c.startswith("openclaw backup create") for c in calls) == ob.LOCK_TRIES
+    assert sum(c.startswith("openclaw backup create") for c in calls) == ob.TRIES
     assert any("--status failed" in c for c in calls)
 
 
@@ -633,6 +649,31 @@ def test_a_failing_record_call_does_not_fail_the_run(box):
     res = box.run("backup", FAKE_RECORD_FAIL="1")
     assert res.returncode == 0
     assert "openclaw backup record failed: record refused" in res.stderr
+
+
+def test_the_backup_and_its_record_act_on_the_production_gateway(box):
+    """A throwaway container from the same image carries the gateway's labels
+    and docker lists it first."""
+    res = box.run("backup", FAKE_CANARY="1")
+    assert res.returncode == 0, res.stderr
+    calls = (box.root / "gw/calls").read_text().splitlines()
+    assert any("--status ok" in c for c in calls)
+
+
+def test_a_leftover_archive_is_swept_before_a_new_one(box):
+    assert box.run("backup").returncode == 0
+    calls = (box.root / "gw/calls").read_text().splitlines()
+    assert calls[0] == "sh -c rm -f /tmp/offbox-openclaw-*.tar.gz"
+
+
+def test_verify_sweeps_what_a_stopped_run_left(box):
+    assert box.run("backup").returncode == 0
+    old = box.root / "backups" / "offbox-verify-dead"
+    old.mkdir(parents=True)
+    (old / "backup.tar.gz").write_bytes(b"plaintext")
+    res = box.run("verify", OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z")
+    assert res.returncode == 0, res.stderr
+    assert not old.exists()
 
 
 def test_no_running_gateway_fails_the_backup(box):
@@ -801,10 +842,17 @@ def test_verify_fails_an_archive_that_does_not_boot_right(box, extra, reason):
 
 
 def test_verify_boots_the_archive_offline_and_clears_a_restored_lock(box):
+    """JSON log lines beside the CLI's answers do not fail the check."""
     assert box.run("backup").returncode == 0
-    res = box.run("verify", OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z", FAKE_LOCK="1")
+    res = box.run(
+        "verify",
+        OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z",
+        FAKE_LOCK="1",
+        FAKE_LOGLINES="1",
+    )
     assert res.returncode == 0, res.stderr
     assert (box.root / "gw/confirmed").read_text() == "fp123"
+    assert box.posts()[-1]["level"] == "good", box.posts()
     runs = (box.root / "gw/runs").read_text().splitlines()
     assert runs and all("--network none" in r for r in runs)
     assert not list((box.root / "backups").iterdir())

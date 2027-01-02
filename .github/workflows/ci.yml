@@ -270,7 +270,7 @@ jobs:
         skills/workout-log/wger.py=1559
         scripts/tests/test_video_eval.py=1177
         scripts/tests/test_alert_rules.py=1344
-        scripts/offbox-backup/offbox_backup.py=1644
+        scripts/offbox-backup/offbox_backup.py=1725
         scripts/identity/logto-admin.py=1256
         scripts/tests/test_unrouted.py=1346
         scripts/tests/test_openclaw_auth.py=1106

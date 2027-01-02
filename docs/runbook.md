@@ -11709,7 +11709,7 @@ Sunday's run goes to `lifekit/weekly/`:
 | `nutrition-claw.tar.zst.age` | `/var/lib/lifekit/state/nutrition-claw/` (Kit's meal log from before food moved to wger) | tar + zstd of the whole directory |
 | `life-state.tar.zst.age` | `/var/lib/lifekit/state/life-state/` (Kit's daily state) | tar + zstd of the whole directory |
 | `openclaw-secret-key.tar.age` | `/srv/openclaw/secret-key/` | tar piped into `age`: the key never touches disk in plaintext |
-| `openclaw-backup.tar.gz.age` | OpenClaw's state, workspaces and databases | the archive OpenClaw makes itself: `openclaw backup create --verify --exclude-migration-backups --output /tmp/...` run in the running gateway container (outside the state folder, as the pre-bump backup is), streamed through `age` and deleted from the container after. A schema-lock refusal from OpenClaw's own SQLite maintenance ("retry when it finishes") is retried up to four times, two minutes apart. After each run the job calls `openclaw backup record --status ok\|failed --target offbox-r2 --bytes <n>`, so Doctor, `openclaw status` and the Control UI show the last off-box run |
+| `openclaw-backup.tar.gz.age` | OpenClaw's state, workspaces and databases | the archive OpenClaw makes itself: `openclaw backup create --verify --exclude-migration-backups --output /tmp/...` run in the running gateway container (outside the state folder, as the pre-bump backup is), streamed through `age` and deleted from the container after. Any failure of `backup create` (OpenClaw's own SQLite maintenance holding the schema, "retry when it finishes", or a file changing mid-read) is retried: four tries in all, two minutes apart. A stopped run (SIGTERM) removes the archive too, and the next run deletes any `/tmp/offbox-openclaw-*` left in the container and any `offbox-verify-*` folder or container. After each run the job calls `openclaw backup record --status ok\|failed --target offbox-r2 --bytes <n>`, so Doctor, `openclaw status` and the Control UI show the last off-box run |
 | `MANIFEST.json` | | written last: names, sizes and sha256 of the ciphertexts, the recipients, skipped stores. A set without it is incomplete and is deleted by the next run |
 
 OpenClaw decides what its archive holds: the state, the workspaces and the
@@ -11896,7 +11896,8 @@ K=~/.config/sops/age/keys.txt
   ```bash
   ts=$(date -u +%Y%m%dT%H%M%SZ)
   restore=/srv/openclaw/backups/restore-$ts
-  age -d -i $K set/openclaw-backup.tar.gz.age > /srv/openclaw/backups/offbox-$ts.tar.gz
+  age -d -i $K set/openclaw-backup.tar.gz.age |
+    sudo -u lifekit sh -c 'umask 077; cat > "$1"' _ /srv/openclaw/backups/offbox-$ts.tar.gz
   sudo docker run --rm --entrypoint openclaw -e HOME=/home/node \
     -v /srv/openclaw/backups:/backups lifekit-openclaw:local \
     backup restore /backups/offbox-$ts.tar.gz --target /backups/restore-$ts
