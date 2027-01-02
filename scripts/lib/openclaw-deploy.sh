@@ -206,6 +206,11 @@ openclaw_deploy_main() {
   say "OpenClaw workspace memory files (vault pointer and profile)"
   bash "${REPO_DIR}/scripts/workspace-pointers/install-workspace-pointers.sh" \
     || warn "workspace pointers: install-workspace-pointers.sh failed (lines above)"
+  # The folder is mounted into the gateway, so it exists before `up`; a failed
+  # install leaves agents without the shared blocks and the plugin not fail-closed.
+  say "OpenClaw shared persona blocks (Agent Guidance files)"
+  bash "${REPO_DIR}/scripts/ensure-agent-guidance.sh" \
+    || fail_later "agent guidance: ensure-agent-guidance.sh failed (lines above)"
 
   openclaw_check_contract_declared
   deploy_private_docker_config

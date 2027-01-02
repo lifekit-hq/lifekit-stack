@@ -236,6 +236,12 @@ services:
       - ${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}:/home/node/.openclaw
       - ${OPENCLAW_WORKSPACE_DIR:-/srv/openclaw/workspace}:/home/node/.openclaw/workspace
       - ${OPENCLAW_AUTH_PROFILE_SECRET_DIR:-/srv/openclaw/secret-key}:/home/node/.config/openclaw
+      # The shared persona blocks (scripts/ensure-agent-guidance.sh) and the one
+      # USER.md every agent reads (scripts/workspace-pointers): folders of their
+      # own, read-only, outside every workspace an agent can write. The plugin
+      # wants the first and each agent's sharedUserDir names the second.
+      - ${OPENCLAW_GUIDANCE_DIR:-/srv/openclaw/guidance}:/home/node/agent-guidance:ro
+      - ${OPENCLAW_SHARED_USER_DIR:-/srv/openclaw/user}:/home/node/openclaw-user:ro
       # Gateway secret boundary (docs/secrets.md): the SOPS-encrypted gateway
       # file from this checkout and the gateway's age key, both read-only and
       # OUTSIDE the state mount (never in `openclaw backup`, never the global
@@ -486,6 +492,9 @@ services:
       - ${OPENCLAW_CONFIG_DIR:-/srv/openclaw/config}:/home/node/.openclaw
       - ${OPENCLAW_WORKSPACE_DIR:-/srv/openclaw/workspace}:/home/node/.openclaw/workspace
       - ${OPENCLAW_AUTH_PROFILE_SECRET_DIR:-/srv/openclaw/secret-key}:/home/node/.config/openclaw
+      # The shared persona blocks and the shared USER.md, as on the gateway service above.
+      - ${OPENCLAW_GUIDANCE_DIR:-/srv/openclaw/guidance}:/home/node/agent-guidance:ro
+      - ${OPENCLAW_SHARED_USER_DIR:-/srv/openclaw/user}:/home/node/openclaw-user:ro
       # The gateway's vault binds, read-only vault and all (issue 801), so a
       # CLI `memory` command sees the notes the gateway writes.
       - ${LIFEKIT_LIFE_DIR:-/srv/memory}:/home/node/memory:ro

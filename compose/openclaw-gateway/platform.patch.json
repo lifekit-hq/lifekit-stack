@@ -40,7 +40,8 @@
       "cron-model-pin",
       "lobster",
       "searxng",
-      "policy"
+      "policy",
+      "agent-guidance"
     ],
     "slots": {
       "contextEngine": null
@@ -75,6 +76,18 @@
       },
       "lobster": {
         "enabled": true
+      },
+      "agent-guidance": {
+        "enabled": true,
+        "hooks": {
+          "allowConversationAccess": true,
+          "allowPromptModification": true
+        },
+        "config": {
+          "directory": "/home/node/agent-guidance",
+          "agents": ["kit", "career", "finance", "learnclaw"],
+          "append": ["dev-problems.md", "a2a-envelope.md", "receipts.md"]
+        }
       },
       "diagnostics-prometheus": {
         "enabled": true

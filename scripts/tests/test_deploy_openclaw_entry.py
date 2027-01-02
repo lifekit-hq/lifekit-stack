@@ -65,6 +65,7 @@ ORDER_WITH_PHASES = [
     "openclaw:modules",
     "claude-home",
     "workspace-pointers",
+    "agent-guidance",
     "contract-static",
     "openclaw:build",
     "openclaw:up",
@@ -165,6 +166,10 @@ def run_openclaw(
     stub(
         fake / "scripts/workspace-pointers/install-workspace-pointers.sh",
         LOGGING_SH % "workspace-pointers",
+    )
+    stub(
+        fake / "scripts/ensure-agent-guidance.sh",
+        LOGGING_SH % "agent-guidance",
     )
     stub(fake / "scripts/release-gauge/deploy-install.sh", HOST_COMPONENTS_SH)
     stub(fake / "scripts/check-cron-declarations.sh", CRON_SWEEP_SH)

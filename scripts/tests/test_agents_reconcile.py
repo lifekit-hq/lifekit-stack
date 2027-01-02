@@ -193,16 +193,13 @@ def test_apply_installs_the_repo_part_and_the_check_agrees(tmp_path):
         for f in ROWS[name]["contract"]:
             src = (DEFS / name / "workspace" / f).read_text()
             have = (box.ws(name) / f).read_text()
-            # SOUL.md is the git persona plus the shared persona blocks
+            # SOUL.md is the git persona plus the persona blocks its agent is listed for
             # (scripts/ensure-dev-problem-block.sh); the doorless reader gets none.
             assert have.startswith(src.rstrip("\n")) if f == "SOUL.md" else have == src
             assert mode(box.ws(name) / f) == "0644"
-    shared = "\n\n".join(
-        (DEFS / f"shared/{n}.md").read_text().strip("\n")
-        for n in ("dev-problems", "a2a-envelope", "receipts")
-    )
+    # The three blocks the Agent Guidance plugin delivers are not copied into SOUL.md.
     soul = (DEFS / "learnclaw/workspace/SOUL.md").read_text().rstrip("\n")
-    assert (box.ws("learnclaw") / "SOUL.md").read_text() == f"{soul}\n\n{shared}\n"
+    assert (box.ws("learnclaw") / "SOUL.md").read_text() == f"{soul}\n"
     assert "lifekit:" not in (box.ws("reader") / "SOUL.md").read_text()
     assert mode(box.ws("learnclaw") / "learnharness-mirror") == "0750"
     cfg = box.get()
@@ -262,12 +259,9 @@ def test_a_shared_block_is_not_contract_drift(tmp_path):
     assert box.run("apply").returncode == 0
     soul = box.ws("learnclaw") / "SOUL.md"
     soul.write_text(
-        re.sub(
-            r"(<!-- lifekit:receipts:begin -->).*?(<!-- lifekit:receipts:end -->)",
-            r"\1\nanother text\n\2",
-            soul.read_text(),
-            flags=re.S,
-        )
+        soul.read_text()
+        + "\n<!-- lifekit:standing-intents:begin -->\nanother text\n"
+        + "<!-- lifekit:standing-intents:end -->\n"
     )
     # the block's text is ensure-dev-problem-block.sh --check's to report
     assert box.run("--check").returncode == 0

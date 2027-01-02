@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# ensure-dev-problem-block.sh - put the shared persona blocks into the SOUL.md
-# of every OpenClaw agent workspace:
-#   dev-problems  (defaults/agents/shared/dev-problems.md): file a development-class
-#                 problem through devclaw intake and carry on, never telling the owner
-#                 (docs/runbook.md, "Development-class problems: file and carry on").
-#   a2a-envelope  (defaults/agents/shared/a2a-envelope.md): the one agent-to-agent
-#                 envelope and the mandatory ack (docs/runbook.md, "Agent-to-agent
-#                 envelope and ack").
-#   receipts      (defaults/agents/shared/receipts.md): every owner ask or commitment
-#                 gets an intake-store receipt in the same turn, never "saved for later"
-#                 (docs/runbook.md, "Owner asks get a receipt in the same turn").
+# ensure-dev-problem-block.sh - keep the persona blocks only some agents use in
+# their SOUL.md, and take out the ones OpenClaw's Agent Guidance plugin now adds
+# to every prompt (scripts/ensure-agent-guidance.sh).
+#
+# Retired here, removed from every SOUL.md that still holds them (the plugin
+# delivers the same text; a copy left behind would say it twice):
+#   dev-problems, a2a-envelope, receipts
+#
+# Kept per agent, because the plugin has one agent list for all its files and
+# these reach fewer agents than that list:
 #   standing-intents (defaults/agents/shared/standing-intents.md): Kit and Ledger
 #                 only (ids kit and finance, the agents that create standing
 #                 intents): every intent gets an end date, past it the intent
@@ -41,14 +40,15 @@
 # tools.agentToAgent.send []. Every block asks for one of those doors, and such
 # an agent (the reader) has a parseable-reply contract and a
 # SOUL.md its own ensure script rewrites from git. An agent with no definition
-# there, Ledger included, gets the blocks.
+# there, Ledger included, gets the blocks it is listed for.
 #
 # Run on the VPS host as lifekit, from the repo checkout:
 #   /srv/lifekit-stack/scripts/ensure-dev-problem-block.sh [--check|--dry-run] [agent-id ...]
 # With no ids it covers every workspace found, so an agent defined later gets
 # the blocks on the next run. --check writes nothing and exits 1 when any
-# workspace lacks a block, holds a different text between its markers, has no
-# SOUL.md or has a marker problem; each such block is named on stdout.
+# workspace lacks a block, holds a different text between its markers, still
+# holds a retired block, has no SOUL.md or has a marker problem; each such block
+# is named on stdout.
 # The deploy runs it for every workspace and then runs --check
 # (deploy-openclaw.sh, post-up phase); either failing fails the deploy.
 # scripts/ensure-agents.sh also runs it for an agent whose SOUL.md it rewrites
@@ -61,9 +61,6 @@
 # Env overrides:
 #   OPENCLAW_CONFIG_DIR     host path of the gateway state dir
 #                           (default: /srv/openclaw/config, as in compose)
-#   DEV_PROBLEM_BLOCK_FILE  the dev-problems block to install (default: the shared file)
-#   A2A_BLOCK_FILE          the a2a-envelope block to install (default: the shared file)
-#   RECEIPTS_BLOCK_FILE     the receipts block to install (default: the shared file)
 #   STANDING_INTENTS_BLOCK_FILE  the standing-intents block (default: the shared file)
 #   REPLY_SHAPE_BLOCK_FILE  the reply-shape block (default: the shared file)
 #   REPLY_FORMAT_BLOCK_FILE the reply-format block (default: the shared file)
@@ -88,11 +85,12 @@ for arg in "$@"; do
 done
 
 # label|marker name|block file|agent ids (space-separated; empty = every agent
-# with a door); the markers are <!-- lifekit:NAME:begin|end -->.
+# with a door); the markers are <!-- lifekit:NAME:begin|end -->. A file of "-"
+# retires the block: it is removed from a SOUL.md that holds it.
 blocks=(
-  "dev-problem|dev-problems|${DEV_PROBLEM_BLOCK_FILE:-${repo_root}/defaults/agents/shared/dev-problems.md}|"
-  "a2a-envelope|a2a-envelope|${A2A_BLOCK_FILE:-${repo_root}/defaults/agents/shared/a2a-envelope.md}|"
-  "receipts|receipts|${RECEIPTS_BLOCK_FILE:-${repo_root}/defaults/agents/shared/receipts.md}|"
+  "dev-problem|dev-problems|-|"
+  "a2a-envelope|a2a-envelope|-|"
+  "receipts|receipts|-|"
   "standing-intents|standing-intents|${STANDING_INTENTS_BLOCK_FILE:-${repo_root}/defaults/agents/shared/standing-intents.md}|kit finance"
   "reply-shape|reply-shape|${REPLY_SHAPE_BLOCK_FILE:-${repo_root}/defaults/agents/shared/reply-shape.md}|kit"
   "reply-format|reply-format|${REPLY_FORMAT_BLOCK_FILE:-${repo_root}/defaults/agents/shared/reply-format.md}|kit"
@@ -100,6 +98,7 @@ blocks=(
 for spec in "${blocks[@]}"; do
   file="${spec%|*}"
   file="${file##*|}"
+  [ "$file" = - ] && continue
   [ -f "$file" ] || { echo "no block file at $file" >&2; exit 1; }
 done
 
@@ -166,18 +165,26 @@ path, mode = sys.argv[1], sys.argv[2]
 dry = bool(mode)
 text = open(path, encoding="utf-8").read()
 WOULD = {
-    "dry": {"installed": "would-install", "updated": "would-update"},
-    "check": {"installed": "missing", "updated": "differs"},
+    "dry": {"installed": "would-install", "updated": "would-update", "removed": "would-remove"},
+    "check": {"installed": "missing", "updated": "differs", "removed": "present"},
 }.get(mode)
 new, out = text, []
 for spec in sys.argv[3:]:
     label, name, block_path = spec.split("|", 2)
     BEGIN, END = f"<!-- lifekit:{name}:begin -->", f"<!-- lifekit:{name}:end -->"
-    block = open(block_path, encoding="utf-8").read().strip("\n")
     b, e = new.find(BEGIN), new.find(END)
     if (b < 0) != (e < 0) or new.count(BEGIN) > 1 or new.count(END) > 1 or (b >= 0 and e < b):
         print(f"lone, repeated or reversed {name} marker", file=sys.stderr)
         sys.exit(3)
+    if block_path == "-":
+        if b < 0:
+            out.append(f"{label} unchanged")
+            continue
+        head, tail = new[:b].rstrip("\n"), new[e + len(END):].lstrip("\n")
+        new = head + ("\n\n" if head and tail else "\n" if head or tail else "") + tail
+        out.append(f"{label} " + (WOULD["removed"] if dry else "removed"))
+        continue
+    block = open(block_path, encoding="utf-8").read().strip("\n")
     legacy = LEGACY.get(name)
     lines = new.split("\n")
     if b >= 0:
@@ -222,7 +229,7 @@ for agent in "${agents[@]}"; do
   if verbs="$(splice "$soul" "${specs[@]}")"; then
     while IFS= read -r line; do
       echo "agent '$agent': ${line% *} block ${line##* } -> $soul"
-      case "${line##* }" in missing | differs) drift=1 ;; esac
+      case "${line##* }" in missing | differs | present) drift=1 ;; esac
     done <<<"$verbs"
   else
     echo "agent '$agent': $soul left untouched (block marker problem above)" >&2
@@ -230,7 +237,7 @@ for agent in "${agents[@]}"; do
   fi
 done
 if [ "$drift" -eq 1 ]; then
-  echo "check failed: a shared persona block is missing or differs; run $(basename "$0") without --check" >&2
+  echo "check failed: a shared persona block is missing, differs or is a retired one still present; run $(basename "$0") without --check" >&2
   rc=1
 fi
 # Record the installed commit (issue 689; the release gauge reads it) after a full

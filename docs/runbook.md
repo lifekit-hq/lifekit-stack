@@ -2084,15 +2084,15 @@ loads them into each agent's startup context. The vault is the one memory store,
 so `deploy-openclaw.sh` runs `scripts/workspace-pointers/install-workspace-pointers.sh`
 as `lifekit` on every deploy, which writes over whatever is there:
 
-| File | Workspaces | Holds |
+| File | Where | Holds |
 | --- | --- | --- |
-| `MEMORY.md` | kit, career, finance, learnclaw | `defaults/workspace-pointers/MEMORY.md`: a pointer to `~/memory/CORE.md`, no facts |
-| `USER.md` | kit, career, finance, learnclaw, reader | the vault page `domains/profile.md`, frontmatter stripped |
+| `MEMORY.md` | the workspace of kit, career, finance, learnclaw | `defaults/workspace-pointers/MEMORY.md`: a pointer to `~/memory/CORE.md`, no facts |
+| `USER.md` | `/srv/openclaw/user/`, one file every agent reads through `sharedUserDir` ("Shared agent guidance") | the vault page `domains/profile.md`, frontmatter stripped |
 
 OpenClaw truncates `USER.md` at 4000 characters, so a profile page of 4000 or
-more, missing or with no text leaves every `USER.md` as it is and the step warns.
-A hand edit, or a fact an agent wrote into either file, is rewritten at the next
-deploy; a durable fact goes to its owning vault page. Dreaming, which would promote notes into
+more, missing or with no text leaves the shared `USER.md` as it is and the step warns.
+A hand edit, or a fact an agent wrote into `MEMORY.md`, is rewritten at the next
+deploy (agents cannot write the shared folder: it is mounted read-only); a durable fact goes to its owning vault page. Dreaming, which would promote notes into
 `MEMORY.md`, is off (see [Dreaming off](#dreaming-off-pluginsentriesmemory-coreconfigdreamingenabled)).
 A page edit triggers no deploy: the next one carries it.
 
@@ -2850,23 +2850,22 @@ not a notification channel and adds no rule. For one failure the gateway does th
 call OpenClaw denies in a cron run is filed by the intake door, and OpenClaw's fix list is kept out
 of the run's message ("Exec denials in scheduled runs").
 
-- **One source:** `defaults/agents/shared/dev-problems.md`, between its two marker lines.
-  `scripts/ensure-dev-problem-block.sh [agent-id ...]` puts it into each workspace's
-  `SOUL.md` (all of `agents/*/workspace` when no id is given, less the agents with no door,
-  see "Agents with no door" below): it replaces the text between
-  the markers, or appends the block when they are absent, and touches nothing else. Re-running
-  converges; `DRY_RUN=1` reports without writing; a missing `SOUL.md` or a lone, repeated or
-  reversed marker leaves that file alone and makes the exit code 1 after the others finish.
-  Ledger's `AGENTS.md` is composed from finance-sentry and byte-compared, so the block goes in
-  its host-state `SOUL.md`, like every other agent's. `ledger-persona.py check` exempts the
-  block's devclaw mention and still flags a devclaw handoff anywhere else.
+- **One source:** `defaults/agents/shared/dev-problems.md`. It reaches every prompt through
+  OpenClaw's Agent Guidance plugin ("Shared agent guidance" below), not a copy in each `SOUL.md`
+  (the marker lines the file carries are not part of the text the plugin reads).
+  `scripts/ensure-dev-problem-block.sh [agent-id ...]` now removes the old copy from each
+  workspace's `SOUL.md` (all of `agents/*/workspace` when no id is given, less the agents with no
+  door, see "Agents with no door" below): it deletes the text between the markers and touches nothing
+  else. Re-running converges; `DRY_RUN=1` reports without writing; a missing `SOUL.md` or a lone,
+  repeated or reversed marker leaves that file alone and makes the exit code 1 after the others finish.
+  `ledger-persona.py check` exempts the block's devclaw mention and still flags a devclaw handoff
+  anywhere else.
 - **The deploy installs it:** the OpenClaw post-up phase (`scripts/deploy-openclaw.sh`) runs the
   script for every workspace after the agent installs, then runs it with `--check`; a failed
-  install or drift left after it fails the deploy (output above the red line). A box with no
-  agent workspace skips with a note. A merge that changes a block, an agent definition or the
-  script reaches every live `SOUL.md` this way, with no operator step.
+  install or a retired block still present after it fails the deploy (output above the red line). A
+  box with no agent workspace skips with a note.
 - **Learnclaw:** the deploy rewrites its `SOUL.md` from git (`ensure-agents.sh`, "Agent
-  declarations check"), which then re-applies the block, before the deploy's own run above. The other agents' templates
+  declarations check"), which then re-applies the blocks that remain, before the deploy's own run above. The other agents' templates
   in `defaults/agents/<id>/workspace/` stay hand-copied, as with the answer-shape section.
 - **Externally blocked:** an item that waits on someone outside the fleet is a blocked item,
   never a message. A filing that waits on such a party names it in `file_intake`'s `blocked_on`,
@@ -2883,9 +2882,46 @@ host: install Kit's `AGENTS.md`, whose "Dev work" section carries the devclaw ru
 ([Persona layer check](#persona-layer-check)). Ledger's own persona
 still tells it to hand build work to Kit with `sessions_send`; that line moves to this route by a finance-sentry `agent/ledger` change and a
 `PIN` bump. **Verify:** `grep -c 'lifekit:dev-problems:begin' /srv/openclaw/config/agents/*/workspace/SOUL.md`
-prints 1 for each agent with a door and 0 for the reader. **Rollback:**
-revert the block in git (the deploy puts back whatever the repo ships), then delete the text
-between and including the two marker lines in each `SOUL.md`.
+prints 0 for every agent (the block left `SOUL.md`; "Shared agent guidance" has the check that it
+reaches the prompt). **Rollback:** revert the change in git; the reverted script puts the three blocks back into each `SOUL.md`.
+
+#### Shared agent guidance
+
+The three blocks every agent with a door reads (development-class problems, agent-to-agent envelope,
+owner-ask receipts) reach its prompt through OpenClaw's own Agent Guidance plugin (OpenClaw docs,
+"Agent Guidance"), and the owner's profile through `agents.entries.<id>.sharedUserDir`, in place of one
+copy of each in every workspace.
+
+- **Guidance:** `defaults/agents/shared/{dev-problems,a2a-envelope,receipts}.md` are copied, minus their
+  marker lines, by `scripts/ensure-agent-guidance.sh` into `/srv/openclaw/guidance`, which the gateway mounts
+  read-only at `/home/node/agent-guidance` (`compose/openclaw/docker-compose.yml`). The plugin entry is in
+  `platform.patch.json` (`plugins.entries.agent-guidance`: `config.directory`, `config.agents`, `config.append`,
+  and the two `hooks` permissions its prompt hook needs). The plugin takes 1 to 8 files of at most 16 KiB each
+  and one agent list for all of them; it reads the files once at registration, so the script runs
+  `openclaw plugins reload agent-guidance` when a file changed and the plugin is enabled, and `--check` (run
+  by the deploy after the platform patch) fails the deploy when the plugin is not enabled and loaded. It is not a
+  fail-closed gate, like the words it carries: a file that fails to load leaves the agents without the blocks.
+- **Who gets it:** the agents with a door, `kit`, `career`, `finance` and `learnclaw`; the reader has none, as
+  before (`test_agent_guidance.py` keeps the list equal to the agents whose definitions leave a door open).
+  A block only some of those agents use stays in their own `SOUL.md`: `standing-intents` (Kit and Ledger) and
+  `reply-shape` and `reply-format` (Kit), because the plugin has one agent list for all its files.
+  A new block for every agent joins `defaults/agents/shared/`, the script's file list and `config.append`
+  (`test_agent_guidance.py` fails when they differ).
+- **Profile:** `install-workspace-pointers.sh` writes the vault's profile page into `/srv/openclaw/user/USER.md`
+  (mounted read-only at `/home/node/openclaw-user`), and every shipped agent entry carries
+  `sharedUserDir: /home/node/openclaw-user`, applied by the agent declarations (`scripts/agents/reconcile.py`).
+  OpenClaw reads it on every turn in place of the workspace `USER.md`, which it then ignores; the old copies in the
+  workspaces are stale and harmless, and nothing rewrites them.
+- **Light-context cron rows:** `--light-context` skips every workspace bootstrap file, `SOUL.md` and
+  `USER.md` included, so a row never carried the persona blocks or the profile before. It carries the guidance
+  blocks now, which the plugin adds to the system prompt; the profile stays out of such a row, as before.
+- **Proof:** `scripts/guidance-probe/run.sh` starts a scratch gateway from the image (no network, no live state),
+  applies the shipped entries and runs a Claude CLI turn and a light-context cron row per agent against a mock
+  model API; `verdict.py` reads each request and names every block an agent's prompt lacks (`MISS <block> <agent>
+  <kind>`), or shows twice. Run it before a bump and after a change to a block: `GUIDANCE_PROBE_OUT=<dir> scripts/guidance-probe/run.sh`.
+- **Operator step on first deploy:** none: the deploy creates both folders, recreates the gateway for the new mounts and
+  applies the patch. **Rollback:** revert the change; the three blocks then return to each `SOUL.md` with the reverted script.
+  The two folders and the workspaces' old `USER.md` copies can stay.
 
 #### Agent-to-agent envelope and ack
 
@@ -2893,11 +2929,9 @@ Agent-to-agent messages (`sessions_send`) are a door like any other: one envelop
 back. The rule is "Envelope and receipt at every door" in `docs/platform-contract.md` ("Queue
 rules"); this repo carries it into the persona of every agent with a door and does not restate it.
 
-- **One source:** `defaults/agents/shared/a2a-envelope.md`, between its `lifekit:a2a-envelope`
-  marker lines, spliced into each workspace's `SOUL.md` by the same
-  `scripts/ensure-dev-problem-block.sh` as the block above (all shared blocks in one pass; a lone or
-  reversed marker for any of them leaves the whole file alone). `ensure-agents.sh` re-applies it.
-  `scripts/tests/test_dev_problem_block.py` asserts the envelope fields and the ack text.
+- **One source:** `defaults/agents/shared/a2a-envelope.md`, delivered by the Agent Guidance plugin like the block above
+  ("Shared agent guidance"); `scripts/ensure-dev-problem-block.sh` removes an old copy from a `SOUL.md`.
+  `scripts/tests/test_agent_guidance.py` asserts the envelope fields and the ack text.
 - **Ledger:** its persona (finance-sentry `agent/ledger`, pinned by `scripts/ledger-persona/PIN`)
   carries a pointer to this block, not a second envelope text; the pin is at the commit that
   made that change.
@@ -2937,21 +2971,20 @@ conversation is saved on the cron model ("Cron model pin") and records that conv
 when it is on another model the cron declarations check lists it as a `note` and `apply` never edits it
 ("Cron declarations check"); the row removes itself once its run succeeds.
 
-- **One source:** `defaults/agents/shared/receipts.md`, between its `lifekit:receipts` marker
-  lines, spliced by the same `scripts/ensure-dev-problem-block.sh` as the two blocks above (all
-  three in one pass; `ensure-agents.sh` re-applies them). Ledger's `ledger-persona.py check`
-  exempts this block's devclaw mention, as it does the dev-problems block.
+- **One source:** `defaults/agents/shared/receipts.md`, delivered by the Agent Guidance plugin like the two blocks
+  above ("Shared agent guidance"). Ledger's `ledger-persona.py check` exempts this block's devclaw mention, as it
+  does the dev-problems block.
 - **Drift check:** `scripts/ensure-dev-problem-block.sh --check` writes nothing and exits 1 when
-  any workspace (all of `agents/*/workspace`, so an agent defined later is covered) lacks a
-  shared block, holds a different text between its markers, has no `SOUL.md` or has a marker
-  problem; each failing block is named on stdout as `missing` or `differs`. The deploy runs
-  it right after its install ("Development-class problems: file and carry on", "The deploy
+  any workspace (all of `agents/*/workspace`, so an agent defined later is covered) still holds one of the three
+  retired blocks, lacks a remaining block it is listed for, holds a different text between its markers, has no
+  `SOUL.md` or has a marker problem; each failing block is named on stdout as `present`, `missing` or `differs`.
+  The deploy runs it right after its install ("Development-class problems: file and carry on", "The deploy
   installs it").
 - **Agents with no door:** an agent whose `defaults/agents/<id>/agent.json` denies the devclaw
   intake tool and ships `tools.agentToAgent.send: []` (today the reader) can
-  reach neither door and answers in a parseable format, so the script gives it none of the three
-  blocks and `--check` skips it (`no door reachable` on stdout). `ensure-agents.sh` rewrites
-  its `SOUL.md` from git on each deploy, which leaves `--check` green. Any other agent, including
+  reach neither door and answers in a parseable format, so the plugin's agent list leaves it out and
+  the script skips it (`no door reachable` on stdout). `ensure-agents.sh` rewrites
+  its `SOUL.md` from git on each deploy. Any other agent, including
   one with no definition in the repo such as Ledger, gets the blocks.
 - **The doors:** the agent-to-agent allow list (#683, "Agent declarations check") and the intake
   door ("Intake door", #686), which cannot refuse: a hand-off that fails is spooled and filed
@@ -2960,12 +2993,10 @@ when it is on another model the cron declarations check lists it as a `note` and
 No operator step: the deploy installs the block and runs `--check` ("The deploy installs it"
 above).
 
-**Verify:** `--check` exits 0, and `grep -c 'lifekit:receipts:begin'
-/srv/openclaw/config/agents/*/workspace/SOUL.md` prints 1 for each agent with a door and 0 for
-the reader. Then ask Kit for something
+**Verify:** `--check` exits 0, `scripts/ensure-agent-guidance.sh --check` exits 0 and
+`scripts/guidance-probe/run.sh` prints no `MISS`. Then ask Kit for something
 reversible and confirm the same reply carries a receipt id and no "saved for later".
-**Rollback:** revert the block in git, then delete the text between and including the two
-`lifekit:receipts` marker lines in each `SOUL.md`.
+**Rollback:** see "Shared agent guidance".
 
 #### Standing intents carry an end date
 
