@@ -127,6 +127,7 @@ def probed_run(rig, torn=False):
             "LOCK_PROBE_LOG": str(log),
             "PATH": f"{probe_dir}:{rig['bin']}:{os.environ['PATH']}",
             "AGENT_CANARY_RUNNER": str(probe_dir / "canary-runner"),
+            "GUIDANCE_PROBE_RUNNER": str(rig["bin"] / "guidance-runner"),
         },
     )
     probes = [tuple(line.split(" ", 2)) for line in log.read_text().splitlines()]

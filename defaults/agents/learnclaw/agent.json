@@ -2,6 +2,7 @@
   "agents": {
     "entries": {
       "learnclaw": {
+        "sharedUserDir": "/home/node/openclaw-user",
         "tools": {
           "profile": "coding",
           "alsoAllow": ["file_intake"],

@@ -12,7 +12,9 @@
 #   reconcile.py --list    the declared rows, with no gateway
 #
 # The entry itself is host state: apply never creates, edits or deletes one
-# beyond the agent-to-agent keys below, tools.fs.workspaceOnly of an agent whose
+# beyond the agent-to-agent keys below, the sharedUserDir of an agent whose tools
+# file ships it (the one USER.md every agent reads, scripts/workspace-pointers),
+# tools.fs.workspaceOnly of an agent whose
 # tools file ships it (every agent but the reader; Kit since issue 1096), each
 # tools.deny entry a tools file ships that the live entry lacks (added, never
 # removed, and never on the reader's cap: every agent but Kit and the reader

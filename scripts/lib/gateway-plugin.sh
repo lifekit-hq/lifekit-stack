@@ -3,7 +3,9 @@
 # (compose/openclaw-gateway/plugins/<id>) into the gateway's global extensions
 # directory, reload it in the running gateway when it changed, and, with
 # --check, prove the running gateway has it enabled and loaded. The one copy of
-# that logic: each scripts/ensure-<id>.sh names its plugin and calls
+# that logic, its reload (reload_gateway_plugin) included, which
+# scripts/ensure-agent-guidance.sh also calls: each scripts/ensure-<id>.sh names its
+# plugin and calls
 #
 #   ensure_gateway_plugin <id> <label> <off> <file>... -- [--check]
 #
@@ -72,11 +74,22 @@ ensure_gateway_plugin() {
   fi
   echo "$label installed -> $dest"
 
-  local gateway allowed
-  gateway="$(openclaw_gateway_id_lenient)" || exit 1
+  local rc=0
+  reload_gateway_plugin "$plugin" "$config_dir" || rc=$?
+  # No running gateway: it loads the plugin when it starts, and the install ends here.
+  [ "$rc" -eq 3 ] && exit 0
+  [ "$rc" -eq 0 ] || exit "$rc"
+}
+
+# reload_gateway_plugin <id> <config dir>: reload the plugin in the running gateway
+# once the live config allows and enables it. Returns 0 when it is done or there is
+# nothing to reload yet, 3 when no gateway runs, 1 when the gateway cannot be found.
+reload_gateway_plugin() {
+  local plugin="$1" config_dir="$2" gateway allowed
+  gateway="$(openclaw_gateway_id_lenient)" || return 1
   if [ -z "$gateway" ]; then
     echo "no running openclaw-gateway container; it loads the plugin when it starts"
-    exit 0
+    return 3
   fi
   # Before platform.patch.json first allows the plugin there is nothing to
   # reload: the restart that patch asks for loads it.
@@ -89,13 +102,13 @@ PY
 )"
   case "$allowed" in
     yes)
-      docker exec "$gateway" openclaw plugins reload "$plugin"
+      docker exec "$gateway" openclaw plugins reload "$plugin" || return 1
       echo "reloaded $plugin in the running gateway"
       ;;
     no) echo "$plugin is not enabled in the live config yet; the platform patch enables it" ;;
     *)
       echo "could not read the live config; reloading $plugin anyway"
-      docker exec "$gateway" openclaw plugins reload "$plugin"
+      docker exec "$gateway" openclaw plugins reload "$plugin" || return 1
       ;;
   esac
 }

@@ -2,6 +2,7 @@
   "agents": {
     "entries": {
       "reader": {
+        "sharedUserDir": "/home/node/openclaw-user",
         "name": "Reader",
         "description": "Reads untrusted mail and documents on a schedule; holds no write, send, web or delegation tool.",
         "workspace": "/home/node/.openclaw/agents/reader/workspace",

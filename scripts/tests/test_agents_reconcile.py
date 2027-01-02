@@ -193,16 +193,13 @@ def test_apply_installs_the_repo_part_and_the_check_agrees(tmp_path):
         for f in ROWS[name]["contract"]:
             src = (DEFS / name / "workspace" / f).read_text()
             have = (box.ws(name) / f).read_text()
-            # SOUL.md is the git persona plus the shared persona blocks
+            # SOUL.md is the git persona plus the persona blocks its agent is listed for
             # (scripts/ensure-dev-problem-block.sh); the doorless reader gets none.
             assert have.startswith(src.rstrip("\n")) if f == "SOUL.md" else have == src
             assert mode(box.ws(name) / f) == "0644"
-    shared = "\n\n".join(
-        (DEFS / f"shared/{n}.md").read_text().strip("\n")
-        for n in ("dev-problems", "a2a-envelope", "receipts")
-    )
+    # The three blocks the Agent Guidance plugin delivers are not copied into SOUL.md.
     soul = (DEFS / "learnclaw/workspace/SOUL.md").read_text().rstrip("\n")
-    assert (box.ws("learnclaw") / "SOUL.md").read_text() == f"{soul}\n\n{shared}\n"
+    assert (box.ws("learnclaw") / "SOUL.md").read_text() == f"{soul}\n"
     assert "lifekit:" not in (box.ws("reader") / "SOUL.md").read_text()
     assert mode(box.ws("learnclaw") / "learnharness-mirror") == "0750"
     cfg = box.get()
@@ -240,6 +237,24 @@ def test_check_writes_nothing_and_names_what_differs(tmp_path):
     assert "do not match live (scripts/agents/manifest.yaml)" in r.stdout
 
 
+def test_apply_sets_the_shared_user_dir_a_live_entry_lacks(tmp_path):
+    box = Box(tmp_path)
+    box.edit(
+        lambda c: [
+            e.pop("sharedUserDir", None) for e in c["agents"]["entries"].values()
+        ]
+    )
+    r = box.run("--check")
+    assert "sharedUserDir" in line(r.stdout, "kit")
+    assert box.run("apply").returncode == 0
+    entries = box.get()["agents"]["entries"]
+    assert {n: e.get("sharedUserDir") for n, e in entries.items()} == {
+        n: entry(n)["sharedUserDir"] for n in ROWS if "sharedUserDir" in entry(n)
+    }
+    assert entries["reader"]["sharedUserDir"] == "/home/node/openclaw-user"
+    assert box.run("--check").returncode == 0
+
+
 def test_a_changed_contract_file_is_drift_and_apply_puts_git_back(tmp_path):
     box = Box(tmp_path)
     assert box.run("apply").returncode == 0
@@ -262,12 +277,9 @@ def test_a_shared_block_is_not_contract_drift(tmp_path):
     assert box.run("apply").returncode == 0
     soul = box.ws("learnclaw") / "SOUL.md"
     soul.write_text(
-        re.sub(
-            r"(<!-- lifekit:receipts:begin -->).*?(<!-- lifekit:receipts:end -->)",
-            r"\1\nanother text\n\2",
-            soul.read_text(),
-            flags=re.S,
-        )
+        soul.read_text()
+        + "\n<!-- lifekit:standing-intents:begin -->\nanother text\n"
+        + "<!-- lifekit:standing-intents:end -->\n"
     )
     # the block's text is ensure-dev-problem-block.sh --check's to report
     assert box.run("--check").returncode == 0

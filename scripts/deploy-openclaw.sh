@@ -782,6 +782,7 @@ if [[ "${GATEWAY_RECREATED}" -eq 1 ]]; then openclaw_await_gateway_started; fi
 "${REPO_DIR}/scripts/ensure-exec-single.sh" --check || fail_later "exec single-command rule is not running in the gateway; scheduled runs are not told to send one command per call (output above; runbook \"Exec single-command rule\")"
 "${REPO_DIR}/scripts/ensure-lobster-gate.sh" --check || fail_later "Lobster gate is not running in the gateway; add lobster to tools.allow only after this passes (output above; runbook \"Lobster gate\")"
 "${REPO_DIR}/scripts/ensure-cron-model-pin.sh" --check || fail_later "cron model pin is not running in the gateway; rows Kit makes in a chat are saved with no model (output above; runbook \"Cron model pin\")"
+"${REPO_DIR}/scripts/ensure-agent-guidance.sh" --check || fail_later "agent guidance is not running in the gateway; the shared persona blocks reach no agent's prompt (output above; runbook \"Shared agent guidance\")"
 
 # ─── Reload and audit the gateway's SOPS-backed secrets ─────────────────────
 #
@@ -943,15 +944,18 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-doc-doo
 
 # ─── shared persona blocks ───────────────────────────────────────────────────
 #
-# defaults/agents/shared/*.md (dev-problems, a2a-envelope, receipts, and
-# standing-intents for kit and finance) go into the SOUL.md of every agent with
-# a door; the reader has none and is skipped by the script. It runs after the
-# agent installs above, so a SOUL.md one of them just rewrote from git gets its
-# blocks back, then `--check` proves every workspace holds the shipped text.
-# Either one failing (a missing SOUL.md, a marker problem, drift left after the
-# install) fails the deploy after the rest ran; docs/runbook.md,
-# "Development-class problems: file and carry on". A box with no agent
-# workspace yet skips with a note.
+# The blocks every agent with a door reads (dev-problems, a2a-envelope,
+# receipts) reach its prompt through OpenClaw's Agent Guidance plugin
+# (scripts/ensure-agent-guidance.sh, before the `up` phase; platform.patch.json
+# enables it). What this script keeps in SOUL.md are the blocks fewer agents use
+# (standing-intents for kit and finance, reply-shape and reply-format for kit)
+# and it takes the three plugin blocks out of a SOUL.md that still holds them.
+# It runs after the agent installs above, so a SOUL.md one of them just
+# rewrote from git gets its blocks back, then `--check` proves every workspace
+# holds the shipped text. Either one failing (a missing SOUL.md, a marker
+# problem, drift left after the install) fails the deploy after the rest ran;
+# docs/runbook.md, "Development-class problems: file and carry on". A box with
+# no agent workspace yet skips with a note.
 if compgen -G "${OPENCLAW_CONFIG_DIR}/agents/*/workspace" >/dev/null; then
   say "shared persona blocks -> ${OPENCLAW_CONFIG_DIR}/agents/*/workspace/SOUL.md"
   if OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-dev-problem-block.sh"; then

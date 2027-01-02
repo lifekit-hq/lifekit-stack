@@ -1282,15 +1282,21 @@ def test_post_up_skill_install_failure_fails_the_deploy_but_not_the_phase(
     assert "openclaw channels status --probe" in calls
 
 
-SHARED_BLOCKS = ("dev-problems", "a2a-envelope", "receipts", "standing-intents")
+SHARED_BLOCKS = ("standing-intents", "reply-shape", "reply-format")
+RETIRED_BLOCKS = ("dev-problems", "a2a-envelope", "receipts")
 
 
 def test_post_up_installs_the_shared_persona_blocks_then_checks_them(env, tmp_path):
-    # Kit's live SOUL.md held none of the shared blocks (issue 729): the deploy
-    # now installs them for every agent with a door and checks the result.
+    # Kit's live SOUL.md holds the three blocks the Agent Guidance plugin now
+    # delivers and none of those only Kit uses: the deploy takes the first out,
+    # puts the second in and checks the result.
     kit = tmp_path / "gw-state/agents/kit/workspace"
     kit.mkdir(parents=True)
-    (kit / "SOUL.md").write_text("# SOUL.md - Kit\n\nSharp, terse.\n")
+    old = "\n\n".join(
+        (REPO / f"defaults/agents/shared/{n}.md").read_text().strip("\n")
+        for n in RETIRED_BLOCKS
+    )
+    (kit / "SOUL.md").write_text(f"# SOUL.md - Kit\n\nSharp, terse.\n\n{old}\n")
     r, failures, _ = post_up_ytt(env, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert failures == []
@@ -1298,10 +1304,13 @@ def test_post_up_installs_the_shared_persona_blocks_then_checks_them(env, tmp_pa
     assert soul.startswith("# SOUL.md - Kit\n\nSharp, terse.\n")
     for name in SHARED_BLOCKS:
         assert soul.count(f"<!-- lifekit:{name}:begin -->") == 1, name
+    for name in RETIRED_BLOCKS:
+        assert f"lifekit:{name}" not in soul, name
     out = r.stdout
-    # Install, then the check finds every block in place.
-    assert out.count("agent 'kit': receipts block installed") == 1
-    assert out.count("agent 'kit': receipts block unchanged") == 1
+    # Install, then the check finds every block in place and none retired.
+    assert out.count("agent 'kit': receipts block removed") == 1
+    assert out.count("agent 'kit': standing-intents block installed") == 1
+    assert out.count("agent 'kit': standing-intents block unchanged") == 1
     assert out.index("block installed") < out.index("block unchanged")
     # After the agent installs that rewrite a SOUL.md, before the health checks.
     assert out.index("declared skills ->") < out.index("shared persona blocks ->")

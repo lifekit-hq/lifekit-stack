@@ -120,11 +120,14 @@ PROBE_WAIT="${PROBE_WAIT:-180}"
 MAIL_PROBE_NAME=""
 MAIL_PROBE="not run"
 MAIL_PROBE_TIMEOUT="${MAIL_PROBE_TIMEOUT:-600}"
+GUIDANCE_PROBE="not run"
+GUIDANCE_PROBE_TIMEOUT="${GUIDANCE_PROBE_TIMEOUT:-900}"
 AGENT_CANARY="not run"
 PREFLIGHT="not run"
 READS="not run"
 AGENT_CANARY_TIMEOUT="${AGENT_CANARY_TIMEOUT:-600}"
 AGENT_CANARY_RUNNER="${AGENT_CANARY_RUNNER:-${REPO}/scripts/agent-canary/run.sh}"
+GUIDANCE_PROBE_RUNNER="${GUIDANCE_PROBE_RUNNER:-${REPO}/scripts/guidance-probe/run.sh}"
 VALIDATE_RC="-" START_RC="-" LOCK_RC="-" FIX_RC="-" SECOND_RC="-" SQLITE_RC="-" LINT_RC="-"
 TOLERATED_COUNTS="-"
 UNTOLERATED=""
@@ -280,6 +283,8 @@ oc() {
     -v "${ws}:/home/node/.openclaw/workspace${sfx}" \
     -v "${sec}:/home/node/.config/openclaw${sfx}" \
     -v "${DEST}/vault:/home/node/memory:ro" \
+    -v "${DEST}/agent-guidance:/home/node/agent-guidance:ro" \
+    -v "${DEST}/openclaw-user:/home/node/openclaw-user:ro" \
     --entrypoint openclaw "${IMAGE}" "$@"
 }
 oc_copy() { oc "${DEST}/config" "${DEST}/workspace" "${DEST}/secret-key" "" -- "$@"; }
@@ -328,6 +333,8 @@ probe_gateway_start() {
     -v "${DEST}/workspace:/home/node/.openclaw/workspace" \
     -v "${DEST}/secret-key:/home/node/.config/openclaw" \
     -v "${DEST}/vault:/home/node/memory:ro" \
+    -v "${DEST}/agent-guidance:/home/node/agent-guidance:ro" \
+    -v "${DEST}/openclaw-user:/home/node/openclaw-user:ro" \
     --entrypoint openclaw "${IMAGE}" gateway run --bind loopback >"${DEST}/gateway-start.log" 2>&1 || return 1
   while ((waited < PROBE_WAIT)); do
     if docker exec "${PROBE_NAME}" node -e "${OPENCLAW_STARTUPZ_PROBE}" >/dev/null 2>&1; then
@@ -341,6 +348,42 @@ probe_gateway_start() {
   docker logs "${PROBE_NAME}" >>"${DEST}/gateway-start.log" 2>&1 || true
   docker rm -f "${PROBE_NAME}" >/dev/null 2>&1 || true
   return 1
+}
+
+# The copied config enables the Agent Guidance plugin and points each agent at the
+# shared USER.md folder; the gateway mounts both read-only (compose/openclaw).
+# The copy gets the repo's own blocks, written by the deploy's install script into
+# scratch, and a stand-in USER.md: no live profile reaches the copy.
+make_shared_folders() {
+  mkdir -p "${DEST}/openclaw-user" "${DEST}/agent-guidance-stamp" "${DEST}/agent-guidance-config"
+  printf '# Profile\n\nA stand-in for the owner profile.\n' >"${DEST}/openclaw-user/USER.md"
+  LIFEKIT_INSTALLED_DIR="${DEST}/agent-guidance-stamp" OPENCLAW_CONFIG_DIR="${DEST}/agent-guidance-config" \
+    OPENCLAW_GUIDANCE_DIR="${DEST}/agent-guidance" DOCKER=false \
+    bash "${REPO}/scripts/ensure-agent-guidance.sh" >"${DEST}/agent-guidance-install.log" 2>&1 ||
+    die "could not write the shared blocks for the copy (${DEST}/agent-guidance-install.log)"
+}
+
+# Each agent's prompt must still carry the shared blocks on the new image, on a turn
+# and on a light-context cron row: the deploy's --check sees the plugin loaded, not
+# its files reach a prompt (scripts/guidance-probe; runbook "Shared agent guidance").
+# A scratch gateway of its own from the candidate image, no network, no copied state.
+probe_guidance() {
+  local out="${DEST}/guidance-probe" started
+  started="$(date +%s)"
+  mkdir -p "${out}"
+  GUIDANCE_PROBE_OUT="${out}" timeout "${GUIDANCE_PROBE_TIMEOUT}" bash "${GUIDANCE_PROBE_RUNNER}" "${IMAGE}" >"${out}/verdict.txt" 2>"${out}/run.err" || true
+  local ok miss
+  ok="$(grep -c '^ok ' "${out}/verdict.txt" || true)"
+  miss="$(grep -c '^MISS ' "${out}/verdict.txt" || true)"
+  if ((ok > 0 && miss == 0)); then
+    GUIDANCE_PROBE="${ok} shown, none missed"
+  else
+    GUIDANCE_PROBE="${ok} shown, ${miss} missed or the probe did not finish"
+    RED+=("guidance-probe")
+    grep -h '^MISS ' "${out}/verdict.txt" | head -n 10 | sed 's/^/    /' >&2 || true
+    tail -n 5 "${out}/run.err" | sed 's/^/    /' >&2 || true
+  fi
+  GUIDANCE_PROBE="${GUIDANCE_PROBE} in $(($(date +%s) - started)) s"
 }
 
 # The mail gate must still refuse a send on the new image: the deploy's
@@ -363,6 +406,8 @@ probe_mail_gate() {
     -v "${DEST}/workspace:/home/node/.openclaw/workspace" \
     -v "${DEST}/secret-key:/home/node/.config/openclaw" \
     -v "${DEST}/vault:/home/node/memory:ro" \
+    -v "${DEST}/agent-guidance:/home/node/agent-guidance:ro" \
+    -v "${DEST}/openclaw-user:/home/node/openclaw-user:ro" \
     -v "${REPO}/scripts/agent-canary:/canary:ro" \
     -v "${REPO}/scripts/mail-gate-probe:/probe:ro" \
     -v "${out}:/out" \
@@ -523,16 +568,16 @@ TOLERATED = {
                                   {"message": r"Legacy Browser Relay Authentication is enabled "}),
     # Live state, not a bump effect: the doctor (2026.11.10+) lists a curated
     # file whose recorded memory provenance is untrusted. install-workspace-
-    # pointers.sh rewrites MEMORY.md and USER.md on every deploy, which makes
+    # pointers.sh rewrites each MEMORY.md on every deploy, which makes
     # the stored record stale, and until upstream openclaw#206005 ("a stale
     # record is the same as no record", in no stable release as of 2026.12.2)
     # an agent edit after that rewrite records the file untrusted for good.
-    # Tolerated only for the files the installer owns: the deploy rewrites them
-    # from the repo and the vault (the one store), so the quarantine guards
+    # Tolerated only for the MEMORY.md files the installer owns: the deploy rewrites them
+    # from the repo (defaults/workspace-pointers), so the quarantine guards
     # nothing. Any other file or agent stays red. Drop this entry once a stable
     # release carries the upstream fix.
     "pointer_provenance": ("core/doctor/memory-provenance",
-                           {"path": r"^/home/node/\.openclaw/agents/((kit|career|finance|learnclaw)/workspace/(MEMORY|USER)|reader/workspace/USER)\.md$"}),
+                           {"path": r"^/home/node/\.openclaw/agents/((kit|career|finance|learnclaw)/workspace/MEMORY)\.md$"}),
 }
 OK = {"info", "ok", "pass", "passed", "debug"}
 try:
@@ -618,6 +663,7 @@ write_summary() {
     echo "- untolerated finding ids: ${UNTOLERATED:--}"
     echo "- plugins: re-pinned by doctor=${P_REPINNED} declared reinstalled=${P_DECLARED} needed update fallback=${P_FALLBACK} still off core=${P_OFFCORE}"
     echo "- mail gate probe (a send with no Send answer): ${MAIL_PROBE}"
+    echo "- shared guidance probe (every agent's turn and light-context row): ${GUIDANCE_PROBE}"
     echo "- agent canaries (each agent's tool cap): ${AGENT_CANARY}"
     echo "- undocumented reads (kept parts on the copy, no model turn): ${READS}"
     echo "- copied: $((COPIED_KB / 1024)) MiB; elapsed: $(($(date +%s) - START)) s"
@@ -746,6 +792,7 @@ chmod 700 "${DEST}"
 DEST_MADE=1
 mkdir -p "${DEST}/vault"
 write_env
+make_shared_folders
 
 DEPLOY_DOCKER_CONFIG="$(mktemp -d)"
 export DOCKER_CONFIG="${DEPLOY_DOCKER_CONFIG}"
@@ -901,6 +948,8 @@ else
   else
     MAIL_PROBE="not run (the gateway did not start)"
   fi
+  say "each agent's prompt must carry the shared blocks on the new image"
+  probe_guidance
   say "each agent's tool cap must hold on the new image"
   probe_agent_canaries
   say "the kept parts that read undocumented internals must still read the copy"

@@ -32,6 +32,7 @@ intake-door
 agents
 skills
 doc-door
+agent-guidance
 dev-problem-block
 
 # Cron rows declared from the repo
