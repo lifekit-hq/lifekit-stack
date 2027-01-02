@@ -67,7 +67,7 @@ Host-level changes use the `denys` account (sudo); see `docs/stack-reference.md`
   account's `botToken` as a `${VAR}` or SOPS reference) live in `compose/openclaw-gateway/platform.patch.json`.
   `deploy-openclaw.sh` compares it with the live file and applies it with `openclaw config patch` only when a
   key differs. The personal half (`agents.entries`, channels, auth profiles, MCP tokens) is host state,
-  hand-edited and kept off the box by the nightly backup's `openclaw-state` set (runbook
+  hand-edited and kept off the box by the nightly backup's `openclaw-backup` archive (runbook
   "Off-box backup (R2)"; the old config mirror repo is retired); a change that needs it ships as an
   operator step in the PR description. Check keys against the installed schema (`openclaw config
   schema` inside the gateway), not only the docs.

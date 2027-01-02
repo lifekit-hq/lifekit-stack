@@ -3657,7 +3657,7 @@ holds `manage_event` at all ("Calendar writer deny").
   as any ask's does.
 - **The trusted list:** the file `mail-gate-trusted.txt` in the OpenClaw state folder (the host's
   `/srv/openclaw/config`, the gateway's `/home/node/.openclaw`, kept in the nightly backup's
-  `openclaw-state` set; `MAIL_GATE_TRUSTED_RECIPIENTS` overrides its path). One address per line,
+  `openclaw-backup` archive; `MAIL_GATE_TRUSTED_RECIPIENTS` overrides its path). One address per line,
   read from the line's first word; a line starting `#` is a comment, and a first word that is not a
   whole address trusts nothing. The gate reads it on every send, so an edit needs no reload. Missing,
   it trusts nothing and every send asks. It is host state, never in the repo, and it holds only the
@@ -9644,7 +9644,7 @@ The profile `signed-in` is the signed-in one; `browser.defaultProfile` stays `co
   Site sign-ins live as cookies in the profile and nowhere else: no saved passwords, no cards, no browser account.
 - **Profile.** The named volume `openclaw_kit-browser-profile` at `/tmp/openclaw-home/.chrome`, under a
   private tmpfs home (`/tmp/openclaw-home`, 384 MB, in memory). The volume is not in the off-box backup
-  (`openclaw-state` names host paths only): it holds the owner's live sessions, and a restored copy
+  (the OpenClaw archive holds the state folder only): it holds the owner's live sessions, and a restored copy
   would be signed out. Chromium writes a new cookie to disk about 30 s after the site sets it.
 - **Hardening**, as the browser container: `cap_drop` ALL, `no-new-privileges`, `browser-seccomp.json`,
   read-only root, tmpfs, 512 pids, `shm_size` 1g, 1.5 GiB, the `openclaw-browser` network (bridge
@@ -11572,9 +11572,9 @@ sudo systemctl start memory-sync.service && systemctl show memory-sync.service -
 ### Retired openclaw-config mirror
 
 The `lifekit-hq/openclaw-config` mirror, a 15-minute copy of `openclaw.json` and the
-agents' top-level workspace files, is retired. The off-box backup's `openclaw-state`
-set carries both, and `verify` checks that the state holds `openclaw.json` and agent
-workspace files. The repo's git history stays readable after it is archived.
+agents' top-level workspace files, is retired. The off-box backup's OpenClaw
+archive (`openclaw-backup`; `openclaw-state` in sets before it) carries both, and `verify`
+restores it and boots a gateway on it. The repo's git history stays readable after it is archived.
 
 **Operator step (live box, as the admin account, after this merges):** the repo no longer
 installs the timer, so remove it from the box:
@@ -11713,19 +11713,22 @@ Sunday's run goes to `lifekit/weekly/`:
 | `nutrition-claw.tar.zst.age` | `/var/lib/lifekit/state/nutrition-claw/` (Kit's meal log from before food moved to wger) | tar + zstd of the whole directory |
 | `life-state.tar.zst.age` | `/var/lib/lifekit/state/life-state/` (Kit's daily state) | tar + zstd of the whole directory |
 | `openclaw-secret-key.tar.age` | `/srv/openclaw/secret-key/` | tar piped into `age`: the key never touches disk in plaintext |
-| `openclaw-sqlite.tar.zst.age` | the state's `*.sqlite` databases | copied with SQLite's backup API (consistent while the gateway writes) into the unit's private `/tmp`, removed after |
-| `openclaw-state.tar.zst.age` | `/srv/openclaw/config/` | tar + zstd, minus the exclusions below |
+| `openclaw-backup.tar.gz.age` | OpenClaw's state, workspaces and databases | the archive OpenClaw makes itself: `openclaw backup create --verify --exclude-migration-backups --output /tmp/...` run in the running gateway container (outside the state folder, as the pre-bump backup is), streamed through `age` and deleted from the container after. Any failure of `backup create` (OpenClaw's own SQLite maintenance holding the schema, "retry when it finishes", or a file changing mid-read) is retried: four tries in all, two minutes apart. A stopped run (SIGTERM) removes the archive too, and the next run deletes any `/tmp/offbox-openclaw-*` left in the container and any `offbox-verify-*` folder or container. After each run the job calls `openclaw backup record --status ok\|failed --target offbox-r2 --bytes <n>`, so Doctor, `openclaw status` and the Control UI show the last off-box run |
 | `MANIFEST.json` | | written last: names, sizes and sha256 of the ciphertexts, the recipients, skipped stores. A set without it is incomplete and is deleted by the next run |
 
-The state archive leaves out what is regenerated or reinstalled:
-browser caches and model downloads, `tools/` (agent toolchains), `npm/` (codex's npm project; the
-state-dir plugins in `extensions/` come back without their `node_modules`, and
-the deploy reinstalls them, "Official plugins in the state dir"),
-`cache/`, `tmp/`, `logs/`, `node_modules`, .NET build output, the archives of
-sessions already migrated into SQLite, codex `logs_*` databases, and
-`*.pre-startup-migration-*.bak` copies (the only `.bak` files it leaves out). The full list is `STATE_EXCLUDES` in the script.
-The workspace and the vault are not in the set: the workspace is rebuilt from
-this repo, the vault has its own mirror (above).
+OpenClaw decides what its archive holds: the state, the workspaces and the
+databases as verified snapshots, without `node_modules` (so a `state-plugins.txt`
+plugin with runtime dependencies, Lobster today, comes back with an error status
+until the deploy reinstalls it, "Official plugins in the state dir"), and without
+Doctor's retained pre-migration database copies (`--exclude-migration-backups`).
+The vault has its own mirror (above).
+
+**Sets from before the archive.** For four weeks after the switch, retention
+still holds sets with `openclaw-sqlite.tar.zst.age` (the state's `*.sqlite`
+copied with SQLite's backup API) and `openclaw-state.tar.zst.age` (a tar of
+`/srv/openclaw/config/` minus caches, logs, `tools/`, `npm/`, `node_modules` and the
+archives of sessions already migrated into SQLite) where the archive is. The
+monthly check and the restore below read both shapes.
 
 **Encryption.** Every object is encrypted to the captain's age key (the same
 identity as the master secrets file and finance-sentry) and, once
@@ -11733,12 +11736,17 @@ identity as the master secrets file and finance-sentry) and, once
 captain's key alone restores everything; the on-box key exists so the monthly
 check can decrypt without the captain's key ever being on a service account.
 
-**Size, retention, cost** (measured 2026-10-14): one set is about 0.31 GB
-(state 281 MB, SQLite 30 MB, identity 1.4 MB, backstage 32 KB), written in
-under a minute. Retention keeps the newest 7 complete daily and 4 complete
-weekly sets, about 3.4 GB, inside R2's 10 GB-month free tier even next to
-finance-sentry's backups on the same account; past it R2 charges $0.015 per
-GB-month (this retention: about $0.05 a month) and nothing for egress. Size it
+**Size, retention, cost** (measured 2027-01-02 on the live state): one set is
+about 442 MB, of which the OpenClaw archive is 430 MB (the set it replaced was
+405 MB: state 304 MB, SQLite 89 MB). The archive is not smaller than the two objects: it
+follows OpenClaw's own list, not the old state tar's exclusions (`tools/` alone is
+1.6 GB on disk), and `--exclude-migration-backups` does take effect (its
+dry run skips 49 paths against 26 without it). The whole backup took about four
+minutes, of which `backup create --verify` is most. Retention keeps the newest 7
+complete daily and 4 complete weekly sets, about 4.9 GB; the bucket held 7.3 GB
+before the switch (this job's prefix 4.8 GB, finance-sentry's the rest), so the
+total settles near 7.7 GB, inside R2's 10 GB-month free tier; past it R2 charges
+$0.015 per GB-month and nothing for egress. Size it
 again with:
 
 ```bash
@@ -11808,11 +11816,25 @@ against the manifest's sha256, decrypts with the on-box key and proves each
 store restores: the gzip and the `pg_dumpall` footer of the identity dump,
 `pg_restore --list` on the backstage, basket and wger dumps, each in a throwaway
 `--network none` container, the nutrition-claw and life-state archives extracted
-and their files counted against the manifest, a tar listing of the state with `openclaw.json` and agent workspace files in it, `PRAGMA
-quick_check` on every SQLite copy, and the secret key against the live one by
-hash only. The verdict goes to the owner through notify-relay: `good` with one
-line per store, or `act` naming what failed. A verdict the relay refuses fails
-the unit. Scratch lives in the unit's private `/tmp` and is removed.
+and their files counted against the manifest, and the secret key against the
+live one by hash only. The OpenClaw archive is restored with `openclaw backup
+restore` into a scratch folder and a gateway is started on the restored state
+in a `--network none` container with cron off, as
+`scripts/rehearse-openclaw-bump.sh`'s probe does: `config validate`,
+`recover-lock` (confirmed only when it reports a lock), `/startupz`, every agent
+the restored config declares listed, cron rows present, and no plugin in error.
+A `state-plugins.txt` plugin whose only fault is its missing `node_modules` is
+reported as waiting for the deploy's reinstall, not as an error: the archive
+never carries them. A set from before the archive is checked as it was (a tar
+listing of the state with `openclaw.json` and agent workspace files in it,
+`PRAGMA quick_check` on every SQLite copy). The verdict goes to the owner through
+notify-relay: `good` with one line per store, or `act` naming what failed. A
+verdict the relay refuses fails the unit. Scratch lives in the unit's private
+`/tmp` and is removed; the OpenClaw archive and its restored tree (about 1.5 GB)
+live in `/srv/openclaw/backups/offbox-verify-*` while it runs, because the
+Docker daemon cannot mount the unit's private `/tmp`, and are removed with it.
+If the archive does not restore or boot, the verdict is `act` and nothing else
+changes: the older sets keep their SQLite copies until retention drops them.
 
 **Restoring by hand.** On any machine with `age`, `rclone` and the captain's
 key (`~/.config/sops/age/keys.txt` on the admin account, or KeePassXC), or on
@@ -11867,17 +11889,40 @@ K=~/.config/sops/age/keys.txt
 
 - Secret key, before the gateway starts:
   `age -d -i $K set/openclaw-secret-key.tar.age | sudo -u lifekit tar -x -C /srv/openclaw/secret-key`
-- OpenClaw state, with the gateway stopped, the state first and the databases
-  over it (delete any `*.sqlite-wal`/`*.sqlite-shm` left beside them first):
+- OpenClaw, from a set with `openclaw-backup.tar.gz.age`: decrypt it into the
+  backups folder (outside the state folder), extract it with OpenClaw's own
+  restore into a fresh directory, and then follow "Restore after a migrating bump"
+  from its step 2 (stop the gateway, note the plugins, move the restored state in,
+  copy back the workspaces, `chown`) and the paragraphs after it: `recover-lock`,
+  `doctor`, reinstall each official plugin noted, start the gateway. Use the
+  current image, `lifekit-openclaw:local`, in place of `:prev`, and skip the
+  `docker tag` line:
+
+  ```bash
+  ts=$(date -u +%Y%m%dT%H%M%SZ)
+  restore=/srv/openclaw/backups/restore-$ts
+  age -d -i $K set/openclaw-backup.tar.gz.age |
+    sudo -u lifekit sh -c 'umask 077; cat > "$1"' _ /srv/openclaw/backups/offbox-$ts.tar.gz
+  sudo docker run --rm --entrypoint openclaw -e HOME=/home/node \
+    -v /srv/openclaw/backups:/backups lifekit-openclaw:local \
+    backup restore /backups/offbox-$ts.tar.gz --target /backups/restore-$ts
+  ```
+
+  Then set `state` as the bump section's step 1 does (from `$restore/*/manifest.json`)
+  and carry on at its step 2. Delete `offbox-$ts.tar.gz` and `restore-$ts` when
+  the gateway has proven itself: they hold plaintext state.
+- OpenClaw, from a set written before the archive (four weeks), with the
+  gateway stopped, the state first and the databases over it (delete any
+  `*.sqlite-wal`/`*.sqlite-shm` left beside them first):
 
   ```bash
   age -d -i $K set/openclaw-state.tar.zst.age | zstd -dc | sudo -u lifekit tar -x -C /srv/openclaw/config
   age -d -i $K set/openclaw-sqlite.tar.zst.age | zstd -dc | sudo -u lifekit tar -x -C /srv/openclaw/config
   ```
 
-  The tars leave out `node_modules`, so a `state-plugins.txt` plugin with
+  Its tars leave out `node_modules`, so a `state-plugins.txt` plugin with
   runtime dependencies (Lobster today) comes back with an error status
-  ("required dependencies are missing"); the deploy below reinstalls each one.
+  ("required dependencies are missing"); the deploy reinstalls each one.
 
   The restored state can carry the SQLite Gateway owner lease of the gateway
   that was running when the set was taken. Before the gateway starts on it,

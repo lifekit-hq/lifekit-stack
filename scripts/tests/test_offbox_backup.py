@@ -93,7 +93,10 @@ print(os.environ["FAKE_PUB"])
 # FAKE_BACKSTAGE / FAKE_BASKET / FAKE_WGER: running | stopped | absent
 FAKE_DOCKER = r"""
 import json, os, sys
+from pathlib import Path
 args = sys.argv[1:]
+if args[:1] in (['container'], ['image']) and args[1] == 'inspect':
+    args = args[1:]
 state = os.environ.get("FAKE_BACKSTAGE", "running")
 basket = os.environ.get("FAKE_BASKET", "running")
 wger = os.environ.get("FAKE_WGER", "running")
@@ -110,6 +113,12 @@ if args[0] == "ps":
             print("wgdb")
     elif "service=notify-relay" in filt:
         print("relay")
+    elif "service=openclaw-gateway" in filt:
+        # a throwaway container from the same image has the labels and lists first
+        if os.environ.get("FAKE_CANARY") and "project.working_dir=" not in filt:
+            print("canary")
+        if os.environ.get("FAKE_GATEWAY", "running") == "running":
+            print("ocgw")
     elif "service=postgres" in filt:
         pass
 elif args[0] == "exec" and args[1] in ("bsdb", "bkdb", "wgdb"):
@@ -118,13 +127,105 @@ elif args[0] == "exec" and args[2] == "relay":
     with open(os.environ["FAKE_POSTS"], "a") as f:
         f.write(json.dumps(json.load(sys.stdin)) + "\n")
     print("200 ok")
+elif args[0] == "inspect" and args[1:3] == ["--format", "{{.Config.Image}}"]:
+    print("lifekit-openclaw:local")
+elif args[0] == "inspect" and args[1:3] == ["--format", "{{json .Config.Env}}"]:
+    if args[3] == "ocgw":
+        print(json.dumps(["PATH=/usr/bin", "OPENCLAW_GATEWAY_TOKEN=x", "GOG_KEY=y", "TZ=Europe/Dublin"]))
+    else:
+        print(json.dumps(["PATH=/usr/bin"]))
 elif args[0] == "inspect":
-    print("postgres:17-alpine")
+    print("postgres:17-alpine" if args[1] != "-f" else os.environ.get("FAKE_PROBE_UP", "true"))
+elif args[0] == "compose":
+    print(json.dumps({"services": {"openclaw-gateway": {"environment": {
+        "GOG_KEY": "${GOG_KEY}", "HOME": "/home/node", "NODE_OPTIONS": "--x",
+        "TZ": "${TZ}", "OPENCLAW_GATEWAY_TOKEN": "${T}"}}}}))
+elif args[0] == "exec" and args[1] == "canary":
+    sys.exit("acted on the canary")
+elif args[0] == "exec" and args[1] == "ocgw":
+    gw = Path(os.environ["FAKE_GW"])
+    gw.mkdir(exist_ok=True)
+    rest = args[2:]
+    with open(gw / "calls", "a") as f:
+        f.write(" ".join(rest) + "\n")
+    if rest[:3] == ["openclaw", "backup", "create"]:
+        out = gw / Path(rest[rest.index("--output") + 1]).name
+        assert out.name.startswith("offbox-openclaw-") and "--verify" in rest and "--exclude-migration-backups" in rest
+        mode = os.environ.get("FAKE_BACKUP", "")
+        n = len((gw / "calls").read_text().split("backup create"))
+        if mode == "fail" or (mode == "lock-once" and n == 2) or mode == "lock":
+            sys.exit("is undergoing schema admission; retry when it finishes" if "lock" in mode else "disk full")
+        out.write_bytes(b"OCARCHIVE" * 100)
+    elif rest[0] == "stat":
+        print((gw / Path(rest[-1]).name).stat().st_size)
+    elif rest[0] == "cat":
+        sys.stdout.buffer.write((gw / Path(rest[-1]).name).read_bytes())
+    elif rest[0] == "sh":
+        pass
+    elif rest[0] == "rm":
+        (gw / Path(rest[-1]).name).unlink(missing_ok=True)
+    elif rest[:3] == ["openclaw", "backup", "record"]:
+        if os.environ.get("FAKE_RECORD_FAIL"):
+            sys.exit("record refused")
+    else:
+        sys.exit(f"fake gateway: {rest}")
+elif args[0] == "run" and "--entrypoint" in args:
+    # the restore check: restore, then config validate / recover-lock / gateway start
+    img = args.index("lifekit-openclaw:local")
+    sub = args[img + 1:]
+    assert "--network" in args and args[args.index("--network") + 1] == "none", args
+    with open(os.environ["FAKE_GW"] + "/runs", "a") as f:
+        f.write(" ".join(args) + "\n")
+    if sub[:2] == ["backup", "restore"]:
+        work = Path([a for a in args if a.endswith(":/work")][0].split(":")[0])
+        assert (work / "backup.tar.gz").read_bytes() == b"OCARCHIVE" * 100
+        state = work / "restore/oc-1/state"
+        state.mkdir(parents=True)
+        (state / "openclaw.json").write_text(json.dumps({"agents": {"entries": {"kit": {}, "career": {}}}, "gateway": {"auth": {"mode": "trusted-proxy"}}}))
+        (work / "restore/oc-1/manifest.json").write_text(json.dumps({"assets": [{"kind": "state", "archivePath": "oc-1/state"}]}))
+    elif sub[:2] == ["config", "validate"]:
+        print("{}")
+    elif sub[:2] == ["gateway", "recover-lock"]:
+        if "--confirm" in sub:
+            with open(os.environ["FAKE_GW"] + "/confirmed", "w") as f:
+                f.write(sub[-1])
+        else:
+            print(json.dumps({"present": bool(os.environ.get("FAKE_LOCK")), "confirmation": "fp123"}))
+    elif sub[:2] == ["gateway", "run"]:
+        assert "-d" in args and "OPENCLAW_SKIP_CRON=1" in args
+        env = Path(args[args.index("--env-file") + 1]).read_text().splitlines()
+        Path(os.environ["FAKE_GW"] + "/env").write_text("\n".join(env))
+        assert "GOG_KEY=restore-check-placeholder" in env and "OPENCLAW_GATEWAY_TOKEN=" in env
+        assert not [e for e in env if e.split("=")[0] in ("HOME", "NODE_OPTIONS", "TZ")]
+        assert "OPENCLAW_GATEWAY_TOKEN=" in Path(args[args.index("--env-file") + 1]).read_text().splitlines()
+        print("probe-id")
+    else:
+        sys.exit(f"fake docker: {args}")
 elif args[0] == "run":
     if sys.stdin.buffer.read().startswith(b"PGDMP"):
         print(";\n; Archive created\n;\n215; 1259 16385 TABLE public t backstage")
     else:
         sys.exit("pg_restore: input file is not a valid archive")
+elif args[0] == "exec" and args[1].startswith("offbox-verify-"):
+    rest = args[2:]
+    if rest[0] == "node":
+        sys.exit(1 if os.environ.get("FAKE_BOOT") == "never" else 0)
+    if os.environ.get("FAKE_LOGLINES"):
+        print('{"level": "info", "msg": "loaded"}')
+    plugs = [{"id": "lobster", "status": "error", "dependencyStatus": {"requiredInstalled": False}}]
+    if os.environ.get("FAKE_PLUGIN") == "other":
+        plugs = [{"id": "telegram", "status": "error", "dependencyStatus": {"requiredInstalled": True}}]
+    if rest[1:3] == ["agents", "list"]:
+        print(json.dumps([{"id": "kit"}, {"id": "career"}][: int(os.environ.get("FAKE_AGENTS", "2"))]))
+    elif rest[1:3] == ["cron", "list"]:
+        print(json.dumps({"jobs": [{"id": "a"}] * int(os.environ.get("FAKE_CRON", "3"))}))
+    elif rest[1:3] == ["plugins", "list"]:
+        print(json.dumps({"plugins": plugs + [{"id": "ok", "status": "loaded"}]}))
+elif args[0] == "rm":
+    with open(os.environ["FAKE_GW"] + "/removed", "a") as f:
+        f.write(args[-1] + "\n")
+elif args[0] == "logs":
+    print("gateway crashed")
 else:
     sys.exit(f"fake docker: {args}")
 """
@@ -199,6 +300,8 @@ def box(tmp_path):
             "zstd",
             "import shutil, sys\nshutil.copyfileobj(sys.stdin.buffer, sys.stdout.buffer)",
         ),
+        "OFFBOX_BACKUP_RETRY_WAIT": "0",
+        "FAKE_GW": str(tmp_path / "gw"),
         "FAKE_LOG": str(tmp_path / "age.log"),
         "FAKE_RCLONE_LOG": str(tmp_path / "rclone.log"),
         "FAKE_POSTS": str(tmp_path / "posts"),
@@ -252,8 +355,7 @@ def test_backup_writes_one_encrypted_set_with_a_manifest(box):
         "nutrition-claw.tar.zst.age",
         "life-state.tar.zst.age",
         "openclaw-secret-key.tar.age",
-        "openclaw-sqlite.tar.zst.age",
-        "openclaw-state.tar.zst.age",
+        "openclaw-backup.tar.gz.age",
     }
     for o in manifest["objects"]:
         data = (set_dir / o["name"]).read_bytes()
@@ -268,17 +370,21 @@ def test_backup_writes_one_encrypted_set_with_a_manifest(box):
         plain(set_dir / "identity.sql.gz.age")
         == (box.root / "identity/identity-20261014T024500Z.sql.gz").read_bytes()
     )
-    # the state archive keeps real state and leaves out caches, logs, live dbs
-    tar_path = box.root / "state.tar"
-    tar_path.write_bytes(plain(set_dir / "openclaw-state.tar.zst.age"))
-    members = tarfile.open(tar_path).getnames()
-    assert "./openclaw.json" in members and "./agents/kit/agent/notes.md" in members
-    assert "./agents/kit/workspace/SOUL.md" in members
-    assert not [m for m in members if "Cache" in m or "logs" in m or ".sqlite" in m]
-    # the database travels as a backup-API copy in its own archive
-    tar_path.write_bytes(plain(set_dir / "openclaw-sqlite.tar.zst.age"))
+    # the one OpenClaw object is the archive OpenClaw made, written outside the
+    # state folder and gone from the container afterwards
+    assert plain(set_dir / "openclaw-backup.tar.gz.age") == b"OCARCHIVE" * 100
+    calls = (box.root / "gw/calls").read_text().splitlines()
     assert (
-        "./agents/kit/agent/openclaw-agent.sqlite" in tarfile.open(tar_path).getnames()
+        "openclaw backup create --verify --exclude-migration-backups --output "
+        in calls[1]
+    )
+    assert "/home/node/.openclaw" not in calls[1]
+    assert not [
+        p for p in (box.root / "gw").iterdir() if p.name.startswith("offbox-openclaw-")
+    ]
+    assert (
+        f"openclaw backup record --status ok --target offbox-r2 --bytes {9 * 100}"
+        in calls
     )
 
 
@@ -331,15 +437,18 @@ def test_verify_passes_and_says_so(box):
     res = box.run("verify", OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z")
     assert res.returncode == 0, res.stderr
     (env,) = box.posts()
-    assert env["level"] == "good" and env["subject"] == "offbox-backup"
+    assert env["level"] == "good" and env["subject"] == "offbox-backup", env
     assert (
         env["detail"].count("pg_restore --list: 1 entries") == 3
     )  # backstage, basket, wger
     assert "same hash as the live key" in env["detail"]
-    assert "1 databases pass quick_check" in env["detail"]
+    assert (
+        "openclaw-backup: restored and booted offline" in env["detail"]
+        and "2 of 2 agents, 3 cron rows, no plugin in error" in env["detail"]
+        and "lobster wait for the deploy's reinstall" in env["detail"]
+    )
     assert "nutrition-claw: 1 files restored, 1 expected" in env["detail"]
     assert "life-state: 1 files restored, 1 expected" in env["detail"]
-    assert "openclaw.json and 1 agent workspace files present" in env["detail"]
     assert KEY_VALUE.decode() not in json.dumps(env) + res.stdout
     assert not list((box.root / "tmp").iterdir()), "scratch left behind"
 
@@ -356,7 +465,7 @@ def test_verify_failure_is_an_act_message(box, damage, reason):
     assert box.run("backup").returncode == 0
     now = "2026-10-14T05-00-00Z"
     if damage == "tamper":
-        obj = box.remote / "daily" / WEDNESDAY / "openclaw-state.tar.zst.age"
+        obj = box.remote / "daily" / WEDNESDAY / "openclaw-backup.tar.gz.age"
         obj.write_bytes(obj.read_bytes() + b"x")
     elif damage == "rotate":
         (box.secret / "key").write_bytes(b"another key")
@@ -412,7 +521,7 @@ def test_every_remote_call_stays_under_the_prefix(box):
     failed = box.run(
         "backup",
         OFFBOX_BACKUP_NOW="2026-10-14T04-00-00Z",
-        FAKE_RCLONE_FAIL="openclaw-state.tar.zst.age",
+        FAKE_RCLONE_FAIL="openclaw-backup.tar.gz.age",
     )
     assert failed.returncode == 1  # and its partial set was purged
     assert box.run("verify").returncode == 0
@@ -494,25 +603,84 @@ def test_a_failed_store_leaves_no_partial_set(box):
     assert res.returncode == 1
     assert "db exists but is not running" in res.stderr
     assert not (box.remote / "daily" / WEDNESDAY).exists()
-    res = box.run("backup", FAKE_RCLONE_FAIL="openclaw-sqlite.tar.zst.age")
+    res = box.run("backup", FAKE_RCLONE_FAIL="openclaw-backup.tar.gz.age")
     assert res.returncode == 1
     assert not (box.remote / "daily" / WEDNESDAY).exists()
     assert not list((box.root / "tmp").iterdir()), "scratch left behind"
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_an_unreadable_state_file_fails_the_backup(box):
-    locked = box.state / "agents/kit/agent/locked.md"
-    locked.write_text("secret")
-    locked.chmod(0)
-    try:
-        res = box.run("backup")
-    finally:
-        locked.chmod(0o644)
+def test_a_failed_openclaw_backup_fails_the_run_and_is_recorded(box):
+    res = box.run("backup", FAKE_BACKUP="fail")
     assert res.returncode == 1
-    assert "Permission denied" in res.stderr
+    assert "openclaw backup create failed: disk full" in res.stderr
     assert not (box.remote / "daily" / WEDNESDAY).exists()
-    assert not list((box.root / "tmp").iterdir()), "scratch left behind"
+    calls = (box.root / "gw/calls").read_text().splitlines()
+    assert sum(c.startswith("openclaw backup create") for c in calls) == ob.TRIES
+    (rec,) = [c for c in calls if "backup record" in c]
+    assert rec.startswith(
+        "openclaw backup record --status failed --target offbox-r2 --bytes 0 --error "
+    )
+    assert "disk full" in rec
+    assert not [
+        p for p in (box.root / "gw").iterdir() if p.name.startswith("offbox-openclaw-")
+    ]
+
+
+def test_a_schema_lock_refusal_is_retried(box):
+    res = box.run("backup", FAKE_BACKUP="lock-once")
+    assert res.returncode == 0, res.stderr
+    assert "backup create failed (try 1)" in res.stdout
+    assert "schema admission" in res.stdout
+    calls = (box.root / "gw/calls").read_text().splitlines()
+    assert sum(c.startswith("openclaw backup create") for c in calls) == 2
+    assert (box.remote / "daily" / WEDNESDAY / "MANIFEST.json").exists()
+
+
+def test_a_schema_lock_that_never_clears_fails_the_run(box):
+    res = box.run("backup", FAKE_BACKUP="lock")
+    assert res.returncode == 1
+    assert "retry when it finishes" in res.stderr
+    calls = (box.root / "gw/calls").read_text().splitlines()
+    assert sum(c.startswith("openclaw backup create") for c in calls) == ob.TRIES
+    assert any("--status failed" in c for c in calls)
+
+
+def test_a_failing_record_call_does_not_fail_the_run(box):
+    res = box.run("backup", FAKE_RECORD_FAIL="1")
+    assert res.returncode == 0
+    assert "openclaw backup record failed: record refused" in res.stderr
+
+
+def test_the_backup_and_its_record_act_on_the_production_gateway(box):
+    """A throwaway container from the same image carries the gateway's labels
+    and docker lists it first."""
+    res = box.run("backup", FAKE_CANARY="1")
+    assert res.returncode == 0, res.stderr
+    calls = (box.root / "gw/calls").read_text().splitlines()
+    assert any("--status ok" in c for c in calls)
+
+
+def test_a_leftover_archive_is_swept_before_a_new_one(box):
+    assert box.run("backup").returncode == 0
+    calls = (box.root / "gw/calls").read_text().splitlines()
+    assert calls[0] == "sh -c rm -f /tmp/offbox-openclaw-*.tar.gz"
+
+
+def test_verify_sweeps_what_a_stopped_run_left(box):
+    assert box.run("backup").returncode == 0
+    old = box.root / "backups" / "offbox-verify-dead"
+    old.mkdir(parents=True)
+    (old / "backup.tar.gz").write_bytes(b"plaintext")
+    res = box.run("verify", OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z")
+    assert res.returncode == 0, res.stderr
+    assert not old.exists()
+
+
+def test_no_running_gateway_fails_the_backup(box):
+    res = box.run("backup", FAKE_GATEWAY="stopped")
+    assert res.returncode == 1
+    assert "no running openclaw-gateway" in res.stderr
+    assert not (box.remote / "daily" / WEDNESDAY).exists()
 
 
 def test_verify_reports_a_decrypt_failure_when_age_exits_at_once(box):
@@ -584,27 +752,110 @@ def test_verify_fails_a_basket_dump_that_does_not_restore(box):
     assert "the restored basket does not check out" in env["headline"]
 
 
-def test_verify_fails_a_state_restore_without_the_agent_workspaces(box):
+def old_shape(box, state_tar: Path | None = None) -> Path:
+    """Rewrite the newest set the way sets were written before the archive: a
+    state tar and a SQLite tar where the OpenClaw archive is."""
+    set_dir = box.remote / "daily" / WEDNESDAY
+    manifest_path = set_dir / "MANIFEST.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["objects"] = [
+        o for o in manifest["objects"] if o["store"] != "openclaw-backup"
+    ]
+    (set_dir / "openclaw-backup.tar.gz.age").unlink()
+    if state_tar is None:
+        state_tar = box.root / "state.tar"
+        with tarfile.open(state_tar, "w") as tar:
+            tar.add(box.state / "openclaw.json", arcname="./openclaw.json")
+            tar.add(
+                box.state / "agents/kit/workspace/SOUL.md",
+                arcname="./agents/kit/workspace/SOUL.md",
+            )
+    sqlite_tar = box.root / "sqlite.tar"
+    with tarfile.open(sqlite_tar, "w") as tar:
+        tar.add(
+            box.state / "agents/kit/agent/openclaw-agent.sqlite",
+            arcname="./agents/kit/agent/openclaw-agent.sqlite",
+        )
+    for name, store, src in (
+        ("openclaw-state.tar.zst.age", "openclaw-state", state_tar),
+        ("openclaw-sqlite.tar.zst.age", "openclaw-sqlite", sqlite_tar),
+    ):
+        data = b"FAKEAGE\n" + src.read_bytes()
+        (set_dir / name).write_bytes(data)
+        manifest["objects"].append(
+            {"name": name, "store": store, "source": "old", "bytes": len(data),
+             "sha256": hashlib.sha256(data).hexdigest()}
+        )  # fmt: skip
+    manifest_path.write_text(json.dumps(manifest))
+    return set_dir
+
+
+def test_verify_still_reads_a_set_from_before_the_archive(box):
     assert box.run("backup").returncode == 0
-    name = "openclaw-state.tar.zst.age"
-    obj = box.remote / "daily" / WEDNESDAY / name
+    old_shape(box)
+    res = box.run("verify", OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z")
+    assert res.returncode == 0, res.stderr
+    (env,) = box.posts()
+    assert env["level"] == "good", env
+    assert "1 databases pass quick_check" in env["detail"]
+    assert "openclaw.json and 1 agent workspace files present" in env["detail"]
+    assert "openclaw-backup" not in env["detail"]
+
+
+def test_verify_fails_an_old_state_restore_without_the_agent_workspaces(box):
+    assert box.run("backup").returncode == 0
     bare = box.root / "bare.tar"
     with tarfile.open(bare, "w") as tar:
-        tar.add(box.root / "state" / "openclaw.json", arcname="./openclaw.json")
-    data = b"FAKEAGE\n" + bare.read_bytes()
-    obj.write_bytes(data)
-    manifest_path = obj.parent / "MANIFEST.json"
-    manifest = json.loads(manifest_path.read_text())
-    for o in manifest["objects"]:
-        if o["name"] == name:
-            o["bytes"], o["sha256"] = len(data), hashlib.sha256(data).hexdigest()
-    manifest_path.write_text(json.dumps(manifest))
+        tar.add(box.state / "openclaw.json", arcname="./openclaw.json")
+    old_shape(box, bare)
     res = box.run("verify", OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z")
     assert res.returncode == 0, res.stderr
     (env,) = box.posts()
     assert env["level"] == "act"
     assert "the restored openclaw-state does not check out" in env["headline"]
     assert not list((box.root / "tmp").iterdir()), "scratch left behind"
+
+
+@pytest.mark.parametrize(
+    "extra, reason",
+    [
+        ({"FAKE_AGENTS": "1"}, "lists 1 of 2 agents"),
+        ({"FAKE_CRON": "0"}, "no cron rows"),
+        (
+            {"FAKE_PLUGIN": "other"},
+            "plugins in error on the restored archive: telegram",
+        ),
+        ({"FAKE_BOOT": "never", "FAKE_PROBE_UP": "false"}, "never finished starting"),
+    ],
+)
+def test_verify_fails_an_archive_that_does_not_boot_right(box, extra, reason):
+    assert box.run("backup").returncode == 0
+    res = box.run("verify", OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z", **extra)
+    assert res.returncode == 0, res.stderr
+    (env,) = box.posts()
+    assert env["level"] == "act" and reason in env["headline"], env
+    assert not list((box.root / "backups").iterdir()), "restored tree left behind"
+    assert not list((box.root / "tmp").iterdir()), "scratch left behind"
+    assert (box.root / "gw/removed").read_text().split() == [
+        f"offbox-verify-{ob.os.getpid()}"
+    ] or ((box.root / "gw/removed").read_text().split()[0].startswith("offbox-verify-"))
+
+
+def test_verify_boots_the_archive_offline_and_clears_a_restored_lock(box):
+    """JSON log lines beside the CLI's answers do not fail the check."""
+    assert box.run("backup").returncode == 0
+    res = box.run(
+        "verify",
+        OFFBOX_BACKUP_NOW="2026-10-14T05-00-00Z",
+        FAKE_LOCK="1",
+        FAKE_LOGLINES="1",
+    )
+    assert res.returncode == 0, res.stderr
+    assert (box.root / "gw/confirmed").read_text() == "fp123"
+    assert box.posts()[-1]["level"] == "good", box.posts()
+    runs = (box.root / "gw/runs").read_text().splitlines()
+    assert runs and all("--network none" in r for r in runs)
+    assert not list((box.root / "backups").iterdir())
 
 
 @pytest.mark.parametrize("store", ob.DIR_STORES)
@@ -684,7 +935,7 @@ def test_an_undeployed_wger_is_recorded_as_skipped(box):
 def test_estimate_uploads_nothing(box):
     res = box.run("estimate")
     assert res.returncode == 0, res.stderr
-    assert "openclaw-state" in res.stdout and "GB stored" in res.stdout
+    assert "openclaw-backup" in res.stdout and "GB stored" in res.stdout
     assert not box.remote.exists()
 
 
@@ -853,22 +1104,6 @@ def test_env_file_reader_keeps_only_its_keys(tmp_path):
         "OFFBOX_BACKUP_R2_BUCKET": "bkt",
         "OFFBOX_BACKUP_R2_ENDPOINT": "e",
     }
-
-
-@pytest.mark.parametrize(
-    "rel, out",
-    [
-        ("tools", True),
-        ("agents/kit/tools", False),
-        ("browser/x/user-data/Default/Cache", True),
-        ("a/b/node_modules", True),
-        ("agents/kit/agent/codex-home/logs_2.sqlite", True),
-        ("agents/kit/agent/openclaw-agent.sqlite", False),
-        ("agents/kit/workspace/tmp-123", True),
-    ],
-)
-def test_exclusions_follow_tar_semantics(rel, out):
-    assert ob.excluded(rel, ob.STATE_EXCLUDES) is out
 
 
 def test_captain_recipient_is_the_first_master_recipient():

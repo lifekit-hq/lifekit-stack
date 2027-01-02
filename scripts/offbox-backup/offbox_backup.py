@@ -4,7 +4,7 @@
 Eight stores have no copy off this disk (docs/runbook.md "Off-box backup (R2)"):
 the identity provider's nightly dumps, the backstage, basket and wger databases, the
 nutrition-claw and life-state directories under the runtime-state dir, the
-OpenClaw auth-profile secret key, and the OpenClaw runtime state. One run streams each
+OpenClaw auth-profile secret key, and the OpenClaw state. One run streams each
 one through `age` to the captain's key (plus the on-box restore-check key when
 it is configured) and `rclone rcat`s the ciphertext to R2 as one set:
 
@@ -16,28 +16,43 @@ it is configured) and `rclone rcat`s the ciphertext to R2 as one set:
     nutrition-claw.tar.zst.age   the nutrition store's directory
     life-state.tar.zst.age       the life-state store's directory
     openclaw-secret-key.tar.age  tar of the secret-key directory
-    openclaw-sqlite.tar.zst.age  consistent copies of the state's *.sqlite
-    openclaw-state.tar.zst.age   the state dir minus caches, logs, archives
+    openclaw-backup.tar.gz.age   the archive `openclaw backup create --verify
+                                 --exclude-migration-backups` makes in the gateway
+                                 container (sets older than four weeks hold
+                                 openclaw-sqlite.tar.zst.age and
+                                 openclaw-state.tar.zst.age instead; verify reads both)
     MANIFEST.json                written last: a set without one is incomplete
 
-Plaintext never lands on disk except the SQLite copies, taken with SQLite's
-backup API, and what verify extracts to check it, both in a 0700 scratch
-directory under the unit's private /tmp and removed before the run ends. The
-secret key goes tar -> age through a pipe. No value read from the env file is
-ever printed.
+The archive is written under /tmp in the gateway container, outside the state
+folder, streamed through `age` and removed when the run ends (and any leftover
+of an earlier run is removed at the next start). It is plaintext on this disk
+for that time, in the container's writable layer. Verify also extracts plaintext:
+the OpenClaw archive and its restored tree go in a 0700 folder beside the
+pre-bump backups (the Docker daemon cannot see the unit's private /tmp), the
+rest in a 0700 scratch directory under that /tmp; both are removed before the
+run ends, and a SIGTERM runs the same cleanup. The secret key goes tar -> age
+through a pipe. No value read from the env file is ever printed.
 
   backup    one set, then retention: newest 7 daily and 4 weekly complete
             sets are kept, older and incomplete ones are deleted. Any failed
             store deletes the set being written and exits 1, which fails the
-            oneshot; the unit gauge alerts on it.
+            oneshot; the unit gauge alerts on it. A failed `backup create` (OpenClaw's own SQLite
+            maintenance holding the schema, a file changing mid-read) is retried. Every run ends with
+            `openclaw backup record --target offbox-r2`, so Doctor, `openclaw
+            status` and the Control UI show it.
   verify    fetch the newest complete set, check every object against the
             manifest's sha256, decrypt it with the on-box key, and prove it
             restores: pg_restore --list on the backstage, basket and wger dumps, the
             dump-complete footer on the identity dump, the nutrition-claw and
-            life-state files extracted and counted, a tar listing of the
-            state that holds openclaw.json and agent workspace files, PRAGMA quick_check on every SQLite copy, and the secret key
-            compared with the live one by hash only. The verdict goes to the owner through
-            notify-relay (`good` or `act`); exit 1 only when it cannot be sent.
+            life-state files extracted and counted, the OpenClaw archive
+            restored with `openclaw backup restore` into scratch and a
+            gateway started on it with no network and cron off (config
+            validate, recover-lock, /startupz, every configured agent, cron
+            rows, no plugin in error), and the secret key compared with the
+            live one by hash only. An older set's state tar listing and
+            PRAGMA quick_check on its SQLite copies still run. The verdict goes
+            to the owner through notify-relay (`good` or `act`); exit 1 only
+            when it cannot be sent.
   estimate  produce every store without encrypting or uploading and print the
             compressed sizes and the retention's expected storage and cost.
   archive <label> <path>...
@@ -58,6 +73,11 @@ Env overrides, for tests and rehearsals:
   OFFBOX_BACKUP_ENV_FILE   the env file (default /srv/lifekit-secrets/env/offbox-backup.env)
   OFFBOX_BACKUP_REMOTE     an rclone path used instead of R2 (no R2 values needed)
   OFFBOX_BACKUP_IDENTITY_DIR, OFFBOX_BACKUP_NOW (UTC, %Y-%m-%dT%H-%M-%SZ)
+  OFFBOX_BACKUP_VERIFY_DIR   where verify restores the OpenClaw archive (default
+                             the pre-bump backup folder beside the state dir)
+  OFFBOX_BACKUP_RETRY_WAIT    seconds between `backup create` retries (default 120)
+  OFFBOX_BACKUP_BOOT_WAIT    seconds the restored gateway may take to start (default 240)
+  OFFBOX_BACKUP_NO_RECORD    set to skip `openclaw backup record` (rehearsals)
   RCLONE, AGE, AGE_KEYGEN, DOCKER, ZSTD, TAR  binaries
 """
 
@@ -65,14 +85,15 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import fnmatch
 import functools
 import gzip
 import hashlib
+import importlib.util
 import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -80,10 +101,12 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import env_files  # noqa: E402
+import openclaw_gateway  # noqa: E402
 
 # The captain's age key: the first master recipient in .sops.yaml (a test
 # holds the two together). Always a recipient; it is the off-box restore key.
@@ -127,46 +150,31 @@ DOCKER = os.environ.get("DOCKER", "docker")
 ZSTD = os.environ.get("ZSTD", "zstd")
 TAR = os.environ.get("TAR", "tar")
 
-# Left out of the state archive, measured on the reference box (2026-10-14:
-# 14 GB on disk, 0.81 GB kept, 0.28 GB zstd-compressed). Everything here is a
-# cache, a log, a download, a build output, or an archive of sessions already
-# migrated into the SQLite stores. tar --exclude semantics: `*` crosses `/`,
-# and a pattern without a leading `./` matches at any depth.
-STATE_EXCLUDES = (
-    "*/Cache",
-    "*/Code Cache",
-    "*/GPUCache",
-    "*/GPUPersistentCache",
-    "*/DawnGraphiteCache",
-    "*/DawnWebGPUCache",
-    "*/GraphiteDawnCache",
-    "./tools",
-    "./npm",
-    "./cache",
-    "./tmp",
-    "./logs",
-    "./session-sqlite-migration-runs",
-    "./agents/*/session-sqlite-import-archive",
-    "./agents/*/tmp",
-    "./agents/*/workspace/tmp-*",
-    "./agents/*/agent/codex-home/logs_*",
-    "./agents/*/agent/codex-home/cache",
-    "./agents/*/agent/codex-home/tmp",
-    "node_modules",
-    "*/bin/Debug",
-    "*/bin/Release",
-    "*/obj/Debug",
-    "*/obj/Release",
-    "*.pre-startup-migration-*.bak",
+# The OpenClaw object: the archive `openclaw backup create` makes in the gateway
+# container, which is the one place that knows what a restorable OpenClaw holds.
+ARCHIVE_NAME = "openclaw-backup.tar.gz.age"
+ARCHIVE_STORE = "openclaw-backup"
+RECORD_TARGET = "offbox-r2"
+# `backup create` can fail for a moment: OpenClaw's own SQLite maintenance holds
+# the schema ("retry when it finishes"), or a file changes while it is read
+# (its docs say to retry), as the pre-bump backup does
+TRIES = 4
+VERIFY_PREFIX = "offbox-verify-"
+# the state-dir plugins the deploy reinstalls: a restored state has no node_modules
+STATE_PLUGINS = (
+    Path(__file__).resolve().parents[2] / "compose/openclaw-gateway/state-plugins.txt"
 )
-# The live databases: copied with the backup API into their own archive, so
-# the state tar never holds a torn page.
-SQLITE_EXCLUDES = (
-    "*.sqlite",
-    "*.sqlite-wal",
-    "*.sqlite-shm",
-    "*.sqlite-journal",
+# lib/openclaw-gateway.sh's OPENCLAW_STARTUPZ_PROBE: answers once startup has finished
+STARTUPZ_PROBE = (
+    "fetch('http://127.0.0.1:18789/startupz',{signal:AbortSignal.timeout(3000)})"
+    ".then((r)=>r.json()).then((b)=>process.exit(b.status==='started'?0:1))"
+    ".catch(()=>process.exit(1))"
 )
+COMPOSE_FILE = (
+    Path(__file__).resolve().parents[2] / "compose/openclaw/docker-compose.yml"
+)
+# TZ gets no placeholder: none would be a valid zone
+NO_PLACEHOLDER = {"TZ"}
 RCLONE_NOT_FOUND = 3  # rclone: directory not found
 TAR_OK = (0, 1)  # GNU tar: 1 = a file changed or vanished while it was read
 
@@ -204,6 +212,12 @@ class Config:
         self.identity_dir = Path(
             environ.get("OFFBOX_BACKUP_IDENTITY_DIR", "/srv/openclaw/backups/identity")
         )
+        self.backups_dir = Path(
+            environ.get("OFFBOX_BACKUP_VERIFY_DIR") or self.state_dir.parent / "backups"
+        )
+        self.retry_wait = int(environ.get("OFFBOX_BACKUP_RETRY_WAIT", "120"))
+        self.boot_wait = int(environ.get("OFFBOX_BACKUP_BOOT_WAIT", "240"))
+        self.no_record = bool(environ.get("OFFBOX_BACKUP_NO_RECORD"))
         self.identity = env.get(IDENTITY_KEY, "")
         self.now = (
             dt.datetime.strptime(environ["OFFBOX_BACKUP_NOW"], STAMP).replace(
@@ -514,44 +528,82 @@ def find_container(project: str, service: str, running: bool = True) -> str:
     return ids[0] if ids else ""
 
 
-def excluded(rel: str, patterns) -> bool:
-    """tar --exclude matching for a path relative to the archive root."""
-    path = "./" + rel
-    cands = [path] + [path[i + 1 :] for i, c in enumerate(path) if c == "/"]
-    return any(fnmatch.fnmatchcase(c, p) for p in patterns for c in cands)
+def gateway_container() -> str:
+    """The one production gateway, as every host script finds it
+    (scripts/lib/openclaw_gateway.py); "" when none runs."""
+    try:
+        return openclaw_gateway.gateway_id(DOCKER)
+    except openclaw_gateway.GatewayLookupError as exc:
+        raise Failed(str(exc)) from exc
 
 
-def snapshot_sqlite(state_dir: Path, dest: Path) -> int:
-    """Copy every *.sqlite outside the excluded trees with the backup API."""
-    n = 0
-    for root, dirs, files in os.walk(state_dir):
-        rel_root = os.path.relpath(root, state_dir)
-        rel_root = "" if rel_root == "." else rel_root + "/"
-        dirs[:] = [d for d in dirs if not excluded(rel_root + d, STATE_EXCLUDES)]
-        for f in files:
-            rel = rel_root + f
-            if not f.endswith(".sqlite") or excluded(rel, STATE_EXCLUDES):
-                continue
-            out = dest / rel
-            out.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            src = sqlite3.connect(
-                f"file:{state_dir / rel}?mode=ro", uri=True, timeout=30
+def gateway_exec(
+    ctr: str, *args: str, timeout: int = 3600
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [DOCKER, "exec", ctr, *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def remove_archive(ctr: str, path: str) -> None:
+    try:
+        gateway_exec(ctr, "rm", "-f", path, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def sweep_archives(ctr: str) -> None:
+    """Archives an earlier run left in the container: a stop or a timeout
+    skips the cleanup that follows a run."""
+    try:
+        gateway_exec(
+            ctr, "sh", "-c", "rm -f /tmp/offbox-openclaw-*.tar.gz", timeout=120
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def make_archive(cfg: Config, ctr: str, path: str) -> int:
+    """`openclaw backup create` in the running gateway, written outside the
+    state folder and retried on any failure, as the pre-bump backup does.
+    -> the archive's size in bytes."""
+    sweep_archives(ctr)
+    try:
+        for attempt in range(1, TRIES + 1):
+            res = gateway_exec(
+                ctr,
+                "openclaw",
+                "backup",
+                "create",
+                "--verify",
+                "--exclude-migration-backups",
+                "--output",
+                path,
             )
-            try:
-                dst = sqlite3.connect(out)
-                try:
-                    src.backup(dst)
-                finally:
-                    dst.close()
-            except sqlite3.Error as exc:
-                raise Failed(f"sqlite copy of {rel} failed: {exc}") from exc
-            finally:
-                src.close()
-            n += 1
-    return n
+            if res.returncode == 0:
+                break
+            remove_archive(ctr, path)  # backup create refuses to overwrite a file
+            said = (res.stdout + res.stderr).strip()
+            if attempt == TRIES:
+                raise Failed(f"openclaw backup create failed: {said[-300:]}")
+            log(f"openclaw backup create failed (try {attempt}): {said[-200:]}")
+            time.sleep(cfg.retry_wait)
+        res = gateway_exec(ctr, "stat", "-c", "%s", path, timeout=120)
+        if res.returncode != 0 or not res.stdout.strip().isdigit():
+            raise Failed(
+                f"the backup archive is missing from the gateway: {res.stderr.strip()[-200:]}"
+            )
+        return int(res.stdout.strip())
+    except BaseException:
+        remove_archive(ctr, path)
+        raise
 
 
-def stores(cfg: Config, scratch: Path) -> tuple[list[dict], list[dict]]:
+def stores(cfg: Config) -> tuple[list[dict], list[dict]]:
     """-> (stores to write, stores skipped with the reason)."""
     out, skipped = [], []
 
@@ -625,28 +677,22 @@ def stores(cfg: Config, scratch: Path) -> tuple[list[dict], list[dict]]:
 
     if not (cfg.state_dir / "openclaw.json").is_file():
         raise Failed(f"{cfg.state_dir} has no openclaw.json")
-    snap = scratch / "sqlite"
-    snap.mkdir(mode=0o700)
-    count = snapshot_sqlite(cfg.state_dir, snap)
+    ctr = gateway_container()
+    if not ctr:
+        raise Failed(
+            "no running openclaw-gateway container in compose project openclaw"
+        )
+    path = f"/tmp/offbox-openclaw-{cfg.now.strftime(STAMP)}.tar.gz"
+    size = make_archive(cfg, ctr, path)
     out.append(
         {
-            "name": "openclaw-sqlite.tar.zst.age",
-            "store": "openclaw-sqlite",
-            "kind": "tar",
-            "dir": snap,
-            "zstd": True,
-            "source": f"{count} SQLite databases under {cfg.state_dir}",
-        }
-    )
-    out.append(
-        {
-            "name": "openclaw-state.tar.zst.age",
-            "store": "openclaw-state",
-            "kind": "tar",
-            "dir": cfg.state_dir,
-            "zstd": True,
-            "exclude": STATE_EXCLUDES + SQLITE_EXCLUDES,
-            "source": f"{cfg.state_dir} minus the documented exclusions",
+            "name": ARCHIVE_NAME,
+            "store": ARCHIVE_STORE,
+            "kind": "cmd",
+            "cmd": [DOCKER, "exec", ctr, "cat", path],
+            "source": "openclaw backup create --verify --exclude-migration-backups",
+            "archive_bytes": size,
+            "cleanup": functools.partial(remove_archive, ctr, path),
         }
     )
     return out, skipped
@@ -719,20 +765,68 @@ def prune(cfg: Config) -> None:
             log(f"retired {kind}/{name}")
 
 
+def release(todo: list[dict]) -> None:
+    """Remove what a store left behind in the gateway container."""
+    for source in todo:
+        if "cleanup" in source:
+            source["cleanup"]()
+
+
+def record_outcome(cfg: Config, ok: bool, nbytes: int, error: str = "") -> None:
+    """Tell OpenClaw how the run went, so Doctor, `openclaw status` and the
+    Control UI show it. A run is never failed by this call."""
+    if cfg.no_record:
+        return
+    try:
+        ctr = gateway_container()
+        if not ctr:
+            raise Failed("no running openclaw-gateway container")
+        args = [
+            "openclaw",
+            "backup",
+            "record",
+            "--status",
+            "ok" if ok else "failed",
+            "--target",
+            RECORD_TARGET,
+            "--bytes",
+            str(nbytes),
+        ]
+        if not ok:
+            args += ["--error", " ".join(error.split())[:200] or "backup failed"]
+        res = gateway_exec(ctr, *args, timeout=120)
+        if res.returncode != 0:
+            raise Failed((res.stdout + res.stderr).strip()[-300:])
+    except (Failed, OSError, subprocess.SubprocessError) as exc:
+        print(f"offbox-backup: openclaw backup record failed: {exc}", file=sys.stderr)
+
+
 def backup(cfg: Config) -> int:
     if cfg.missing:
         log(f"not configured (missing {', '.join(cfg.missing)}); nothing uploaded")
         return 0
+    run: dict = {"bytes": 0, "error": ""}
+    try:
+        rc = run_backup(cfg, run)
+    except Failed as exc:
+        record_outcome(cfg, False, run["bytes"], str(exc))
+        raise
+    record_outcome(cfg, rc == 0, run["bytes"], run["error"])
+    return rc
+
+
+def run_backup(cfg: Config, run: dict) -> int:
     recipients = cfg.recipients()
     if len(recipients) == 1:
         log(f"{IDENTITY_KEY} unset: encrypting to the captain key only")
     kind = "weekly" if cfg.now.weekday() == 6 else "daily"
     name = cfg.now.strftime(STAMP)
     dest = set_path(cfg, kind, name)
-    scratch = scratch_dir()
     started = False
+    todo: list[dict] = []
     try:
-        todo, skipped = stores(cfg, scratch)
+        todo, skipped = stores(cfg)
+        run["bytes"] = sum(s.get("archive_bytes", 0) for s in todo)
         objects = []
         started = True
         for source in todo:
@@ -749,11 +843,12 @@ def backup(cfg: Config) -> int:
         put_manifest(cfg, dest, manifest)
     except (Failed, OSError, subprocess.SubprocessError) as exc:
         print(f"offbox-backup: {kind}/{name} failed: {exc}", file=sys.stderr)
+        run["error"] = str(exc)
         if started:
             rclone(cfg, "purge", dest, check=False)
         return 1
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        release(todo)
     total = sum(o["bytes"] for o in objects)
     log(f"{kind}/{name} complete: {len(objects)} objects, {total} bytes")
     for s in skipped:
@@ -762,6 +857,7 @@ def backup(cfg: Config) -> int:
         prune(cfg)
     except Failed as exc:
         print(f"offbox-backup: retention failed: {exc}", file=sys.stderr)
+        run["error"] = f"retention failed: {exc}"
         return 1
     return 0
 
@@ -975,11 +1071,274 @@ def check_sqlite(cfg: Config, plain, scratch: Path) -> str | None:
         shutil.rmtree(out, ignore_errors=True)
 
 
+def docker_out(
+    *args: str, timeout: int = 900, stdin=None
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [DOCKER, *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+        stdin=stdin,
+    )
+
+
+def restored_state(restore: Path) -> Path:
+    """The state tree `backup restore` wrote, from its manifest."""
+    (manifest,) = restore.glob("*/manifest.json")
+    (asset,) = [
+        a for a in json.loads(manifest.read_text())["assets"] if a["kind"] == "state"
+    ]
+    state = restore / asset["archivePath"]
+    if not (state / "openclaw.json").is_file():
+        raise Failed("the restored archive holds no openclaw.json")
+    return state
+
+
+def compose_env_keys() -> list[str]:
+    """Names only of the gateway's compose entries that are `${...}` references,
+    as scripts/rehearse-openclaw-bump.sh's compose_env_keys reads them; the
+    literal ones (HOME, NODE_OPTIONS, ...) stay the image's. No value is used."""
+    res = docker_out(
+        "compose", "-f", str(COMPOSE_FILE), "config", "--no-interpolate",
+        "--format", "json", timeout=120,
+    )  # fmt: skip
+    try:
+        env = (
+            json.loads(res.stdout)["services"]["openclaw-gateway"].get("environment")
+            or {}
+        )
+    except (ValueError, KeyError, TypeError):
+        env = None
+    if res.returncode != 0 or env is None:
+        raise Failed("cannot read the gateway's environment names from compose")
+    return sorted(
+        k for k, v in env.items() if k not in NO_PLACEHOLDER and "${" in str(v or "")
+    )
+
+
+def probe_env(state: Path, dest: Path) -> None:
+    """An env file of placeholders so the restored config's `${VAR}` references
+    resolve."""
+    fixed = {
+        "OPENCLAW_STATE_DIR": "/home/node/.openclaw",
+        "OPENCLAW_CONFIG_PATH": "/home/node/.openclaw/openclaw.json",
+        "OPENCLAW_CONFIG_DIR": "/home/node/.openclaw",
+        "OPENCLAW_WORKSPACE_DIR": "/home/node/.openclaw/workspace",
+    }
+    try:
+        mode = json.loads((state / "openclaw.json").read_text())["gateway"]["auth"][
+            "mode"
+        ]
+    except (ValueError, KeyError, TypeError):
+        mode = None
+    env = {n: "restore-check-placeholder" for n in compose_env_keys()}
+    if mode == "trusted-proxy":  # the gateway refuses to start with a shared token set
+        env["OPENCLAW_GATEWAY_TOKEN"] = ""
+    env.update(fixed)
+    dest.write_text("".join(f"{k}={v}\n" for k, v in env.items()))
+
+
+def state_plugins_helper():
+    """scripts/openclaw-state-plugins.py: the one reader of `plugins list` output
+    (JSON log lines can sit beside the list) and of state-plugins.txt."""
+    spec = importlib.util.spec_from_file_location(
+        "openclaw_state_plugins",
+        Path(__file__).resolve().parents[1] / "openclaw-state-plugins.py",
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def json_object(raw: str, key: str) -> dict | None:
+    """The first top-level JSON object in the CLI's output that has `key`, as
+    plugin_records decodes: log lines may sit beside it."""
+    decoder = json.JSONDecoder()
+    pos = 0
+    while pos < len(raw):
+        if raw[pos].isspace():
+            pos += 1
+            continue
+        try:
+            value, pos = decoder.raw_decode(raw, pos)
+        except ValueError:
+            nl = raw.find("\n", pos)
+            pos = len(raw) if nl == -1 else nl + 1
+            continue
+        if isinstance(value, dict) and key in value:
+            return value
+    return None
+
+
+def sweep_verify(cfg: Config) -> None:
+    """What a verify that was stopped left: restored trees and probe gateways."""
+    found = docker_out("ps", "-aq", "--filter", f"name={VERIFY_PREFIX}", timeout=120)
+    for cid in found.stdout.split():
+        docker_out("rm", "-f", cid, timeout=120)
+    if cfg.backups_dir.is_dir():
+        for d in cfg.backups_dir.glob(f"{VERIFY_PREFIX}*"):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def check_openclaw_backup(cfg: Config, plain, scratch: Path) -> str | None:
+    """Restore the archive with `openclaw backup restore`, start a gateway on it
+    with no network and cron off, as scripts/rehearse-openclaw-bump.sh's probe
+    does, and ask it what it holds. The folder is under the backups dir, not
+    the unit's private /tmp, which the Docker daemon cannot mount."""
+    ctr = gateway_container()
+    if not ctr:
+        raise Failed("no running openclaw-gateway container to take the image from")
+    res = docker_out("inspect", "--format", "{{.Config.Image}}", ctr, timeout=120)
+    image = res.stdout.strip()
+    if res.returncode != 0 or not image:
+        raise Failed("cannot read the gateway container's image")
+    sweep_verify(cfg)
+    cfg.backups_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    work = Path(tempfile.mkdtemp(prefix=VERIFY_PREFIX, dir=cfg.backups_dir))
+    probe = f"{VERIFY_PREFIX}{os.getpid()}"
+    started = time.monotonic()
+    try:
+        with open(work / "backup.tar.gz", "wb") as f:
+            pump(plain, f, hashlib.sha256())
+        res = docker_out(
+            "run", "--rm", "--network", "none", "--entrypoint", "openclaw",
+            "-e", "HOME=/home/node", "-v", f"{work}:/work", image,
+            "backup", "restore", "/work/backup.tar.gz", "--target", "/work/restore",
+            timeout=1800,
+        )  # fmt: skip
+        if res.returncode != 0:
+            raise Failed(
+                f"openclaw backup restore failed: {(res.stdout + res.stderr).strip()[-300:]}"
+            )
+        state = restored_state(work / "restore")
+        want_agents = len(
+            json.loads((state / "openclaw.json").read_text())["agents"]["entries"]
+        )
+        (work / "secret-key").mkdir(mode=0o700)
+        probe_env(state, work / "env")
+        base = [
+            "--network", "none", "--memory", "2g", "--env-file", str(work / "env"),
+            "-v", f"{state}:/home/node/.openclaw",
+            "-v", f"{work / 'secret-key'}:/home/node/.config/openclaw",
+        ]  # fmt: skip
+
+        def oc(*args: str):
+            return docker_out(
+                "run",
+                "--rm",
+                *base,
+                "--entrypoint",
+                "openclaw",
+                image,
+                *args,
+                timeout=600,
+            )
+
+        res = oc("config", "validate", "--json")
+        if res.returncode != 0:
+            raise Failed(
+                f"config validate on the restored archive failed: {(res.stdout + res.stderr).strip()[-300:]}"
+            )
+        res = oc("gateway", "recover-lock", "--json")
+        if res.returncode != 0:
+            raise Failed(
+                f"recover-lock failed: {(res.stdout + res.stderr).strip()[-300:]}"
+            )
+        lock = json_object(res.stdout, "present")
+        if lock is None:
+            raise Failed("recover-lock answered no lock report")
+        if lock.get("present"):
+            res = oc("gateway", "recover-lock", "--confirm", str(lock["confirmation"]))
+            if res.returncode != 0:
+                raise Failed(
+                    f"recover-lock --confirm failed: {(res.stdout + res.stderr).strip()[-300:]}"
+                )
+        res = docker_out(
+            "run", "-d", "--name", probe, *base, "-e", "OPENCLAW_SKIP_CRON=1",
+            "--entrypoint", "openclaw", image, "gateway", "run", "--bind", "loopback",
+            timeout=300,
+        )  # fmt: skip
+        if res.returncode != 0:
+            raise Failed(
+                f"the restored gateway did not start: {res.stderr.strip()[-300:]}"
+            )
+        waited = 0
+        while True:
+            if (
+                docker_out(
+                    "exec", probe, "node", "-e", STARTUPZ_PROBE, timeout=60
+                ).returncode
+                == 0
+            ):
+                break
+            up = docker_out(
+                "inspect", "-f", "{{.State.Running}}", probe, timeout=60
+            ).stdout.strip()
+            if up != "true" or waited >= cfg.boot_wait:
+                tail = docker_out("logs", "--tail", "5", probe, timeout=60)
+                raise Failed(
+                    "the gateway on the restored archive never finished starting: "
+                    f"{(tail.stdout + tail.stderr).strip()[-200:]}"
+                )
+            time.sleep(2)
+            waited += 2
+
+        def ask(*args: str) -> str:
+            res = docker_out("exec", probe, "openclaw", *args, "--json", timeout=300)
+            if res.returncode != 0:
+                raise Failed(
+                    f"openclaw {' '.join(args)} on the restored archive failed: {res.stderr.strip()[-200:]}"
+                )
+            return res.stdout
+
+        helper = state_plugins_helper()
+        agents = helper.plugin_records(ask("agents", "list")) or []  # a list of {"id"}
+        if len(agents) != want_agents:
+            raise Failed(
+                f"the restored gateway lists {len(agents)} of {want_agents} agents"
+            )
+        cron = json_object(ask("cron", "list"), "jobs")
+        jobs = (cron or {}).get("jobs") or []
+        if not jobs:
+            raise Failed("the restored gateway has no cron rows")
+        records = helper.plugin_records(ask("plugins", "list"))
+        if records is None:
+            raise Failed("the restored gateway's plugin list is unreadable")
+        declared = {pid for pid, _ in helper.declared(STATE_PLUGINS.read_text())}
+        broken, awaiting = [], []
+        for p in records:
+            if p.get("status") != "error":
+                continue
+            deps = (p.get("dependencyStatus") or {}).get("requiredInstalled")
+            (awaiting if p["id"] in declared and deps is False else broken).append(
+                str(p["id"])
+            )
+        if broken:
+            raise Failed(
+                f"plugins in error on the restored archive: {', '.join(sorted(broken))}"
+            )
+        note = (
+            f"; {', '.join(sorted(awaiting))} wait for the deploy's reinstall"
+            if awaiting
+            else ""
+        )
+        return (
+            f"restored and booted offline in {int(time.monotonic() - started)}s: config valid, "
+            f"{len(agents)} of {want_agents} agents, {len(jobs)} cron rows, no plugin in error{note}"
+        )
+    finally:
+        docker_out("rm", "-f", probe, timeout=120)
+        shutil.rmtree(work, ignore_errors=True)
+
+
 CHECKS = {
     "identity": check_identity,
     **{store: check_pg_dump(project, service) for store, project, service in PG_STORES},
     "openclaw-secret-key": check_secret_key,
-    "openclaw-state": check_state,
+    ARCHIVE_STORE: check_openclaw_backup,
+    "openclaw-state": check_state,  # sets from before the archive
     "openclaw-sqlite": check_sqlite,
 }
 
@@ -1301,9 +1660,9 @@ def archive(cfg: Config, label: str, raw_paths: list[str]) -> int:
 
 
 def estimate(cfg: Config) -> int:
-    scratch = scratch_dir()
+    todo: list[dict] = []
     try:
-        todo, skipped = stores(cfg, scratch)
+        todo, skipped = stores(cfg)
         total = 0
         for source in todo:
             n, _ = run_store(source, [], None)
@@ -1315,7 +1674,7 @@ def estimate(cfg: Config) -> int:
         print(f"offbox-backup: estimate failed: {exc}", file=sys.stderr)
         return 1
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        release(todo)
     sets = sum(KEEP.values())
     stored = total * sets / 1e9
     cost = max(0.0, stored - R2_FREE_GB) * R2_USD_PER_GB
@@ -1338,6 +1697,8 @@ def main(argv: list[str] | None = None) -> int:
     arc.add_argument("paths", nargs="+")
     args = ap.parse_args(argv)
     os.umask(0o077)
+    # a stop or a start timeout: run the cleanup blocks instead of dying past them
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         cfg = Config()
         if args.command == "archive":

@@ -7,7 +7,8 @@ contracts"). Network peers, the Docker API and repo code are not stores and are 
 
 ## lifekit-offbox-backup.service
 
-Streams an age-encrypted set to R2 (network); its SQLite copies sit in a private /tmp. Dumps
+Streams an age-encrypted set to R2 (network); OpenClaw's own archive is written in the gateway
+container's /tmp and streamed out over `docker exec`. Dumps
 the backstage, basket and wger databases (`app-dbs`, `wger`) over `docker exec`. No host
 store written.
 
@@ -28,8 +29,9 @@ store written.
 
 ## lifekit-offbox-verify.service
 
-Restores the newest set from R2 into a private /tmp (SQLite copies, the nutrition and
-life-state files) and compares the secret key's hash; the verdict goes to notify-relay over
+Restores the newest set from R2 into a private /tmp (the nutrition and life-state files) and,
+for the OpenClaw archive, into `/srv/openclaw/backups/offbox-verify-*` (restored state booted in a
+no-network container, removed after the check), and compares the secret key's hash; the verdict goes to notify-relay over
 `docker exec`. No host store written.
 
 ### Never touches
