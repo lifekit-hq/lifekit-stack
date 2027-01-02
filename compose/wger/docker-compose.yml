@@ -285,7 +285,7 @@ services:
     <<: *policy
     # Upstream wger's setup runs journeyapps/powersync-service (`start -r
     # unified`: API server and replication worker in one container).
-    image: journeyapps/powersync-service:1.29.1
+    image: journeyapps/powersync-service:1.31.1
     labels:
       lifekit.contract: "none"  # upstream service, not a product (scripts/platform-contract.py)
       lifekit.config-files: "powersync/powersync.yaml powersync/sync_rules.yaml"
