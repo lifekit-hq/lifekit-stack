@@ -11732,16 +11732,17 @@ identity as the master secrets file and finance-sentry) and, once
 captain's key alone restores everything; the on-box key exists so the monthly
 check can decrypt without the captain's key ever being on a service account.
 
-**Size, retention, cost** (measured 2026-10-14, before the archive): one set
-was about 0.31 GB (state 281 MB, SQLite 30 MB, identity 1.4 MB, backstage 32 KB),
-written in under a minute. The 2027-01-01 restore drill measured the archive
-at 262 MB without Doctor's copies, so a set should be about 305 MB against
-387 MB for the two objects it replaces, and `backup create --verify` takes
-about two minutes; confirm both on the first run (`estimate` prints the sizes,
-and the journal the time). Retention keeps the newest 7 complete daily and 4 complete
-weekly sets, about 3.4 GB, inside R2's 10 GB-month free tier even next to
-finance-sentry's backups on the same account; past it R2 charges $0.015 per
-GB-month (this retention: about $0.05 a month) and nothing for egress. Size it
+**Size, retention, cost** (measured 2027-01-02 on the live state): one set is
+about 442 MB, of which the OpenClaw archive is 430 MB (the set it replaced was
+405 MB: state 304 MB, SQLite 89 MB). The archive is not smaller than the two objects: it
+follows OpenClaw's own list, not the old state tar's exclusions (`tools/` alone is
+1.6 GB on disk), and `--exclude-migration-backups` does take effect (its
+dry run skips 49 paths against 26 without it). The whole backup took about four
+minutes, of which `backup create --verify` is most. Retention keeps the newest 7
+complete daily and 4 complete weekly sets, about 4.9 GB; the bucket held 7.3 GB
+before the switch (this job's prefix 4.8 GB, finance-sentry's the rest), so the
+total settles near 7.7 GB, inside R2's 10 GB-month free tier; past it R2 charges
+$0.015 per GB-month and nothing for egress. Size it
 again with:
 
 ```bash
