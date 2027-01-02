@@ -58,24 +58,8 @@ for b in "${blocks[@]}"; do
 done
 
 if [ "$changed" -eq 1 ]; then
-  gateway="$(openclaw_gateway_id_lenient)" || exit 1
-  if [ -z "$gateway" ]; then
-    echo "no running openclaw-gateway container; it reads the files when it starts"
-  else
-    enabled="$(python3 - "${config_dir}/openclaw.json" "$plugin" <<'PY' 2>/dev/null || echo unknown
-import json, sys
-plugins = json.load(open(sys.argv[1])).get("plugins", {})
-on = sys.argv[2] in plugins.get("allow", []) and plugins.get("entries", {}).get(sys.argv[2], {}).get("enabled")
-print("yes" if on else "no")
-PY
-)"
-    case "$enabled" in
-      yes)
-        docker exec "$gateway" openclaw plugins reload "$plugin"
-        echo "reloaded $plugin in the running gateway"
-        ;;
-      *) echo "$plugin is not enabled in the live config yet; the platform patch enables it" ;;
-    esac
-  fi
+  rc=0
+  reload_gateway_plugin "$plugin" "$config_dir" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || exit "$rc"
 fi
 bash "${here}/lib/install-stamp.sh" agent-guidance

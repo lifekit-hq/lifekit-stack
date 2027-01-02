@@ -126,23 +126,52 @@ def test_the_check_fails_while_the_plugin_is_not_loaded(tmp_path):
     assert "agent guidance: agent-guidance is not installed in the gateway" in r.stderr
 
 
-def test_the_blocks_say_what_the_persona_blocks_said():
+def test_the_envelope_block_carries_the_fields_and_the_ack():
     text = (SHARED / "a2a-envelope.md").read_text()
     for field in (
         '"a2a":1',
         '"thread"',
         '"from"',
         '"to"',
+        '"type"',
+        '"turn"',
         '"reply_expected"',
         '"deadline"',
+        '"origin"',
+        '"owner"',
+        '"class"',
+        '"fingerprint"',
+        '"acceptance"',
+        '"body"',
     ):
         assert field in text, field
-    assert "`type: ack`" in text and "before any work or reply" in text
-    assert "never re-send" in text and "Envelope and receipt at every door" in text
+    assert "`type: ack`" in text
+    assert "before any work or reply" in text
+    assert "`submitted` or `rejected`" in text
+    assert "where the item now lives" in text
+    assert "no second item" in text and "`state: working`" in text
+    assert "never re-send" in text
+    assert "Envelope and receipt at every door" in text
+
+
+def test_the_receipts_block_states_the_rule_and_its_doors():
     text = (SHARED / "receipts.md").read_text()
     assert "receipt in the intake store in the turn it is said" in text
-    assert "decision 0016 envelope" in text and "decision 0017 row M2" in text
+    for field in ("origin", "owner", "class", "fingerprint", "acceptance", "thread"):
+        assert f"`{field}`" in text, field
+    assert "decision 0016 envelope" in text
+    assert "shows the owner the receipt id" in text
     assert 'Never "save it for later"' in text
+    assert "Reversible work needs no second go from the owner" in text
+    point4 = next(
+        ln for ln in text.splitlines() if ln.startswith("4. Reversible work")
+    )
+    assert "decision 0017 row M2" in point4 and "decision 0017 row H1" in point4
+    assert point4.index("row M2") < point4.index("cannot be undone")
+    assert point4.index("cannot be undone") < point4.index("row H1")
+    assert "`file_intake`" in text and "intake projects" in text
+    assert "agent-to-agent envelope to Kit" in text
+    assert "write the failure itself to the intake store" in text
     assert "Never hand the item back to the owner" in text
 
 

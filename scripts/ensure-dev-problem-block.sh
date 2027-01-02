@@ -40,7 +40,7 @@
 # tools.agentToAgent.send []. Every block asks for one of those doors, and such
 # an agent (the reader) has a parseable-reply contract and a
 # SOUL.md its own ensure script rewrites from git. An agent with no definition
-# there, Ledger included, gets the blocks it is listed for.
+# there gets the blocks it is listed for.
 #
 # Run on the VPS host as lifekit, from the repo checkout:
 #   /srv/lifekit-stack/scripts/ensure-dev-problem-block.sh [--check|--dry-run] [agent-id ...]

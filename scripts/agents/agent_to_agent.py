@@ -40,8 +40,9 @@ def a2a_drift(rows: list[dict], live: Live) -> list[str]:
 
 def a2a_patch(rows: list[dict], live: Live) -> dict:
     """The config patch for each live agent's send and, when on, the allow list;
-    also tools.fs.workspaceOnly for an agent whose tools file ships it (every agent
-    without a tool cap keeps its file tools in its workspace, issue 1096), and the
+    also sharedUserDir for an agent whose entry file ships it (the one USER.md every
+    agent reads), tools.fs.workspaceOnly for an agent whose tools file ships it (every
+    agent without a tool cap keeps its file tools in its workspace, issue 1096), and the
     tools.deny entries a tools file ships that its live entry lacks (every agent but
     Kit denies the calendar writer and Gmail send). A deny list is
     patched whole, as the live one plus the missing entries: a patch replaces arrays,
@@ -77,6 +78,18 @@ def a2a_patch(rows: list[dict], live: Live) -> dict:
                 .setdefault("tools", {})
             )
             tools["fs"] = {"workspaceOnly": want_fs}
+    for r in rows:
+        want_dir = r["entry"].get("sharedUserDir")
+        live_entry = live.entries.get(r["name"])
+        if (
+            r["enabled"]
+            and want_dir is not None
+            and isinstance(live_entry, dict)
+            and live_entry.get("sharedUserDir") != want_dir
+        ):
+            patch.setdefault("agents", {"entries": {}})["entries"].setdefault(
+                r["name"], {}
+            )["sharedUserDir"] = want_dir
     for r in rows:
         live_entry = live.entries.get(r["name"])
         if (

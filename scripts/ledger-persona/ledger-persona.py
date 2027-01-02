@@ -164,8 +164,9 @@ def stale_copies(workspace: Path) -> list[str]:
         if not path.is_file():
             continue
         # The shared dev-problem and receipts blocks name devclaw on purpose: it
-        # is the intake door every agent files through
-        # (scripts/ensure-dev-problem-block.sh).
+        # is the intake door every agent files through. The deploy no longer installs
+        # them here (the Agent Guidance plugin delivers them); this covers an old copy
+        # until scripts/ensure-dev-problem-block.sh removes it.
         # Blank it out, keeping line numbers; a devclaw handoff anywhere else is
         # still stale.
         text = SHARED_BLOCK.sub(

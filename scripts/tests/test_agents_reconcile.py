@@ -237,6 +237,24 @@ def test_check_writes_nothing_and_names_what_differs(tmp_path):
     assert "do not match live (scripts/agents/manifest.yaml)" in r.stdout
 
 
+def test_apply_sets_the_shared_user_dir_a_live_entry_lacks(tmp_path):
+    box = Box(tmp_path)
+    box.edit(
+        lambda c: [
+            e.pop("sharedUserDir", None) for e in c["agents"]["entries"].values()
+        ]
+    )
+    r = box.run("--check")
+    assert "sharedUserDir" in line(r.stdout, "kit")
+    assert box.run("apply").returncode == 0
+    entries = box.get()["agents"]["entries"]
+    assert {n: e.get("sharedUserDir") for n, e in entries.items()} == {
+        n: entry(n)["sharedUserDir"] for n in ROWS if "sharedUserDir" in entry(n)
+    }
+    assert entries["reader"]["sharedUserDir"] == "/home/node/openclaw-user"
+    assert box.run("--check").returncode == 0
+
+
 def test_a_changed_contract_file_is_drift_and_apply_puts_git_back(tmp_path):
     box = Box(tmp_path)
     assert box.run("apply").returncode == 0

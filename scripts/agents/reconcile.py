@@ -888,8 +888,10 @@ def gateway_steps(rows: list[dict], gw: str, live: Live) -> list[str]:
         else:
             print(f"agent-to-agent / fs / deny converged: {json.dumps(patch)}")
             for n, e in (patch.get("agents") or {}).get("entries", {}).items():
+                if "sharedUserDir" in e:
+                    live.entries[n]["sharedUserDir"] = e["sharedUserDir"]
                 tools = live.entries[n].setdefault("tools", {})
-                for key, val in e["tools"].items():
+                for key, val in e.get("tools", {}).items():
                     tools[key] = (
                         {**(tools.get(key) or {}), **val}
                         if isinstance(val, dict)
