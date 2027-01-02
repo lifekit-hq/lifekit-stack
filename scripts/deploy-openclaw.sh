@@ -871,33 +871,6 @@ else
   say "openclaw-cli persistent container is ${CLI_STATE}; not started (on-demand only)"
 fi
 
-# ─── Skill native-deps install ───────────────────────────────────────────────
-#
-# Workspace skills are rsync'd from the laptop and may carry a package.json
-# with native deps (such as `sharp`, which needs a
-# linux-arm64 build on the VPS). Running `npm install --omit=dev` inside the
-# gateway container — which now bakes python3/make/g++ — produces
-# the correct platform binaries. Source: see proposals/2026-05-19-vps-skill-wrappers.md.
-#
-# Skills without a package.json are skipped. life-state's CLI binary is
-# installed -g separately (see SKILL_CLI_INSTALL below).
-
-SKILLS_DIR="${OPENCLAW_WORKSPACE_DIR:-/srv/openclaw/workspace}/skills"
-if [[ -d "${SKILLS_DIR}" ]]; then
-  say "Installing skill native deps inside openclaw-gateway"
-  # shellcheck disable=SC2016  # expanded by bash inside the container
-  openclaw_compose exec -T openclaw-gateway \
-    bash -c '
-      set -e
-      shopt -s nullglob
-      for pkg in /home/node/.openclaw/workspace/skills/*/package.json; do
-        dir="$(dirname "$pkg")"
-        echo "→ npm install --omit=dev in $dir"
-        (cd "$dir" && npm install --omit=dev --no-audit --no-fund) \
-          || echo "  (npm install failed in $dir — review above)"
-      done
-    ' || echo "(skill native-dep install reported issues — review above)"
-fi
 
 # ─── declared agents ─────────────────────────────────────────────────────────
 #
@@ -979,8 +952,8 @@ OPENCLAW_CONFIG_DIR="${OPENCLAW_CONFIG_DIR}" "${REPO_DIR}/scripts/ensure-intake-
 
 # ─── Skill CLIs (life-state) ───────────────────────────────────────────────────
 #
-# Nothing to install in this script: life-state is entrypoint-installed
-# from a host checkout (see compose/openclaw-gateway/Dockerfile).
+# Nothing to install in this script: life-state is baked into the gateway image
+# from its pin in compose/openclaw-gateway/package.json (see its Dockerfile).
 # The health-claw MCP service no longer exists (removed in the v2 cutover);
 # health runs as Kit's workspace skills, not an MCP server.
 

@@ -27,7 +27,7 @@
 # exist in the repo is silently dropped from every PR instead.
 version: 2
 updates:
-  # Agent CLIs (claude-code, clawhub, summarize) baked into the gateway image
+  # Agent and skill CLIs (claude-code, clawhub, summarize, life-state) baked into the gateway image
   # (lifekit-stack#146) via compose/openclaw-gateway/package.json. Dependabot
   # opens the bump PR; a person merges it until the auto-merge drill runs
   # (AGENTS.md Gotchas), then a patch or minor merges itself once green.
@@ -49,7 +49,7 @@ updates:
       default-days: 7
     commit-message:
       prefix: "chore(openclaw)"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 4
 
   # GitHub Actions: the shared workflows of lifekit-hq/.github are pinned to an exact release tag
   # (REPO-STANDARD G3), so Dependabot proposes each new release of the standard. Their minor and

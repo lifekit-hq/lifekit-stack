@@ -126,7 +126,7 @@
     "host": {
       "enabled": true,
       "port": 5900,
-      "passwordFile": "/tmp/kit-browser-vnc-password"
+      "passwordFile": "/run/secrets/kit-browser-vnc-password"
     }
   },
   "gateway": {
