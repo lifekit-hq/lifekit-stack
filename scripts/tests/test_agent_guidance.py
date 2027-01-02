@@ -26,13 +26,14 @@ FILES = ("dev-problems.md", "a2a-envelope.md", "receipts.md")
 COMPOSE = yaml.safe_load((REPO / "compose/openclaw/docker-compose.yml").read_text())
 
 
-def run(tmp_path, *args, gateway="gw1", enabled=True):
+def run(tmp_path, *args, gateway="gw1", enabled=True, reload_exit=0):
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     docker = bindir / "docker"
     docker.write_text(
         '#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\n'
-        'case "$1" in ps) [ -n "$GATEWAY" ] && echo "$GATEWAY" ;; esac\nexit 0\n'
+        'case "$1" in ps) [ -n "$GATEWAY" ] && echo "$GATEWAY" ;; esac\n'
+        'case "$*" in *" reload "*) exit "${RELOAD_EXIT:-0}" ;; esac\nexit 0\n'
     )
     docker.chmod(0o755)
     config = tmp_path / "config"
@@ -49,6 +50,7 @@ def run(tmp_path, *args, gateway="gw1", enabled=True):
             **os.environ,
             "PATH": f"{bindir}:{os.environ['PATH']}",
             "GATEWAY": gateway,
+            "RELOAD_EXIT": str(reload_exit),
             "DOCKER_LOG": str(tmp_path / "docker.log"),
             "OPENCLAW_CONFIG_DIR": str(config),
             "OPENCLAW_GUIDANCE_DIR": str(tmp_path / "guidance"),
@@ -94,6 +96,14 @@ def test_a_changed_file_is_put_right_and_the_running_plugin_reloads(tmp_path):
     assert "wrote" in r.stdout and "receipts.md" in r.stdout
     assert "Owner asks" in (tmp_path / "guidance/receipts.md").read_text()
     assert "exec gw1 openclaw plugins reload agent-guidance" in docker_log(tmp_path)
+
+
+def test_a_reload_that_fails_fails_the_install(tmp_path):
+    run(tmp_path)
+    (tmp_path / "guidance/receipts.md").write_text("edited by hand\n")
+    r = run(tmp_path, reload_exit=1)
+    assert r.returncode != 0
+    assert "reloaded agent-guidance" not in r.stdout
 
 
 def test_no_reload_before_the_patch_enables_the_plugin_or_without_a_gateway(tmp_path):

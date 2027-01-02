@@ -2104,7 +2104,7 @@ openclaw#206005 ("a stale record is the same as no record") is in no stable
 release as of 2026.12.2. The bump rehearsal tolerates the finding for these
 root `MEMORY.md` of these agents only (`pointer_provenance` in
 `scripts/rehearse-openclaw-bump.sh`; the profile is the one shared `USER.md`, which
-no workspace carries): the deploy rewrites them from the vault, so the quarantine guards nothing. Any other file
+no workspace carries): the deploy rewrites them from the repo, so the quarantine guards nothing. Any other file
 or agent stays red. Drop the entry once a stable release carries the fix.
 
 No backup is kept in the workspace: the git history of the retired `lifekit-hq/openclaw-config` repo holds every version mirrored before the switch, and that mirror no longer carries either file (see [Retired openclaw-config mirror](#retired-openclaw-config-mirror)).

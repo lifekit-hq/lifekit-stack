@@ -102,13 +102,13 @@ PY
 )"
   case "$allowed" in
     yes)
-      docker exec "$gateway" openclaw plugins reload "$plugin"
+      docker exec "$gateway" openclaw plugins reload "$plugin" || return 1
       echo "reloaded $plugin in the running gateway"
       ;;
     no) echo "$plugin is not enabled in the live config yet; the platform patch enables it" ;;
     *)
       echo "could not read the live config; reloading $plugin anyway"
-      docker exec "$gateway" openclaw plugins reload "$plugin"
+      docker exec "$gateway" openclaw plugins reload "$plugin" || return 1
       ;;
   esac
 }

@@ -573,7 +573,7 @@ TOLERATED = {
     # record is the same as no record", in no stable release as of 2026.12.2)
     # an agent edit after that rewrite records the file untrusted for good.
     # Tolerated only for the MEMORY.md files the installer owns: the deploy rewrites them
-    # from the repo and the vault (the one store), so the quarantine guards
+    # from the repo (defaults/workspace-pointers), so the quarantine guards
     # nothing. Any other file or agent stays red. Drop this entry once a stable
     # release carries the upstream fix.
     "pointer_provenance": ("core/doctor/memory-provenance",
